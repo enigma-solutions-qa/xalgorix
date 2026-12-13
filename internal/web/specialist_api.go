@@ -1,0 +1,137 @@
+package web
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/xalgord/xalgorix/v4/internal/specialist"
+)
+
+// specialist_api.go serves the embedded A–R specialist-profile catalog to the
+// dashboard. Both handlers are READ-ONLY and consume the existing
+// internal/specialist machinery (Builtin/Classify) unchanged — they add no new
+// backend behaviour, only a JSON view of what scan creation already uses via
+// resolveScanSpecialists. Stable snake_case json keys give the web client a
+// contract independent of the internal YAML struct.
+
+// specialistProfileDTO is the JSON shape served for one A–R discipline.
+type specialistProfileDTO struct {
+	ID                    string   `json:"id"`
+	Name                  string   `json:"name"`
+	Slug                  string   `json:"slug"`
+	Status                string   `json:"status"` // strong | partial | gap
+	DefaultMode           string   `json:"default_mode"`
+	Role                  string   `json:"role"`
+	Objectives            []string `json:"objectives"`
+	SkillCategories       []string `json:"skill_categories"`
+	KeySkills             []string `json:"key_skills"`
+	RelevantTools         []string `json:"relevant_tools"`
+	ExecutionModes        []string `json:"execution_modes"`
+	MandatoryRestrictions string   `json:"mandatory_restrictions"`
+	LocalTestTarget       string   `json:"local_test_target"`
+	Gaps                  string   `json:"gaps"`
+	NewSkillsNeeded       []string `json:"new_skills_needed"`
+}
+
+// executionModeDTO describes one operator-selectable execution mode. Enforced is
+// true only for the mode the backend actually guarantees (the passive floor);
+// the others are surfaced in the agent prompt but NOT guard-enforced, so the UI
+// must present them honestly as agent-guided rather than hard controls.
+type executionModeDTO struct {
+	ID       string `json:"id"`
+	Enforced bool   `json:"enforced"`
+}
+
+// specialistCatalogDTO is the envelope for GET /api/specialists.
+type specialistCatalogDTO struct {
+	Version        string                  `json:"version"`
+	Updated        string                  `json:"updated"`
+	ExecutionModes []executionModeDTO      `json:"execution_modes"`
+	Profiles       []specialistProfileDTO  `json:"profiles"`
+}
+
+// collapseWS turns a YAML folded multi-line string into one tidy line.
+func collapseWS(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// specialistExecutionModeList returns the selectable execution modes in canonical
+// order, flagging which are backend-enforced. Derived from the same map the scan
+// resolver validates against (specialist_select.go), so UI and backend cannot drift.
+func specialistExecutionModeList() []executionModeDTO {
+	order := []string{"passive", "active", "approval", "attended"}
+	out := make([]executionModeDTO, 0, len(order))
+	for _, m := range order {
+		if specialistExecutionModes[m] {
+			out = append(out, executionModeDTO{ID: m, Enforced: m == "passive"})
+		}
+	}
+	return out
+}
+
+func buildSpecialistCatalogDTO(cat *specialist.Catalog) specialistCatalogDTO {
+	out := specialistCatalogDTO{
+		Version:        cat.Version,
+		Updated:        cat.Updated,
+		ExecutionModes: specialistExecutionModeList(),
+		Profiles:       make([]specialistProfileDTO, 0, len(cat.Profiles)),
+	}
+	for i := range cat.Profiles {
+		p := cat.Profiles[i]
+		out.Profiles = append(out.Profiles, specialistProfileDTO{
+			ID:                    p.ID,
+			Name:                  p.Name,
+			Slug:                  p.Slug,
+			Status:                p.Status,
+			DefaultMode:           p.DefaultMode,
+			Role:                  collapseWS(p.Role),
+			Objectives:            p.Objectives,
+			SkillCategories:       p.ExistingSkillCategories,
+			KeySkills:             p.KeyExistingSkills,
+			RelevantTools:         p.RelevantTools,
+			ExecutionModes:        p.ExecutionModes,
+			MandatoryRestrictions: collapseWS(p.MandatoryRestrictions),
+			LocalTestTarget:       p.LocalTestTarget,
+			Gaps:                  p.Gaps,
+			NewSkillsNeeded:       p.NewSkillsNeeded,
+		})
+	}
+	return out
+}
+
+// handleListSpecialists serves the built-in A–R catalog (GET /api/specialists).
+func (s *Server) handleListSpecialists(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONStatus(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	cat, err := specialist.Builtin()
+	if err != nil || cat == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "specialist catalog not initialized"})
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, buildSpecialistCatalogDTO(cat))
+}
+
+// handleClassifySpecialists runs the deterministic auto-classifier over the
+// operator's request text (GET /api/specialists/classify?instruction=&target=)
+// and returns the matching discipline ids in canonical A–R order. It mirrors the
+// auto path of resolveScanSpecialists EXACTLY (same combined request text and
+// Classify call) so the dashboard preview matches what a scan would select.
+func (s *Server) handleClassifySpecialists(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONStatus(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	cat, err := specialist.Builtin()
+	if err != nil || cat == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "specialist catalog not initialized"})
+		return
+	}
+	req := strings.TrimSpace(r.URL.Query().Get("instruction") + " " + r.URL.Query().Get("target"))
+	ids := []string{}
+	if req != "" {
+		if matched := cat.Classify(req); len(matched) > 0 {
+			ids = matched
+		}
+	}
+	writeJSONStatus(w, http.StatusOK, map[string]any{"ids": ids})
+}

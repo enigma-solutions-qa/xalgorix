@@ -305,6 +305,63 @@ export interface ScanRequest {
   // /api/scan and is honored only for authenticated operators
   // (Requirement 11.1, 11.5).
   provider_profile?: string;
+  // A–R specialist disciplines for this scan (ids "A".."R" or slugs). When
+  // non-empty the backend validates + uses them (manual/multi); when empty it
+  // auto-classifies instruction+target. specialist_mode is the execution mode
+  // applied to all selected profiles — only "passive" is a hard backend floor,
+  // the others are agent-guided; empty = each profile's own default. Mirrors
+  // ScanRequest.Specialists/SpecialistMode, already wired into scan execution.
+  specialists?: string[];
+  specialist_mode?: SpecialistExecutionMode | "";
+}
+
+// ---------------------------------------------------------------------------
+// A–R specialist profile catalog types (GET /api/specialists[/classify])
+//
+// Mirror the JSON served by internal/web/specialist_api.go — a stable view of
+// the embedded internal/specialist catalog already used by scans.
+// ---------------------------------------------------------------------------
+
+// SpecialistExecutionMode is an operator-selectable execution posture. Only
+// "passive" is a hard backend floor (agent.WithSpecialists forces passive scan
+// intensity); "active"/"approval"/"attended" are surfaced in the agent prompt
+// but NOT guard-enforced — present them as agent-guided, not hard controls.
+export type SpecialistExecutionMode = "passive" | "active" | "approval" | "attended";
+
+export interface SpecialistExecutionModeOption {
+  id: SpecialistExecutionMode;
+  enforced: boolean;
+}
+
+export interface SpecialistProfile {
+  id: string; // canonical "A".."R"
+  name: string;
+  slug: string;
+  status: "strong" | "partial" | "gap";
+  default_mode: string;
+  role: string;
+  objectives: string[];
+  skill_categories: string[];
+  key_skills: string[];
+  relevant_tools: string[];
+  execution_modes: string[];
+  mandatory_restrictions: string;
+  local_test_target: string;
+  gaps: string;
+  new_skills_needed: string[];
+}
+
+export interface SpecialistCatalog {
+  version: string;
+  updated: string;
+  execution_modes: SpecialistExecutionModeOption[];
+  profiles: SpecialistProfile[];
+}
+
+// GET /api/specialists/classify?instruction=&target= — the ids the deterministic
+// classifier would select, in canonical A–R order (matches scan-time selection).
+export interface SpecialistClassifyResult {
+  ids: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -576,6 +633,9 @@ export interface ScanSchedule {
   // Mirrors ScanRequest.provider_profile; persisted on the schedule
   // and re-applied on each trigger.
   provider_profile?: string;
+  // A–R specialist selection persisted on the schedule (mirrors ScanRequest).
+  specialists?: string[];
+  specialist_mode?: SpecialistExecutionMode | "";
 }
 
 // Response shape of GET /api/findings/summary. Polled every 10s by the

@@ -20,6 +20,8 @@ import type {
   ScanSchedule,
   SettingsBackup,
   SettingsImportResult,
+  SpecialistCatalog,
+  SpecialistClassifyResult,
   StatusResponse,
   VersionInfo,
   WSEvent,
@@ -426,6 +428,49 @@ export const api = {
         profile ? `?profile=${encodeURIComponent(profile)}` : ""
       }`,
     ),
+
+  // ---------------------------------------------------------------
+  // A–R specialist catalog (read-only; GET /api/specialists[/classify]).
+  // Both guard on response SHAPE, not just HTTP 200: an un-deployed endpoint
+  // falls through to the SPA catch-all and returns 200 + index.html, which
+  // http() hands back as a string. The catalog fetch must fail cleanly (the
+  // card renders an error/empty state); classify degrades to no-preview.
+  // ---------------------------------------------------------------
+  specialists: async (): Promise<SpecialistCatalog> => {
+    const data = await http<unknown>("/api/specialists");
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as SpecialistCatalog).profiles)
+    ) {
+      throw new HttpError({
+        status: 0,
+        statusText: "Unexpected response",
+        body: "GET /api/specialists did not return catalog JSON (endpoint missing or server out of date).",
+        data: null,
+      });
+    }
+    return data as SpecialistCatalog;
+  },
+  classifySpecialists: async (
+    instruction: string,
+    target: string,
+  ): Promise<SpecialistClassifyResult> => {
+    const sp = new URLSearchParams();
+    if (instruction.trim()) sp.set("instruction", instruction.trim());
+    if (target.trim()) sp.set("target", target.trim());
+    const data = await http<unknown>(
+      `/api/specialists/classify?${sp.toString()}`,
+    );
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as SpecialistClassifyResult).ids)
+    ) {
+      return { ids: [] };
+    }
+    return data as SpecialistClassifyResult;
+  },
 
   // ---------------------------------------------------------------
   // Multi-provider key store + model router (LiteLLM-style).

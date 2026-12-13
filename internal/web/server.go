@@ -936,6 +936,11 @@ var dashboardRoutes = []string{
 
 	// Provider catalog (read-only) + auth profile routes.
 	"/api/providers",
+
+	// A–R specialist catalog (read-only).
+	"/api/specialists",
+	"/api/specialists/classify",
+
 	"/api/auth/profiles",
 	"/api/auth/profiles/api-key",
 	"/api/auth/profiles/oauth/start",
@@ -1477,6 +1482,12 @@ func (s *Server) Start() error {
 		}
 		s.handleDiscoverProviderModels(w, r)
 	})
+
+	// A–R specialist catalog (read-only). Explicit patterns so ServeMux
+	// longest-match routes them ahead of the "/" SPA catch-all.
+	mux.HandleFunc("/api/specialists", s.handleListSpecialists)
+	mux.HandleFunc("/api/specialists/classify", s.handleClassifySpecialists)
+
 	mux.HandleFunc("/api/auth/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
