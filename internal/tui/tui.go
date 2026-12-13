@@ -329,7 +329,7 @@ func (m Model) renderSplash() string {
 		"",
 		animText.String(),
 		"",
-		titleStyle.Render("xalgorix.io"),
+		titleStyle.Render("Enigma Security"),
 	)
 
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
@@ -551,9 +551,6 @@ func FormatCostNote(cfg *config.Config, totalTokens int, costUSD float64) string
 	} else {
 		b.WriteString("  Those tokens were billed to your own LLM provider.\n")
 	}
-	b.WriteString("  The hosted cloud runs the same exploit-verified scan for 1 credit per\n")
-	b.WriteString("  live host — no API keys, no token bills, infra + OOB managed for you:\n")
-	b.WriteString("    → https://www.xalgorix.com/hosted-vs-self-hosted\n")
 	return b.String()
 }
 

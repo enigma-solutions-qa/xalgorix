@@ -60,8 +60,6 @@ func TestFormatCostNote(t *testing.T) {
 	for _, want := range []string{
 		"2.00M tokens",
 		"billed to your own LLM provider",
-		"1 credit per",
-		"xalgorix.com/hosted-vs-self-hosted",
 	} {
 		if !strings.Contains(remote, want) {
 			t.Errorf("remote cost note missing %q:\n%s", want, remote)
