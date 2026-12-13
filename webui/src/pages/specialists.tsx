@@ -204,10 +204,7 @@ function SpecialistCard({
               </div>
             </div>
           </div>
-          <Link
-            to={`/scans/new?specialists=${p.id}${p.default_mode ? `&specialist_mode=${encodeURIComponent(p.default_mode)}` : ""}`}
-            className="shrink-0"
-          >
+          <Link to={`/specialists/${p.id}`} className="shrink-0">
             <Button size="sm" className="gap-1">
               <Play className="h-3 w-3" /> Assess
             </Button>

@@ -17,6 +17,7 @@ import NotFoundPage from "@/pages/not-found"
 import SchedulesPage from "@/pages/schedules"
 import AssistantPage from "@/pages/assistant"
 import SpecialistsPage from "@/pages/specialists"
+import SpecialistDetailPage from "@/pages/specialist-detail"
 import ToolExplorerPage from "@/pages/tools"
 import EvidencePage from "@/pages/evidence"
 
@@ -50,6 +51,7 @@ const routes: RouteObject[] = [
       { path: "schedules", element: <SchedulesPage /> },
       { path: "assistant", element: <AssistantPage /> },
       { path: "specialists", element: <SpecialistsPage /> },
+      { path: "specialists/:id", element: <SpecialistDetailPage /> },
       { path: "tools", element: <ToolExplorerPage /> },
       { path: "evidence", element: <EvidencePage /> },
       { path: "findings", element: <FindingsPage /> },
