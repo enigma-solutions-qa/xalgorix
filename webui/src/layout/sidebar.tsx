@@ -56,7 +56,7 @@ const NAV_GROUPS: { sectionKey?: string; items: NavItem[] }[] = [
     items: [
       { to: "/live", labelKey: "nav.liveOps", icon: Radio },
       { to: "/findings", labelKey: "nav.findings", icon: ShieldAlert },
-      { to: "/evidence", labelKey: "nav.evidence", icon: FileSearch, soon: true },
+      { to: "/evidence", labelKey: "nav.evidence", icon: FileSearch },
       { to: "/reports", labelKey: "nav.reports", icon: FileText },
     ],
   },
