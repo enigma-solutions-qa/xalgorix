@@ -277,7 +277,7 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	if specIDs, specMode := resolveScanSpecialists(sess.specialists, sess.specialistMode, sess.instruction, sess.target); len(specIDs) > 0 {
 		agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
 	}
-	agnt := agent.NewAgent(sess.cfg, "XalgorixAgent", events, scopeguard.Config{
+	agnt := agent.NewAgent(sess.cfg, "EnigmaSecurityAgent", events, scopeguard.Config{
 		BindAddr:           s.cfg.BindAddr,
 		Port:               s.port,
 		AllowLoopbackPorts: sess.allowLoopbackPorts,

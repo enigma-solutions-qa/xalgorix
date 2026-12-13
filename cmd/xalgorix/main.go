@@ -1,4 +1,4 @@
-// Xalgorix — Autonomous AI Pentesting Engine
+// Enigma Security — Autonomous AI Pentesting Engine
 package main
 
 import (
@@ -279,7 +279,7 @@ func main() {
 
 		fmt.Print(tui.Banner)
 		fmt.Println()
-		fmt.Printf("\n  Xalgorix Web UI starting on port %d...\n", port)
+		fmt.Printf("\n  Enigma Security Web UI starting on port %d...\n", port)
 		printServiceAccessInfo(cfg, port)
 		fmt.Println()
 
@@ -519,7 +519,7 @@ func handleStart() {
 
 	// Check if binary exists
 	if _, err := os.Stat(installPath); os.IsNotExist(err) {
-		fmt.Printf("❌ Xalgorix not found at %s\n", installPath)
+		fmt.Printf("❌ Enigma Security not found at %s\n", installPath)
 		fmt.Println("   Install with: xalgorix --update")
 		os.Exit(1)
 	}
@@ -596,7 +596,7 @@ func handleStart() {
 		return
 	}
 
-	fmt.Println("✅ Xalgorix installed and started as systemd service!")
+	fmt.Println("✅ Enigma Security installed and started as systemd service!")
 	printServiceAccessInfo(config.Get(), defaultWebPort)
 	fmt.Println("   Logs:   journalctl -u xalgorix -f")
 	fmt.Println("   Status: systemctl status xalgorix")
@@ -604,7 +604,7 @@ func handleStart() {
 
 func serviceUnitContent(home, installPath string) string {
 	return fmt.Sprintf(`[Unit]
-Description=Xalgorix - Autonomous AI Pentesting Engine
+Description=Enigma Security - Autonomous AI Pentesting Engine
 After=network.target
 
 [Service]
@@ -683,7 +683,7 @@ func startBackground() {
 		os.Exit(1)
 	}
 
-	fmt.Println("✅ Xalgorix started in background!")
+	fmt.Println("✅ Enigma Security started in background!")
 	printServiceAccessInfo(config.Get(), defaultWebPort)
 	fmt.Println("   Logs:   tail -f /tmp/xalgorix.log")
 	fmt.Printf("   PID:    %d\n", startCmd.Process.Pid)
@@ -712,7 +712,7 @@ func handleStop() {
 		_ = cmd.Run()
 	}
 
-	fmt.Println("✅ Xalgorix stopped!")
+	fmt.Println("✅ Enigma Security stopped!")
 }
 
 // handleRestart restarts the xalgorix service
@@ -728,7 +728,7 @@ func handleRestart() {
 		return
 	}
 
-	fmt.Println("✅ Xalgorix restarted!")
+	fmt.Println("✅ Enigma Security restarted!")
 	printServiceAccessInfo(config.Get(), defaultWebPort)
 }
 
@@ -756,7 +756,7 @@ func handleRestartWhenIdle() {
 		os.Exit(1)
 	}
 	fmt.Println("✅ Graceful restart scheduled.")
-	fmt.Println("   Xalgorix will restart automatically once all running scans finish")
+	fmt.Println("   Enigma Security will restart automatically once all running scans finish")
 	fmt.Println("   and no tools are active. Watch progress with:")
 	fmt.Println("     journalctl -u xalgorix -f      (systemd)")
 	fmt.Println("     tail -f /tmp/xalgorix.log      (background mode)")
@@ -813,7 +813,7 @@ func dashboardAuthConfigured(cfg *config.Config) bool {
 
 // handleUninstall removes xalgorix from the system
 func handleUninstall() {
-	fmt.Println("🗑️  Uninstalling Xalgorix...")
+	fmt.Println("🗑️  Uninstalling Enigma Security...")
 
 	// Stop the service first
 	cmd := exec.Command("pkill", "-f", "xalgorix")

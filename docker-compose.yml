@@ -1,4 +1,4 @@
-# Xalgorix — one-command run. Publishes the dashboard on http://localhost:9137
+# Enigma Security — one-command run. Publishes the dashboard on http://localhost:9137
 # and persists all data (scans, reports, and settings) to a named volume.
 #
 #   docker compose up -d

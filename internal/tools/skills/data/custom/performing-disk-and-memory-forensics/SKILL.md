@@ -11,7 +11,7 @@ tags:
 - memory-analysis
 - timeline
 version: '1.0'
-author: Xalgorix specialist layer (J)
+author: Enigma Security specialist layer (J)
 license: Apache-2.0
 ---
 

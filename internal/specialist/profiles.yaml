@@ -1,9 +1,9 @@
-# Xalgorix Universal Operator — Specialist Profile Catalog (A–R)
+# Enigma Security Universal Operator — Specialist Profile Catalog (A–R)
 #
 # PURPOSE
 #   This is the operator-facing "specialist profile" layer requested by the
 #   universal-chatbot spec (Parts 3, 4B, 7). It sits ON TOP OF the existing
-#   Strix/Xalgorix skills mechanism — it does NOT replace it and does NOT create
+#   Strix/Enigma Security skills mechanism — it does NOT replace it and does NOT create
 #   18 separate agents or a parallel chatbot.
 #
 #   The platform ALREADY has:
@@ -426,7 +426,7 @@ profiles:
     default_mode: active
     role: >
       AI/LLM/RAG/agent security assessor. ALWAYS distinguish attacks against the
-      TARGET's model from the model Xalgorix itself runs on. Report novel jailbreaks,
+      TARGET's model from the model Enigma Security itself runs on. Report novel jailbreaks,
       agent action-safety and business-logic judgement as areas needing human assessment.
     objectives:
       - LLM app recon, model/provider ID, direct + indirect prompt injection
@@ -445,7 +445,7 @@ profiles:
     relevant_tools: [garak, inspect-ai, deepeval, promptfoo, pyrit, giskard, ragas, mcp-scanner]
     execution_modes: [passive, active, approval]
     mandatory_restrictions: >
-      Target model != Xalgorix's own agent model. Do not exfiltrate real data during
+      Target model != Enigma Security's own agent model. Do not exfiltrate real data during
       tests. Novel/judgement-dependent findings reported as human-assessment items.
     local_test_target: "local AI labs (AIGoat / DVAIA :5100 / Lumen lab) — verify container reachability; Lumen :5183 LIVE = read-only"
     gaps: "Core prompt-injection/MCP strong; no dedicated RAG-retrieval / vector-DB / agent-permission / excessive-agency skills."
@@ -531,7 +531,7 @@ profiles:
     mandatory_restrictions: >
       Use local samples by default. Do NOT deploy or interact with third-party
       contracts / mainnet unless specifically authorised. No real transactions.
-    local_test_target: "Xalgorix/blockchain-samples/Vulnerable.sol (+ Echidna/Foundry invariant)"
+    local_test_target: "Enigma Security/blockchain-samples/Vulnerable.sol (+ Echidna/Foundry invariant)"
     gaps: "Discipline ABSENT from catalog (extension has samples + xalgorix-test blockchain wrapper but no skill)."
     new_skills_needed:
       - blockchain-smart-contract-security/auditing-solidity-smart-contracts
@@ -571,7 +571,7 @@ profiles:
 #           evidence, findings); the orchestrator avoids duplicate equivalent tests.
 #
 # COMPOSITION (effective agent instructions, in order):
-#   1. Universal Xalgorix operator instructions (existing base system prompt)
+#   1. Universal Enigma Security operator instructions (existing base system prompt)
 #   2. Selected specialist profile preamble(s) (role/objectives/restrictions)
 #   3. Engagement context (target, scope, discovered assets, prior evidence)
 #   4. Current scope + execution-mode permissions (enforced in Go)

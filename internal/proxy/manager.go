@@ -54,7 +54,7 @@ func Init(useProxy bool, proxyURL, proxyFile, rotation string, timeout time.Dura
 // or more upstream proxies; with several, it uses sticky failover (see
 // Pool.PickHealthy) so a scan keeps one egress IP until that proxy fails rather
 // than rotating per request. XALGORIX_PROXY_URL may list several proxies
-// separated by commas or whitespace. Proxy-required mode covers Xalgorix's
+// separated by commas or whitespace. Proxy-required mode covers Enigma Security's
 // built-in HTTP and browser paths; arbitrary subprocesses additionally need
 // OS-level egress isolation.
 func InitWithPolicy(useProxy, required bool, proxyURL, proxyFile, rotation string, timeout time.Duration) error {

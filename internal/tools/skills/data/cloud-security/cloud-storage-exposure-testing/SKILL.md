@@ -127,7 +127,7 @@ A bucket existing is not a vulnerability. A wildcard policy is not proof. Read/l
 - Expired presigned URLs
 - Buckets belonging to third parties that merely share a naming seed
 
-## Xalgorix Tool Strategy
+## Enigma Security Tool Strategy
 - `terminal_execute` with aws CLI/az/gsutil/curl for direct evidence
 - Python for seed-based candidate generation (bounded wordlists)
 - GCPBucketBrute optional for anonymous+authenticated enumeration with custom keywords

@@ -118,7 +118,7 @@ const (
 // A dedicated, distinct-purpose Verifier agent (injected by the agent package
 // to avoid an import cycle) independently re-tests every actionable candidate
 // finding (low severity and above; only 'info' is exempt) BEFORE it is
-// persisted. This is the core of Xalgorix's "real validation, not just
+// persisted. This is the core of Enigma Security's "real validation, not just
 // detection" guarantee: a finding that the verifier cannot independently
 // reproduce is never presented as validated.
 
@@ -430,7 +430,7 @@ func reportVulnWithContextIDAndVerifier(contextID string, verifier FindingVerifi
 	// the owning hypothesis in the scan ledger. Models sometimes make a sparse
 	// report_vulnerability call and omit that evidence (or its endpoint/id). Fold
 	// the engine-owned evidence in before Gate 0.5 so a genuine finding is not
-	// rejected merely because the model failed to repeat data Xalgorix already
+	// rejected merely because the model failed to repeat data Enigma Security already
 	// has. With no endpoint/id, recovery is deliberately limited to a single
 	// unambiguous browser-XSS match in this scan.
 	browserXSSProven := false
@@ -617,7 +617,7 @@ func reportVulnWithContextIDAndVerifier(contextID string, verifier FindingVerifi
 		return tools.Result{
 			Output: fmt.Sprintf(`❌ REJECTED: '%s' reported as %s but has NO exploitation proof.
 
-XALGORIX RULE: You MUST exploit the vulnerability BEFORE reporting it.
+ENIGMA SECURITY RULE: You MUST exploit the vulnerability BEFORE reporting it.
 
 Required steps:
 1. You found a potential %s → Good, but not enough to report.
@@ -1474,7 +1474,7 @@ func validateSSRFOOBProof(token, proof string) string {
 			oobsrv.ScannerOriginCalibrationState(), originUnassessedHTTP, scannerOriginHTTP, dnsOnly)
 	}
 	if scannerOriginHTTP > 0 {
-		return fmt.Sprintf("❌ REJECTED (scanner-origin SSRF false positive): %d HTTP callback(s) came from Xalgorix's scanner origin; %d DNS-only interaction(s) were also observed. Neither proves that the target server performed SSRF.", scannerOriginHTTP, dnsOnly)
+		return fmt.Sprintf("❌ REJECTED (scanner-origin SSRF false positive): %d HTTP callback(s) came from Enigma Security's scanner origin; %d DNS-only interaction(s) were also observed. Neither proves that the target server performed SSRF.", scannerOriginHTTP, dnsOnly)
 	}
 	if dnsOnly > 0 {
 		return fmt.Sprintf("❌ REJECTED (DNS-only SSRF evidence): %d DNS interaction(s) were observed, but DNS may originate from the scanner or a recursive resolver. Require an origin-assessed, non-scanner HTTP(S) interaction or returned internal-resource data.", dnsOnly)

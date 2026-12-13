@@ -12,7 +12,7 @@ tags:
 - apk
 - static-analysis
 version: '1.0'
-author: Xalgorix specialist layer (E)
+author: Enigma Security specialist layer (E)
 license: Apache-2.0
 ---
 

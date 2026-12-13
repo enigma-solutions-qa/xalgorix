@@ -5,7 +5,7 @@ import "testing"
 func TestInjectScanHeaders(t *testing.T) {
 	one := []string{"X-Bug-Bounty: ulises2k"}
 	two := []string{"X-Bug-Bounty: ulises2k", "X-Scan-ID: e-42"}
-	withUA := []string{"X-Bug-Bounty: ulises2k", "User-Agent: Xalgorix-run"}
+	withUA := []string{"X-Bug-Bounty: ulises2k", "User-Agent: Enigma Security-run"}
 	tests := []struct {
 		name    string
 		cmd     string
@@ -106,7 +106,7 @@ func TestInjectScanHeaders(t *testing.T) {
 			name:    "curl without a User-Agent option gets the operator one",
 			cmd:     "curl -s https://t.com",
 			headers: withUA,
-			want:    "curl -s https://t.com -H 'X-Bug-Bounty: ulises2k' -H 'User-Agent: Xalgorix-run'",
+			want:    "curl -s https://t.com -H 'X-Bug-Bounty: ulises2k' -H 'User-Agent: Enigma Security-run'",
 		},
 		{
 			name:    "a wrapper option before curl is not read as curl's",

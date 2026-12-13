@@ -3,7 +3,7 @@
 // that some system reached the unique URL; target attribution remains
 // fail-closed until protocol and scanner-origin provenance are assessed.
 //
-// This is essential under Xalgorix's "no theoretical findings" policy: a blind
+// This is essential under Enigma Security's "no theoretical findings" policy: a blind
 // class that cannot be reproduced by the verifier is dropped, so the agent
 // needs a real callback oracle to prove impact.
 //

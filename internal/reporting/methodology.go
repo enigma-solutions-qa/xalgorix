@@ -6,7 +6,7 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/methodology"
 )
 
-// MethodologyPhaseNames maps each phase number in the Xalgorix 22-phase
+// MethodologyPhaseNames maps each phase number in the Enigma Security 22-phase
 // methodology to its display name. It is DERIVED from the canonical
 // internal/methodology registry - the single phase-definition source shared
 // by the agent planner, the report generators, and the web layer - so this

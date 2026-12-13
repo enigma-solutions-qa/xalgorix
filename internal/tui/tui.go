@@ -104,7 +104,7 @@ func NewModel(cfg *config.Config, targets []string, instruction string) Model {
 
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
-		tea.SetWindowTitle("Xalgorix"),
+		tea.SetWindowTitle("Enigma Security"),
 		tick(),
 	)
 }
@@ -183,7 +183,7 @@ func (m *Model) startAgent() tea.Cmd {
 	// TUI runs without the dashboard listener, so the localGuard's
 	// listener-port rule is dormant. Default BindAddr ("127.0.0.1") and
 	// Port (0) keep loopback / RFC1918 / link-local rejection active.
-	m.ag = agent.NewAgent(m.cfg, "XalgorixAgent", m.events, scopeguard.Config{BindAddr: "127.0.0.1", Port: 0})
+	m.ag = agent.NewAgent(m.cfg, "EnigmaSecurityAgent", m.events, scopeguard.Config{BindAddr: "127.0.0.1", Port: 0})
 	m.agentRunning = true
 
 	m.chatLog = append(m.chatLog,
@@ -303,11 +303,11 @@ func (m Model) renderSplash() string {
 	// Animated splash
 	banner := bannerStyle.Render(Banner)
 
-	welcome := brightStyle.Render("Welcome to ") + titleStyle.Render("Xalgorix") + brightStyle.Render("!")
+	welcome := brightStyle.Render("Welcome to ") + titleStyle.Render("Enigma Security") + brightStyle.Render("!")
 	tagline := dimStyle.Render("Autonomous AI Pentesting Engine")
 
 	// Animated "Starting..." text
-	full := "Starting Xalgorix Agent"
+	full := "Starting Enigma Security Agent"
 	var animText strings.Builder
 	for i, ch := range full {
 		dist := abs(i - (m.splashPhase % (len(full) + 8)))
@@ -338,7 +338,7 @@ func (m Model) renderSplash() string {
 func (m Model) renderMain() string {
 	// Header bar
 	header := headerStyle.Width(m.width).Render(
-		fmt.Sprintf(" XALGORIX  │  Tools: %d  │  Vulns: %d  │  Iter: %d  │  %s",
+		fmt.Sprintf(" ENIGMA SECURITY  │  Tools: %d  │  Vulns: %d  │  Iter: %d  │  %s",
 			m.toolCount, m.vulnCount, m.iterCount, m.statusText()),
 	)
 
@@ -469,7 +469,7 @@ func SplashText(version string) string {
 	var b strings.Builder
 	b.WriteString(Banner)
 	b.WriteString("\n\n")
-	b.WriteString(fmt.Sprintf("  Welcome to Xalgorix! v%s\n", version))
+	b.WriteString(fmt.Sprintf("  Welcome to Enigma Security! v%s\n", version))
 	b.WriteString("  Autonomous AI Pentesting Engine\n\n")
 	return b.String()
 }
@@ -620,7 +620,7 @@ func RunInteractive(cfg *config.Config, targets []string, instruction string) er
 	return err
 }
 
-// RunCLI runs Xalgorix in non-interactive CLI mode.
+// RunCLI runs Enigma Security in non-interactive CLI mode.
 func RunCLI(cfg *config.Config, targets []string, instruction string, codeScan string) {
 	fmt.Print(SplashText("0.1.0"))
 
@@ -655,7 +655,7 @@ func RunCLI(cfg *config.Config, targets []string, instruction string, codeScan s
 	// CLI mode has no dashboard listener; localGuard defaults keep the
 	// loopback / RFC1918 / link-local rejection active without firing
 	// the listener-port rule.
-	ag := agent.NewAgent(cfg, "XalgorixAgent", events, guard)
+	ag := agent.NewAgent(cfg, "EnigmaSecurityAgent", events, guard)
 	if codeMode != agent.CodeScanNone {
 		ag.SetCodeScanMode(codeMode)
 	}

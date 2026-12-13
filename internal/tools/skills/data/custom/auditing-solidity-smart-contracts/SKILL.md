@@ -13,7 +13,7 @@ tags:
 - static-analysis
 - fuzzing
 version: '1.0'
-author: Xalgorix specialist layer (Q)
+author: Enigma Security specialist layer (Q)
 license: Apache-2.0
 ---
 
@@ -30,7 +30,7 @@ license: Apache-2.0
 
 - **Use the local samples by default.** The authorized target in this environment is
   `/opt/blockchain-samples/Vulnerable.sol` in the container (source also at
-  `Xalgorix/blockchain-samples/Vulnerable.sol`), with its Echidna harness
+  `Enigma Security/blockchain-samples/Vulnerable.sol`), with its Echidna harness
   `echidna/EchidnaVulnerable.sol` and the Foundry invariant in `test/Invariant.t.sol`.
 - **Never deploy to, or interact with, a public/shared network or a third-party deployed
   contract** unless the engagement explicitly authorizes it in writing. No real transactions,

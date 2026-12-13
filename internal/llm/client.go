@@ -1,4 +1,4 @@
-// Package llm provides the LLM API client for Xalgorix.
+// Package llm provides the LLM API client for Enigma Security.
 package llm
 
 import (
@@ -705,7 +705,7 @@ type geminiGenerationConfig struct {
 }
 
 // geminiSafetySetting is one entry of Gemini's "safetySettings" array: an
-// adjustable harm category paired with the HarmBlockThreshold to apply. Xalgorix
+// adjustable harm category paired with the HarmBlockThreshold to apply. Enigma Security
 // is an authorized security-testing tool, so by default it sends BLOCK_NONE for
 // every category to stop Gemini's content filter from refusing legitimate
 // exploit payloads / offensive-security methodology (classified under
@@ -1383,7 +1383,7 @@ func (c *Client) maxOutputTokens() int {
 	return n
 }
 
-// geminiHarmCategories are the adjustable Gemini safety categories Xalgorix sets
+// geminiHarmCategories are the adjustable Gemini safety categories Enigma Security sets
 // a threshold on. All four get the same operator-configured threshold so an
 // authorized assessment is not blocked mid-scan when the model reasons about
 // exploit payloads or offensive-security methodology (Gemini files these under

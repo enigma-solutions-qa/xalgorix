@@ -2171,7 +2171,7 @@ func TestLLMSettings_LocalRuntimeReSavePreservesAPIBase(t *testing.T) {
 		t.Fatalf("seed env file: %v", err)
 	}
 	// Mimic a local llama.cpp / Ollama endpoint that is NOT the catalog
-	// default loopback URL: the operator already pointed Xalgorix at the
+	// default loopback URL: the operator already pointed Enigma Security at the
 	// host gateway so the container can reach it.
 	s := newTestServer(t, &config.Config{
 		LLMProvider:     "ollama",

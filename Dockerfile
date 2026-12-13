@@ -1,4 +1,4 @@
-# Xalgorix — AI autonomous penetration testing platform (Kali, batteries-included).
+# Enigma Security — AI autonomous penetration testing platform (Kali, batteries-included).
 #
 # The runtime is based on Kali Linux and pulls in Kali's pentest metapackages,
 # so hundreds of offensive-security tools are preinstalled. On top of that every

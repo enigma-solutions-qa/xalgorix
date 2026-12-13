@@ -1,4 +1,4 @@
-// background.js — MV3 Service Worker for Xalgorix extension.
+// background.js — MV3 Service Worker for Enigma Security extension.
 // Maintains a WebSocket connection back to the Go agent on localhost:38401.
 // Routes commands to content scripts and returns results.
 //

@@ -17,7 +17,7 @@ import (
 // A–R specialist catalog (the same catalog S0 serves over /api/specialists), so
 // the toolbox stays in step with what each discipline actually uses — no second
 // hardcoded list to drift. For every tool, installed/missing is probed with
-// exec.LookPath IN THIS CONTAINER, i.e. the real Xalgorix execution
+// exec.LookPath IN THIS CONTAINER, i.e. the real Enigma Security execution
 // environment, so the UI reports what the agent would actually find on PATH.
 // LookPath only searches PATH; it never executes the tool, so this handler has
 // no side effects and runs no external commands.

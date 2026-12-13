@@ -119,7 +119,7 @@ Do NOT blind-retry every AccessDenied. Retry-on-denial is justified only in the 
 - Trust policies that do not include your principal or conditions
 - Group-policy manipulation where no group membership exists
 
-## Xalgorix Tool Strategy
+## Enigma Security Tool Strategy
 - `terminal_execute` with AWS CLI for every primitive; Pacu/PMapper/CloudFox for hypothesis generation only
 - `aws iam simulate-principal-policy` for boundary-aware checks
 - Ledger: candidate paths with constraint-resolution state, verified escalations with before/after proof

@@ -1,4 +1,4 @@
-// Translation dictionaries for the Xalgorix dashboard.
+// Translation dictionaries for the Enigma Security dashboard.
 //
 // English is the source of truth: every key MUST exist in `en`. Other locales
 // may be partial — the `t()` helper falls back to the English string (and then
@@ -70,8 +70,6 @@ const en: Dict = {
   "nav.section.system": "System",
   "sidebar.localScanner": "Local scanner",
   "sidebar.commandHint": "Ctrl+K for actions",
-  "sidebar.github": "GitHub",
-  "sidebar.githubTitle": "View Xalgorix on GitHub",
   "sidebar.operator": "Operator",
   "sidebar.terminal": "Terminal",
   "sidebar.terminalTitle": "Open the browser terminal (:7681)",
@@ -315,8 +313,6 @@ const zhCN: Dict = {
   "nav.settings": "设置",
   "sidebar.localScanner": "本地扫描器",
   "sidebar.commandHint": "按 Ctrl+K 打开操作面板",
-  "sidebar.github": "GitHub",
-  "sidebar.githubTitle": "在 GitHub 上查看 Xalgorix",
   "sidebar.operator": "操作台",
   "sidebar.terminal": "终端",
   "sidebar.terminalTitle": "打开浏览器终端 (:7681)",
