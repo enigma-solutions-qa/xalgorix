@@ -381,6 +381,13 @@ func WithSpecialists(ids []string, mode string) AgentOption {
 	return func(a *Agent) {
 		a.specialists = ids
 		a.specialistMode = mode
+		// Apply the passive floor immediately so a passive specialist is passive
+		// even before SetActivityPolicy runs (or if it is never called). The floor
+		// is re-applied in SetActivityPolicy so a later active policy cannot lift it.
+		if a.specialistModeIsPassive() {
+			a.scanIntensity = activityModePassive
+			a.reconMode = activityModePassive
+		}
 	}
 }
 
@@ -1405,10 +1412,25 @@ const (
 	passiveReconFallbackLookups = 3
 )
 
+// specialistModeIsPassive reports whether the operator-selected specialist
+// execution mode is passive. A passive specialist is a backend floor: it forces
+// passive scan intensity, which the existing passive enforcement (checked across
+// batch_probe/verify_*/probe_* and the passive-recon guard) turns into active
+// operations being refused — independent of the system prompt. See WithSpecialists.
+func (a *Agent) specialistModeIsPassive() bool {
+	return strings.EqualFold(strings.TrimSpace(a.specialistMode), activityModePassive)
+}
+
 // SetActivityPolicy configures passive/active access controls for recon and testing.
 func (a *Agent) SetActivityPolicy(reconMode, scanIntensity string, targets []string) {
 	a.reconMode = normalizeActivityMode(reconMode)
 	a.scanIntensity = normalizeActivityMode(scanIntensity)
+	// A passive specialist profile is a hard floor: active operations stay refused
+	// regardless of the activity policy the caller passes here, reusing the
+	// existing scanIntensity==passive enforcement rather than a parallel gate.
+	if a.specialistModeIsPassive() {
+		a.scanIntensity = activityModePassive
+	}
 	if a.scanIntensity == activityModePassive {
 		a.reconMode = activityModePassive
 	}

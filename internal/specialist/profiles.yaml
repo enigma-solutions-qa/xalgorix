@@ -34,9 +34,16 @@
 # RESTRICTIONS are enforced in the Go backend (scopeguard + execution mode), not by
 #   the system prompt alone. The prompt describes them; the guard enforces them.
 
-version: "0.1.0"
+version: "0.2.0"
 updated: "2026-12-13"
 schema: "xalgorix.specialist-profile/v1"
+# SKILL HOMES: new discipline methodology ships in the embedded skills catalog
+# (internal/tools/skills/data). To respect the upstream web-focus guardrail
+# (web_focus_test.go, which deliberately keeps non-web disciplines out of the
+# bundled categories), non-web discipline skills live under the sanctioned
+# `custom/` category; web/AI-adjacent ones live in their kept categories
+# (ai-security: RAG + agent-permissions; cloud-security: kubernetes).
+# key_existing_skills below names each skill's real path.
 
 # Default local targets authorised by the existing scope guard (always allowed):
 #   localhost, 127.0.0.1, host.docker.internal, ::1
@@ -238,8 +245,9 @@ profiles:
     objectives:
       - PDF structure + metadata analysis, embedded-file + JS/action detection
       - Document security settings, suspicious-object + malformed-document detection
-    existing_skill_categories: []
-    key_existing_skills: []
+    existing_skill_categories: [custom]
+    key_existing_skills:
+      - custom/analyzing-pdf-and-document-structure
     relevant_tools: [qpdf, pdfid, pdf-parser, exiftool, peepdf]
     execution_modes: [passive]
     mandatory_restrictions: >
@@ -319,8 +327,9 @@ profiles:
       - Evidence preservation, disk/filesystem analysis, file recovery, timeline analysis
       - Malware/artifact analysis, memory analysis, file carving, hashing/integrity
       - Incident investigation + reporting
-    existing_skill_categories: []
-    key_existing_skills: []
+    existing_skill_categories: [custom]
+    key_existing_skills:
+      - custom/performing-disk-and-memory-forensics
     relevant_tools: [tsk, yara, plaso, binwalk, foremost, bulk_extractor, scalpel, vol]
     execution_modes: [passive]
     mandatory_restrictions: >
@@ -487,8 +496,9 @@ profiles:
       - Industrial-protocol discovery, Modbus + BACnet assessment, CAN-bus inspection
       - Firmware analysis, embedded-device security, serial interfaces
       - Config/protocol weaknesses, hardware-dependency assessment
-    existing_skill_categories: [penetration-testing]
+    existing_skill_categories: [custom, penetration-testing]
     key_existing_skills:
+      - custom/assessing-industrial-protocols-modbus-bacnet-can
       - penetration-testing/performing-iot-security-assessment
     relevant_tools: [can-utils, scapy, pymodbus, bac0, firmwalker, isf]
     execution_modes: [passive, attended]
@@ -513,8 +523,9 @@ profiles:
       - Reentrancy, access control, arithmetic/logic errors, weak randomness, delegatecall
       - Transaction/economic logic, invariant testing, symbolic analysis, bytecode analysis
       - Vulnerability validation
-    existing_skill_categories: []
-    key_existing_skills: []
+    existing_skill_categories: [custom]
+    key_existing_skills:
+      - custom/auditing-solidity-smart-contracts
     relevant_tools: [solc-select, crytic-compile, slither, wake, solhint, halmos, echidna, medusa, forge, hardhat, panoramix]
     execution_modes: [passive]
     mandatory_restrictions: >
