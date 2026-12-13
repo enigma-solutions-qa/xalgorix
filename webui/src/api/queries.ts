@@ -32,6 +32,7 @@ export const qk = {
   specialists: ["specialists"] as const,
   specialistClassify: (instruction: string, target: string) =>
     ["specialists", "classify", instruction, target] as const,
+  tools: ["tools"] as const,
   // Shared between /findings and /overview so the totals widget
   // reads a single cache entry across both pages.
   findingsSummary: ["findings", "summary"] as const,
@@ -71,6 +72,18 @@ export function useSpecialists() {
     queryKey: qk.specialists,
     queryFn: api.specialists,
     staleTime: Infinity,
+    retry: false,
+  });
+}
+
+// Supported toolbox + installed/missing status (GET /api/tools). Short staleTime
+// since availability can change if tools are installed; retry:false so a missing
+// endpoint degrades to no data instead of an error loop.
+export function useTools() {
+  return useQuery({
+    queryKey: qk.tools,
+    queryFn: api.tools,
+    staleTime: 60_000,
     retry: false,
   });
 }

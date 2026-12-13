@@ -22,6 +22,7 @@ import type {
   SettingsImportResult,
   SpecialistCatalog,
   SpecialistClassifyResult,
+  ToolsCatalog,
   StatusResponse,
   VersionInfo,
   WSEvent,
@@ -451,6 +452,25 @@ export const api = {
       });
     }
     return data as SpecialistCatalog;
+  },
+  // Supported toolbox + installed/missing (read-only; GET /api/tools). Shape-
+  // guarded like specialists(): an un-deployed endpoint returns 200 + index.html
+  // which must fail loudly rather than parse as a catalog.
+  tools: async (): Promise<ToolsCatalog> => {
+    const data = await http<unknown>("/api/tools");
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as ToolsCatalog).tools)
+    ) {
+      throw new HttpError({
+        status: 0,
+        statusText: "Unexpected response",
+        body: "GET /api/tools did not return tool-catalog JSON (endpoint missing or server out of date).",
+        data: null,
+      });
+    }
+    return data as ToolsCatalog;
   },
   classifySpecialists: async (
     instruction: string,

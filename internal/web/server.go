@@ -940,6 +940,7 @@ var dashboardRoutes = []string{
 	// A–R specialist catalog (read-only).
 	"/api/specialists",
 	"/api/specialists/classify",
+	"/api/tools",
 
 	"/api/auth/profiles",
 	"/api/auth/profiles/api-key",
@@ -1487,6 +1488,7 @@ func (s *Server) Start() error {
 	// longest-match routes them ahead of the "/" SPA catch-all.
 	mux.HandleFunc("/api/specialists", s.handleListSpecialists)
 	mux.HandleFunc("/api/specialists/classify", s.handleClassifySpecialists)
+	mux.HandleFunc("/api/tools", s.handleListTools)
 
 	mux.HandleFunc("/api/auth/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

@@ -253,6 +253,23 @@ export interface VersionInfo {
   };
 }
 
+/** One supported tool with its container availability (GET /api/tools). */
+export interface ToolInfo {
+  name: string;
+  installed: boolean;
+  path?: string;
+  disciplines: string[]; // specialist ids (A–R) that list this tool
+}
+
+/** The supported toolbox envelope from GET /api/tools. */
+export interface ToolsCatalog {
+  generated_at: string;
+  total: number;
+  installed: number;
+  missing: number;
+  tools: ToolInfo[];
+}
+
 export interface AuthStatus {
   auth_enabled: boolean;
   authenticated: boolean;

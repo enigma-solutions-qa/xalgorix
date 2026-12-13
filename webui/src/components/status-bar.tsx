@@ -4,10 +4,11 @@ import {
   Bot,
   CircleDot,
   Loader2,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useStatus, useVersion, useInstances } from "@/api/queries";
+import { useStatus, useVersion, useInstances, useTools } from "@/api/queries";
 
 /**
  * GlobalStatusBar — a slim, honest operational-state strip under the topbar.
@@ -75,6 +76,7 @@ export function GlobalStatusBar() {
   const { data: status, isError } = useStatus();
   const { data: version } = useVersion();
   const { data: instances } = useInstances();
+  const { data: tools } = useTools();
 
   const online = !isError && !!status;
   const running = status?.running_instances ?? (status?.running ? 1 : 0);
@@ -105,6 +107,20 @@ export function GlobalStatusBar() {
         label={aiOk ? `AI · ${aiLabel}` : "AI not configured"}
         title={aiOk ? `AI provider: ${version?.ai?.provider ?? "?"}` : "No AI provider/model configured"}
       />
+      {tools && (
+        <Link to="/tools" className="shrink-0">
+          <Chip
+            tone={tools.missing === 0 ? "ok" : "warn"}
+            icon={Wrench}
+            label={`Tools ${tools.installed}/${tools.total}`}
+            title={
+              tools.missing > 0
+                ? `${tools.missing} supported tools not installed`
+                : "All supported tools installed"
+            }
+          />
+        </Link>
+      )}
       {running > 0 ? (
         <Chip
           tone="run"
