@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n";
 import {
@@ -92,15 +92,27 @@ export default function NewScanPage() {
   const startScan = useStartScan();
   const llmQuery = useLLMSettings();
 
+  const [searchParams] = useSearchParams();
   const [targetsText, setTargetsText] = useState("");
   const [name, setName] = useState("");
   const [scanMode, setScanMode] = useState("single");
   const [reconMode, setReconMode] = useState<ActivityMode>("active");
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
-  const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>({
-    specialists: [],
-    specialist_mode: "",
+  // Optional deep-link preselect from the Specialist Assessments page, e.g.
+  // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–R
+  // and the mode to the known postures; absent/invalid params fall back to the
+  // empty default, so direct visits behave exactly as before.
+  const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>(() => {
+    const ids = (searchParams.get("specialists") ?? "")
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => /^[A-R]$/.test(s));
+    const modeRaw = (searchParams.get("specialist_mode") ?? "").toLowerCase();
+    const mode = ["passive", "active", "approval", "attended"].includes(modeRaw)
+      ? (modeRaw as SpecialistSelection["specialist_mode"])
+      : "";
+    return { specialists: Array.from(new Set(ids)), specialist_mode: mode };
   });
   const [selectedPhases, setSelectedPhases] = useState<number[]>([]);
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
