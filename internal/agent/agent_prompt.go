@@ -9,6 +9,7 @@ import (
 
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
+	"github.com/xalgord/xalgorix/v4/internal/specialist"
 	"github.com/xalgord/xalgorix/v4/internal/tools/codesearch"
 )
 
@@ -537,7 +538,34 @@ This target is a reproducible local fixture, but treat it exactly like a remote 
 	prompt += a.batchProbePromptSection()
 	prompt += a.batchExecPromptSection()
 
+	// Operator-selected specialist discipline(s) (A–R). Prepended last so it sits
+	// at the very top of the prompt with maximum weight. Empty when no specialist
+	// is selected, so a no-specialist build produces a byte-identical prompt and
+	// the existing golden prompt tests are unaffected. This preamble describes the
+	// discipline and its restrictions; it never relaxes scope or execution mode,
+	// which the backend guard enforces independently.
+	if sec := a.specialistPromptSection(); sec != "" {
+		prompt = sec + "\n\n" + prompt
+	}
+
 	return prompt
+}
+
+// specialistPromptSection composes the preamble for the engagement's selected
+// specialist profiles, or "" when none are selected or the catalog cannot load.
+// Catalog failure is non-fatal here: a broken built-in catalog is caught by the
+// specialist package's own startup validation/tests, and a prompt without the
+// preamble is still a safe, functional prompt.
+func (a *Agent) specialistPromptSection() string {
+	if len(a.specialists) == 0 {
+		return ""
+	}
+	cat, err := specialist.Builtin()
+	if err != nil || cat == nil {
+		return ""
+	}
+	profiles, _ := cat.Resolve(a.specialists)
+	return cat.PromptSection(profiles, a.specialistMode)
 }
 
 // batchExecPromptSection returns the methodology nudge for the batch_exec tool,

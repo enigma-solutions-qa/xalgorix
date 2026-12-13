@@ -309,7 +309,15 @@ type Agent struct {
 	delegatedAgentID  string
 	ctfMission        bool
 	benchmarkIsolated bool
-	scanBudget        *scanBudget
+	// specialists is the operator-selected A–R specialist-discipline layer for
+	// this engagement (see internal/specialist). Empty means no profile selected
+	// and the system prompt is unchanged. specialistMode, when set, is the
+	// operator's effective execution mode applied to the selected profiles; empty
+	// means each profile's declared default. These only shape the prompt preamble
+	// — scope and execution mode are still enforced by the backend guard.
+	specialists    []string
+	specialistMode string
+	scanBudget     *scanBudget
 	lastBudgetTokens  int
 	// lastBudgetCostNanoUSD is this agent's reported cost already folded
 	// into scanBudget.costNanoUSD.
@@ -358,6 +366,21 @@ func WithLLMClient(c *llm.Client) AgentOption {
 func WithBenchmarkIsolation() AgentOption {
 	return func(a *Agent) {
 		a.benchmarkIsolated = true
+	}
+}
+
+// WithSpecialists selects one or more A–R specialist disciplines (by id or slug)
+// for the engagement and, optionally, an effective execution mode applied to them
+// ("passive", "active", "approval", "attended"; empty uses each profile's
+// default). Selection seeds a specialist preamble at the top of the system prompt
+// (see buildSystemPrompt → specialistPromptSection). It does NOT create separate
+// agents or a parallel tool path, and it cannot widen scope or mode — the backend
+// guard remains the authority. Unknown ids are ignored at prompt time (the
+// selection layer surfaces them to the operator before the agent starts).
+func WithSpecialists(ids []string, mode string) AgentOption {
+	return func(a *Agent) {
+		a.specialists = ids
+		a.specialistMode = mode
 	}
 }
 
