@@ -19,6 +19,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useStartScan } from "@/api/queries";
+import {
+  SpecialistSelect,
+  type SpecialistSelection,
+} from "@/components/specialist-select";
 
 type ActivityMode = "active" | "passive";
 
@@ -35,6 +39,10 @@ export default function NewScanDialog({
   const [reconMode, setReconMode] = useState<ActivityMode>("active");
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
+  const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>({
+    specialists: [],
+    specialist_mode: "",
+  });
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const mutation = useStartScan();
@@ -57,11 +65,16 @@ export default function NewScanDialog({
         recon_mode: reconMode,
         scan_intensity: scanIntensity,
         instruction: instruction.trim() || undefined,
+        specialists: specialistSel.specialists.length
+          ? specialistSel.specialists
+          : undefined,
+        specialist_mode: specialistSel.specialist_mode || undefined,
         name: name.trim() || undefined,
       });
       onOpenChange(false);
       setTargets("");
       setInstruction("");
+      setSpecialistSel({ specialists: [], specialist_mode: "" });
       setName("");
       setReconMode("active");
       setScanIntensity("active");
@@ -169,6 +182,15 @@ export default function NewScanDialog({
                 "Multiple lines are supported — e.g.\nFocus on auth + injection; skip noisy enumeration.\nCreds: admin@example.com / hunter2 (role: admin)\nSecond account: user@example.com / pass123 (role: member)"
               }
               className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm font-mono shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Specialists (A–R)</Label>
+            <SpecialistSelect
+              value={specialistSel}
+              onChange={setSpecialistSel}
+              instruction={instruction}
+              target={targets}
             />
           </div>
           {error && (

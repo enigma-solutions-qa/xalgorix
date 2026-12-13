@@ -31,6 +31,10 @@ import { PHASES } from "@/components/phase-progress";
 import { api } from "@/api/client";
 import { useAuthProfiles, useLLMSettings, useProviders, useStartScan } from "@/api/queries";
 import { cn } from "@/lib/utils";
+import {
+  SpecialistSelect,
+  type SpecialistSelection,
+} from "@/components/specialist-select";
 import type { LoginConfig } from "@/types/api";
 
 // loginConfig builds a credential-login payload from the form fields, or
@@ -94,6 +98,10 @@ export default function NewScanPage() {
   const [reconMode, setReconMode] = useState<ActivityMode>("active");
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
+  const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>({
+    specialists: [],
+    specialist_mode: "",
+  });
   const [selectedPhases, setSelectedPhases] = useState<number[]>([]);
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [model, setModel] = useState("");
@@ -230,6 +238,10 @@ export default function NewScanPage() {
         name: name.trim() || undefined,
         scan_mode: scanMode,
         instruction: instruction.trim() || undefined,
+        specialists: specialistSel.specialists.length
+          ? specialistSel.specialists
+          : undefined,
+        specialist_mode: specialistSel.specialist_mode || undefined,
         phases: selectedPhases.length ? selectedPhases : undefined,
         recon_mode: reconMode,
         scan_intensity: scanIntensity,
@@ -863,6 +875,29 @@ export default function NewScanPage() {
                 through. Manage profiles under Settings → Providers.
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <ShieldCheck className="h-4 w-4" />
+              Specialists (A–R)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-[11px] text-muted-foreground">
+              Pick the penetration-testing discipline(s) that guide the agent, or
+              let it auto-detect from your instruction. Selection shapes the
+              agent's system prompt and preferred skills — scope and safety stay
+              enforced by the backend.
+            </p>
+            <SpecialistSelect
+              value={specialistSel}
+              onChange={setSpecialistSel}
+              instruction={instruction}
+              target={targetsText}
+            />
           </CardContent>
         </Card>
 
