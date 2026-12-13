@@ -312,6 +312,21 @@ function ScanTable({
                           <span>{s.sub_scan_remaining ?? 0} remaining</span>
                         </div>
                       )}
+                      {!!s.specialists?.length && (
+                        <div
+                          className="mt-1 flex flex-wrap gap-1"
+                          title={`Specialists: ${s.specialists.join(", ")}`}
+                        >
+                          {s.specialists.map((id) => (
+                            <span
+                              key={id}
+                              className="mono rounded-sm border border-border bg-muted/40 px-1 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              {id}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </Link>
                   </Td>
                   <Td>

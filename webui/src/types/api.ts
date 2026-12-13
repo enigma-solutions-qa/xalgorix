@@ -178,6 +178,8 @@ export interface ScanListItem {
   sub_scan_completed?: number;
   sub_scan_running?: number;
   sub_scan_remaining?: number;
+  /** A–R discipline ids this engagement ran (present when specialists were selected). */
+  specialists?: string[];
 }
 
 /** Generic server-side pagination envelope: { items, total, page, size }. */
