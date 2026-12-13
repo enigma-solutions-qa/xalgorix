@@ -57,6 +57,16 @@ func (r Result) WriteFiles(dir string) ([]string, error) {
 			return written, fmt.Errorf("engagement: write specialist html: %w", err)
 		}
 		written = append(written, p)
+
+		pdf, err := sr.PDF()
+		if err != nil {
+			return written, err
+		}
+		pp := filepath.Join(dir, fmt.Sprintf("%s-report-v%d.pdf", strings.ToLower(sr.SpecialistID), r.Version))
+		if err := os.WriteFile(pp, pdf, 0o644); err != nil {
+			return written, fmt.Errorf("engagement: write specialist pdf: %w", err)
+		}
+		written = append(written, pp)
 	}
 
 	chtml, err := r.Consolidated.HTML()
@@ -68,6 +78,16 @@ func (r Result) WriteFiles(dir string) ([]string, error) {
 		return written, fmt.Errorf("engagement: write consolidated html: %w", err)
 	}
 	written = append(written, cp)
+
+	cpdf, err := r.Consolidated.PDF()
+	if err != nil {
+		return written, err
+	}
+	cpp := filepath.Join(dir, fmt.Sprintf("consolidated-report-v%d.pdf", r.Version))
+	if err := os.WriteFile(cpp, cpdf, 0o644); err != nil {
+		return written, fmt.Errorf("engagement: write consolidated pdf: %w", err)
+	}
+	written = append(written, cpp)
 
 	return written, nil
 }
