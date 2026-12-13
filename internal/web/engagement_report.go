@@ -21,6 +21,11 @@ import (
 //	    &specialist=A..R        (omit → consolidated report)
 //	    &version=N              (report version stamp; default 1)
 //
+//	GET /api/report/engagement/{id}/retest
+//	    ?against={priorId}      (prior engagement to compare against; required)
+//	    &format=json|html|pdf   (default json)
+//	    &version=N              (retest report version; default 1)
+//
 // It is nested under the existing /api/report/ subtree — it extends the
 // single-scan report — which keeps the /api/engagement* path space free for
 // other uses (e.g. a future engagements list). It is READ-ONLY and derives
@@ -29,25 +34,29 @@ import (
 // the dashboard's authMiddleware wrapping the mux, and the global CSRF wrapper
 // treats a GET as safe. No scan state is modified.
 func (s *Server) handleEngagementReport(w http.ResponseWriter, r *http.Request) {
-	// Normalise the id so a crafted path can never escape the scan dir.
+	// Normalise the id so a crafted path can never escape the scan dir. The path
+	// is {id} or {id}/retest (both under the /api/report/engagement/ subtree).
 	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/report/engagement/"), "/")
-	scanID := filepath.Base(rest)
+	if rest == "" {
+		http.Error(w, "scan ID required", http.StatusBadRequest)
+		return
+	}
+	parts := strings.Split(rest, "/")
+	scanID := filepath.Base(parts[0])
 	if scanID == "" || scanID == "." || scanID == "/" {
 		http.Error(w, "scan ID required", http.StatusBadRequest)
 		return
 	}
 
-	_, rec := s.findScanByID(scanID)
-	if rec == nil {
-		s.instancesMu.RLock()
-		inst := s.instances[scanID]
-		s.instancesMu.RUnlock()
-		if inst != nil {
-			rec = s.scanRecordFromInstance(inst)
-		}
-	}
+	rec := s.lookupScanRecord(scanID)
 	if rec == nil {
 		http.Error(w, "scan not found", http.StatusNotFound)
+		return
+	}
+
+	// {id}/retest → retest & regression comparison against a prior engagement.
+	if len(parts) >= 2 && parts[1] == "retest" {
+		s.handleEngagementRetest(w, r, rec, scanID)
 		return
 	}
 
@@ -115,6 +124,86 @@ func (s *Server) handleEngagementReport(w http.ResponseWriter, r *http.Request) 
 	default:
 		http.Error(w, "unknown format (use json|html|pdf)", http.StatusBadRequest)
 	}
+}
+
+// handleEngagementRetest serves the §13 retest & regression comparison of a
+// prior engagement's findings against the current (retest) run. READ-ONLY: it
+// classifies recorded results and never probes a target. The live re-testing is
+// performed upstream by the agent; this endpoint only reports the comparison.
+func (s *Server) handleEngagementRetest(w http.ResponseWriter, r *http.Request, rec *ScanRecord, scanID string) {
+	priorID := filepath.Base(strings.TrimSpace(r.URL.Query().Get("against")))
+	if priorID == "" || priorID == "." || priorID == "/" {
+		http.Error(w, "retest requires ?against={prior engagement id}", http.StatusBadRequest)
+		return
+	}
+	priorRec := s.lookupScanRecord(priorID)
+	if priorRec == nil {
+		http.Error(w, "prior engagement not found", http.StatusNotFound)
+		return
+	}
+
+	in := engagement.RetestInput{
+		EngagementID:      rec.ID,
+		PriorEngagementID: priorRec.ID,
+		Prior:             scanRecordToReportingScan(priorRec).Vulns,
+		CurrentScan:       scanRecordToReportingScan(rec),
+	}
+	if vs := r.URL.Query().Get("version"); vs != "" {
+		if n, err := strconv.Atoi(vs); err == nil && n > 0 {
+			in.Version = n
+		}
+	}
+	rr := engagement.Retest(in)
+
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "json"
+	}
+	switch format {
+	case "json":
+		w.Header().Set("Content-Type", "application/json")
+		b, err := rr.JSON()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(b)
+	case "html":
+		html, err := rr.HTML()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, html)
+	case "pdf":
+		pdf, err := rr.PDF()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", fmt.Sprintf("xalgorix_retest_%s.pdf", scanID)))
+		_, _ = w.Write(pdf)
+	default:
+		http.Error(w, "unknown format (use json|html|pdf)", http.StatusBadRequest)
+	}
+}
+
+// lookupScanRecord resolves a scan id to its persisted record, falling back to a
+// live instance snapshot. It mirrors the single-scan download handler's lookup
+// and is read-only.
+func (s *Server) lookupScanRecord(id string) *ScanRecord {
+	if _, rec := s.findScanByID(id); rec != nil {
+		return rec
+	}
+	s.instancesMu.RLock()
+	inst := s.instances[id]
+	s.instancesMu.RUnlock()
+	if inst != nil {
+		return s.scanRecordFromInstance(inst)
+	}
+	return nil
 }
 
 func engagementHTMLForSelection(res engagement.Result, specialistID string) (html string, ok bool, err error) {

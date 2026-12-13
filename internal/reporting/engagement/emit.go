@@ -119,7 +119,8 @@ var templateFuncs = template.FuncMap{
 			return "info"
 		}
 	},
-	"join": func(xs []string) string { return strings.Join(xs, ", ") },
+	"join":        func(xs []string) string { return strings.Join(xs, ", ") },
+	"statusClass": statusClass,
 }
 
 const reportCSS = `
