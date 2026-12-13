@@ -913,7 +913,7 @@ var dashboardRoutes = []string{
 	"/api/upload-source",
 	"/uploads/logos/",
 	"/api/report/",
-	"/api/engagement/",
+	"/api/report/engagement/",
 	"/api/settings/rate-limit",
 	"/api/settings/agentmail",
 	"/api/settings/llm",
@@ -1414,10 +1414,11 @@ func (s *Server) Start() error {
 	_ = os.MkdirAll(logosDir, 0700)
 	mux.Handle("/uploads/logos/", http.StripPrefix("/uploads/logos/", http.FileServer(http.Dir(logosDir))))
 	mux.HandleFunc("/api/report/", s.handleDownloadReport)
-	// Engagement reporting (read-only; feat/reporting-engine). Kept as its own
-	// mux block, separate from the single-scan report route above, so it merges
-	// cleanly alongside other sessions' route additions.
-	mux.HandleFunc("/api/engagement/", s.handleEngagementReport)
+	// Engagement reporting (read-only; feat/reporting-engine). Nested under the
+	// existing /api/report/ subtree (ServeMux routes the longer pattern here),
+	// kept as its own block so it merges cleanly alongside other sessions' route
+	// additions and leaves the /api/engagement* path space free.
+	mux.HandleFunc("/api/report/engagement/", s.handleEngagementReport)
 	mux.HandleFunc("/api/settings/rate-limit", s.handleRateLimit)
 	mux.HandleFunc("/api/settings/agentmail", s.handleAgentMailSettings)
 	mux.HandleFunc("/api/settings/llm", s.handleLLMSettings)

@@ -102,14 +102,14 @@ func TestEngagementSelectionHelpers(t *testing.T) {
 }
 
 func TestHandleEngagementReport_BadPath(t *testing.T) {
-	// A malformed path is rejected before any server state is touched, so a bare
+	// An empty id is rejected before any server state is touched, so a bare
 	// &Server{} is safe here.
 	s := &Server{}
-	req := httptest.NewRequest(http.MethodGet, "/api/engagement/abc", nil) // missing /report
+	req := httptest.NewRequest(http.MethodGet, "/api/report/engagement/", nil) // no id
 	rr := httptest.NewRecorder()
 	s.handleEngagementReport(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Errorf("bad path status = %d, want 404", rr.Code)
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("empty-id status = %d, want 400", rr.Code)
 	}
 }
 

@@ -16,24 +16,22 @@ import (
 // handleEngagementReport serves the Phase-7 engagement deliverables for a scan:
 // the consolidated report, or one specialist's report, as JSON / HTML / PDF.
 //
-//	GET /api/engagement/{id}/report
+//	GET /api/report/engagement/{id}
 //	    ?format=json|html|pdf   (default json)
 //	    &specialist=A..R        (omit → consolidated report)
 //	    &version=N              (report version stamp; default 1)
 //
-// It is READ-ONLY and derives everything from the persisted scan record
-// (its findings, events, phase dispositions, and the specialists selected for
-// the scan). Auth is applied by the dashboard's authMiddleware wrapping the mux;
-// a GET is CSRF-safe. No scan state is modified.
+// It is nested under the existing /api/report/ subtree — it extends the
+// single-scan report — which keeps the /api/engagement* path space free for
+// other uses (e.g. a future engagements list). It is READ-ONLY and derives
+// everything from the persisted scan record (its findings, events, phase
+// dispositions, and the specialists selected for the scan). Auth is applied by
+// the dashboard's authMiddleware wrapping the mux, and the global CSRF wrapper
+// treats a GET as safe. No scan state is modified.
 func (s *Server) handleEngagementReport(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/engagement/"), "/")
-	parts := strings.Split(rest, "/")
-	if len(parts) < 2 || parts[len(parts)-1] != "report" {
-		http.Error(w, "expected /api/engagement/{id}/report", http.StatusNotFound)
-		return
-	}
 	// Normalise the id so a crafted path can never escape the scan dir.
-	scanID := filepath.Base(parts[0])
+	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/report/engagement/"), "/")
+	scanID := filepath.Base(rest)
 	if scanID == "" || scanID == "." || scanID == "/" {
 		http.Error(w, "scan ID required", http.StatusBadRequest)
 		return
