@@ -1,0 +1,241 @@
+package web
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/xalgord/xalgorix/v4/internal/reporting"
+	"github.com/xalgord/xalgorix/v4/internal/reporting/engagement"
+	"github.com/xalgord/xalgorix/v4/internal/specialist"
+)
+
+// handleEngagementReport serves the Phase-7 engagement deliverables for a scan:
+// the consolidated report, or one specialist's report, as JSON / HTML / PDF.
+//
+//	GET /api/engagement/{id}/report
+//	    ?format=json|html|pdf   (default json)
+//	    &specialist=A..R        (omit → consolidated report)
+//	    &version=N              (report version stamp; default 1)
+//
+// It is READ-ONLY and derives everything from the persisted scan record
+// (its findings, events, phase dispositions, and the specialists selected for
+// the scan). Auth is applied by the dashboard's authMiddleware wrapping the mux;
+// a GET is CSRF-safe. No scan state is modified.
+func (s *Server) handleEngagementReport(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/engagement/"), "/")
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 || parts[len(parts)-1] != "report" {
+		http.Error(w, "expected /api/engagement/{id}/report", http.StatusNotFound)
+		return
+	}
+	// Normalise the id so a crafted path can never escape the scan dir.
+	scanID := filepath.Base(parts[0])
+	if scanID == "" || scanID == "." || scanID == "/" {
+		http.Error(w, "scan ID required", http.StatusBadRequest)
+		return
+	}
+
+	_, rec := s.findScanByID(scanID)
+	if rec == nil {
+		s.instancesMu.RLock()
+		inst := s.instances[scanID]
+		s.instancesMu.RUnlock()
+		if inst != nil {
+			rec = s.scanRecordFromInstance(inst)
+		}
+	}
+	if rec == nil {
+		http.Error(w, "scan not found", http.StatusNotFound)
+		return
+	}
+
+	in := engagement.Input{
+		EngagementID:  rec.ID,
+		Scan:          scanRecordToReportingScan(rec),
+		Assigned:      resolveRecordSpecialists(rec),
+		OperatingMode: operatingModeForRecord(rec),
+	}
+	if vs := r.URL.Query().Get("version"); vs != "" {
+		if n, err := strconv.Atoi(vs); err == nil && n > 0 {
+			in.Version = n
+		}
+	}
+
+	res, err := engagement.Build(in)
+	if err != nil {
+		http.Error(w, "report build failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "json"
+	}
+	specialistID := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("specialist")))
+
+	switch format {
+	case "json":
+		w.Header().Set("Content-Type", "application/json")
+		b, err := res.JSON()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(b)
+
+	case "html":
+		html, ok, err := engagementHTMLForSelection(res, specialistID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			http.Error(w, "specialist not assigned to this engagement", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, html)
+
+	case "pdf":
+		pdf, name, ok, err := engagementPDFForSelection(res, specialistID, scanID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			http.Error(w, "specialist not assigned to this engagement", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", name))
+		_, _ = w.Write(pdf)
+
+	default:
+		http.Error(w, "unknown format (use json|html|pdf)", http.StatusBadRequest)
+	}
+}
+
+func engagementHTMLForSelection(res engagement.Result, specialistID string) (html string, ok bool, err error) {
+	if specialistID == "" {
+		h, e := res.Consolidated.HTML()
+		return h, true, e
+	}
+	for _, sr := range res.Specialists {
+		if sr.SpecialistID == specialistID {
+			h, e := sr.HTML()
+			return h, true, e
+		}
+	}
+	return "", false, nil
+}
+
+func engagementPDFForSelection(res engagement.Result, specialistID, scanID string) (pdf []byte, filename string, ok bool, err error) {
+	if specialistID == "" {
+		b, e := res.Consolidated.PDF()
+		return b, fmt.Sprintf("xalgorix_engagement_%s_consolidated.pdf", scanID), true, e
+	}
+	for _, sr := range res.Specialists {
+		if sr.SpecialistID == specialistID {
+			b, e := sr.PDF()
+			return b, fmt.Sprintf("xalgorix_engagement_%s_%s.pdf", scanID, strings.ToLower(specialistID)), true, e
+		}
+	}
+	return nil, "", false, nil
+}
+
+// scanRecordToReportingScan projects a persisted ScanRecord into the
+// reporting.Scan transport type the engagement builder consumes. Field shapes
+// are 1:1 with VulnSummary / WSEvent; the event projection intentionally drops
+// wire-only fields (timestamps, agent/instance ids) the report never reads.
+func scanRecordToReportingScan(rec *ScanRecord) reporting.Scan {
+	vulns := make([]reporting.Vuln, 0, len(rec.Vulns))
+	for _, v := range rec.Vulns {
+		vulns = append(vulns, reporting.Vuln{
+			ID:                 v.ID,
+			Title:              v.Title,
+			Severity:           v.Severity,
+			Target:             v.Target,
+			Endpoint:           v.Endpoint,
+			CVSS:               v.CVSS,
+			CVSSVector:         v.CVSSVector,
+			Description:        v.Description,
+			Impact:             v.Impact,
+			Method:             v.Method,
+			CVE:                v.CVE,
+			CWE:                v.CWE,
+			OWASP:              v.OWASP,
+			TechnicalAnalysis:  v.TechnicalAnalysis,
+			PoCDescription:     v.PoCDescription,
+			PoCScript:          v.PoCScript,
+			Remediation:        v.Remediation,
+			Fix:                v.Fix,
+			ExploitationProof:  v.ExploitationProof,
+			VerificationMethod: v.VerificationMethod,
+			Verified:           v.Verified,
+		})
+	}
+	events := make([]reporting.Event, 0, len(rec.Events))
+	for _, e := range rec.Events {
+		events = append(events, reporting.Event{
+			Type:     e.Type,
+			Content:  e.Content,
+			ToolName: e.ToolName,
+			ToolArgs: e.ToolArgs,
+			Output:   e.Output,
+			Error:    e.Error,
+		})
+	}
+	return reporting.Scan{
+		ID:           rec.ID,
+		Name:         rec.Name,
+		Target:       rec.Target,
+		StartedAt:    rec.StartedAt,
+		FinishedAt:   rec.FinishedAt,
+		Status:       rec.Status,
+		CompanyName:  rec.CompanyName,
+		LogoPath:     rec.LogoPath,
+		Phases:       rec.Phases,
+		PhasesWorked: rec.PhasesWorked,
+		PhaseStatus:  rec.PhaseStatus,
+		PhaseReasons: rec.PhaseReasons,
+		Iterations:   rec.Iterations,
+		ToolCalls:    rec.ToolCalls,
+		TotalTokens:  rec.TotalTokens,
+		Vulns:        vulns,
+		Events:       events,
+	}
+}
+
+// resolveRecordSpecialists maps the scan's persisted specialist selection to the
+// built-in A–R profiles, in canonical order. Unknown ids are dropped (the UI
+// validated them on selection); an empty selection yields no specialist reports.
+func resolveRecordSpecialists(rec *ScanRecord) []specialist.Profile {
+	if len(rec.Specialists) == 0 {
+		return nil
+	}
+	cat, err := specialist.Builtin()
+	if err != nil {
+		return nil
+	}
+	profs, _ := cat.Resolve(rec.Specialists)
+	out := make([]specialist.Profile, 0, len(profs))
+	for _, p := range profs {
+		out = append(out, *p)
+	}
+	return out
+}
+
+// operatingModeForRecord reports the effective engagement execution mode,
+// preferring the specialist mode, then the scan intensity, then the recon mode.
+func operatingModeForRecord(rec *ScanRecord) string {
+	for _, v := range []string{rec.SpecialistMode, rec.ScanIntensity, rec.ReconMode} {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return "unspecified"
+}
