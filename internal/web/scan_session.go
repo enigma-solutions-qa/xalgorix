@@ -271,6 +271,12 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	if sess.llmClient != nil {
 		agentOpts = append(agentOpts, agent.WithLLMClient(sess.llmClient))
 	}
+	// Specialist selection: explicit operator choice (manual/multi) or, failing
+	// that, auto-classification from the instruction. A passive specialist mode
+	// is a backend floor applied in the agent; see agent.WithSpecialists.
+	if specIDs, specMode := resolveScanSpecialists(sess.specialists, sess.specialistMode, sess.instruction, sess.target); len(specIDs) > 0 {
+		agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
+	}
 	agnt := agent.NewAgent(sess.cfg, "XalgorixAgent", events, scopeguard.Config{
 		BindAddr:           s.cfg.BindAddr,
 		Port:               s.port,

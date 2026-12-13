@@ -423,8 +423,14 @@ type ScanRequest struct {
 	ExcludeSubdomains []string `json:"exclude_subdomains"`
 	ReconMode         string   `json:"recon_mode"`     // active or passive reconnaissance
 	ScanIntensity     string   `json:"scan_intensity"` // active or passive testing/scanning
-	CompanyName       string   `json:"company_name"`   // report branding: company name
-	LogoPath          string   `json:"logo_path"`      // report branding: logo file path
+	// Specialists selects one or more A–R specialist disciplines (ids like "A"
+	// or slugs) for the engagement; empty = auto-classify from the instruction.
+	// SpecialistMode optionally overrides the execution mode; "passive" forces a
+	// backend passive floor (see internal/specialist and agent.WithSpecialists).
+	Specialists    []string `json:"specialists,omitempty"`
+	SpecialistMode string   `json:"specialist_mode,omitempty"`
+	CompanyName    string   `json:"company_name"` // report branding: company name
+	LogoPath       string   `json:"logo_path"`    // report branding: logo file path
 	// TargetAuth carries per-scan authenticated-scanning material so the
 	// agent can exercise post-login attack surface. Format mirrors
 	// XALGORIX_TARGET_AUTH (see httpclient/sessionauth.go): a header/cookie
@@ -3211,6 +3217,8 @@ type scanSession struct {
 	phases              []int                // selected methodology phases
 	reconMode           string               // active or passive reconnaissance
 	scanIntensity       string               // active or passive testing/scanning
+	specialists         []string             // selected A–R specialist ids (empty = auto-classify from instruction)
+	specialistMode      string               // execution-mode override for the specialists (e.g. "passive" floor)
 	targetAuth          string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
 	targetAuthB         string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
 	targetLogin         *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)
