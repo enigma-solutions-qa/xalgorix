@@ -115,6 +115,10 @@ export default function ScansPage() {
             {t("scans.subtitle")}
           </p>
         </div>
+        <Button onClick={() => setNewOpen(true)} className="sm:shrink-0">
+          <Plus className="mr-1 h-4 w-4" />
+          {t("nav.newScan")}
+        </Button>
       </header>
 
       <Card>

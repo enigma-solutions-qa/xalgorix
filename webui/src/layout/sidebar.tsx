@@ -2,21 +2,24 @@ import { NavLink } from "react-router-dom";
 import {
   Activity,
   AlertOctagon,
+  Bot,
   Clock,
   ExternalLink,
+  FileSearch,
   FileText,
   Gauge,
   LayoutGrid,
   Mail,
   Plug,
-  Plus,
   Radio,
   Server,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Target,
   Terminal,
+  Wrench,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVersion } from "@/api/queries";
@@ -24,18 +27,52 @@ import { useI18n } from "@/i18n";
 
 const GITHUB_REPO = "xalgorix/xalgorix";
 
-const NAV: { to: string; labelKey: string; icon: typeof LayoutGrid; end?: boolean }[] = [
-  { to: "/", labelKey: "nav.overview", icon: LayoutGrid, end: true },
-  { to: "/scans/new", labelKey: "nav.newScan", icon: Plus },
-  { to: "/scans", labelKey: "nav.scans", icon: Target },
-  { to: "/schedules", labelKey: "nav.schedules", icon: Clock },
-  { to: "/instances", labelKey: "nav.instances", icon: Server },
-  { to: "/findings", labelKey: "nav.findings", icon: ShieldAlert },
-  { to: "/live", labelKey: "nav.live", icon: Radio },
-  { to: "/email", labelKey: "nav.email", icon: Mail },
-  { to: "/reports", labelKey: "nav.reports", icon: FileText },
-  { to: "/integrations", labelKey: "nav.integrations", icon: Plug },
-  { to: "/settings", labelKey: "nav.settings", icon: Settings },
+type NavItem = {
+  to: string;
+  labelKey: string;
+  icon: typeof LayoutGrid;
+  end?: boolean;
+  soon?: boolean;
+};
+
+// Grouped navigation for the unified dashboard. The sections mirror the
+// Phase-2 target structure. Items marked `soon` route to honest placeholder
+// pages until their build slice lands (Tool Explorer, AI Assistant, etc.).
+const NAV_GROUPS: { sectionKey?: string; items: NavItem[] }[] = [
+  {
+    items: [{ to: "/", labelKey: "nav.overview", icon: LayoutGrid, end: true }],
+  },
+  {
+    sectionKey: "nav.section.assess",
+    items: [
+      { to: "/assistant", labelKey: "nav.assistant", icon: Bot, soon: true },
+      { to: "/scans", labelKey: "nav.engagements", icon: Target },
+      { to: "/specialists", labelKey: "nav.specialists", icon: ShieldCheck, soon: true },
+      { to: "/tools", labelKey: "nav.tools", icon: Wrench, soon: true },
+    ],
+  },
+  {
+    sectionKey: "nav.section.operate",
+    items: [
+      { to: "/live", labelKey: "nav.liveOps", icon: Radio },
+      { to: "/findings", labelKey: "nav.findings", icon: ShieldAlert },
+      { to: "/evidence", labelKey: "nav.evidence", icon: FileSearch, soon: true },
+      { to: "/reports", labelKey: "nav.reports", icon: FileText },
+    ],
+  },
+  {
+    sectionKey: "nav.section.manage",
+    items: [
+      { to: "/schedules", labelKey: "nav.schedules", icon: Clock },
+      { to: "/instances", labelKey: "nav.instances", icon: Server },
+      { to: "/email", labelKey: "nav.email", icon: Mail },
+      { to: "/integrations", labelKey: "nav.integrations", icon: Plug },
+    ],
+  },
+  {
+    sectionKey: "nav.section.system",
+    items: [{ to: "/settings", labelKey: "nav.settings", icon: Settings }],
+  },
 ];
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -55,31 +92,45 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto py-3" aria-label="Primary">
-        <ul className="space-y-0.5 px-2">
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            return (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  end={item.end}
-                  onClick={onNavigate}
-                  className={({ isActive }) =>
-                    cn(
-                      "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",
-                      isActive
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
-                    )
-                  }
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden />
-                  <span>{t(item.labelKey)}</span>
-                </NavLink>
-              </li>
-            );
-          })}
-        </ul>
+        {NAV_GROUPS.map((group, gi) => (
+          <div key={group.sectionKey ?? `g${gi}`} className={gi > 0 ? "mt-3" : ""}>
+            {group.sectionKey && (
+              <div className="px-3 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                {t(group.sectionKey)}
+              </div>
+            )}
+            <ul className="space-y-0.5 px-2">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      end={item.end}
+                      onClick={onNavigate}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",
+                          isActive
+                            ? "bg-accent text-accent-foreground"
+                            : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+                        )
+                      }
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      <span className="truncate">{t(item.labelKey)}</span>
+                      {item.soon && (
+                        <span className="ml-auto shrink-0 rounded-sm border border-border bg-muted px-1 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground/80">
+                          {t("nav.soon")}
+                        </span>
+                      )}
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </nav>
       <div className="px-2 pt-1">
         <div className="px-1 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">

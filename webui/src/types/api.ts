@@ -123,6 +123,11 @@ export interface ScanRecord extends AssessmentOutcome {
   telegram_configured?: boolean;
   recon_mode?: "active" | "passive";
   scan_intensity?: "active" | "passive";
+  // A–R specialist selection recorded on the scan request, surfaced in the
+  // Config tab. specialists[] empty = auto-classify; specialist_mode "" = each
+  // profile's own default execution mode.
+  specialists?: string[];
+  specialist_mode?: string;
   events: WSEvent[];
   // GET /api/scans/{id} returns only the most recent events inline. When the
   // scan's log is longer, events_truncated is true and events_total is the

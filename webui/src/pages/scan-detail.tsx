@@ -43,6 +43,7 @@ import { TokenUsageTab } from "@/components/token-usage";
 import { ErrorState, EmptyState } from "@/components/states";
 import {
   useScan,
+  useSpecialists,
   useStopInstance,
   usePauseInstance,
   useResumeInstance,
@@ -1352,6 +1353,12 @@ function ConfigTab({
 }: {
   scan: NonNullable<ReturnType<typeof useScan>["data"]>;
 }) {
+  const { data: specCatalog } = useSpecialists();
+  const specNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of specCatalog?.profiles ?? []) m.set(p.id, p.name);
+    return m;
+  }, [specCatalog]);
   const items: Array<{ k: string; v: ReactNode }> = [
     { k: "Scan mode", v: scan.scan_mode || "—" },
     {
@@ -1386,6 +1393,26 @@ function ConfigTab({
           : "none",
     },
   ];
+  if (scan.specialists && scan.specialists.length > 0) {
+    const names = scan.specialists
+      .map((id) => {
+        const n = specNameById.get(id);
+        return n ? `${id} · ${n}` : id;
+      })
+      .join(", ");
+    const phasesIdx = items.findIndex((it) => it.k === "Phases");
+    items.splice(phasesIdx >= 0 ? phasesIdx + 1 : items.length, 0, {
+      k: "Specialists",
+      v: (
+        <div className="flex flex-col gap-0.5">
+          <span>{names}</span>
+          <span className="text-xs text-muted-foreground">
+            execution mode: {scan.specialist_mode || "profile default"}
+          </span>
+        </div>
+      ),
+    });
+  }
   return (
     <Card>
       <CardContent className="p-0">
