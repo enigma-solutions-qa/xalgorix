@@ -126,6 +126,7 @@ func (s *Server) persistPendingDispatchSnapshot(req ScanRequest, instanceID stri
 		DiscordWebhookConfigured: req.DiscordWebhook != "" || s.discordWebhook != "",
 		MachineOrigin:            req.MachineOrigin,
 		ReconMode:                req.ReconMode, ScanIntensity: req.ScanIntensity,
+		Specialists: req.Specialists, SpecialistMode: req.SpecialistMode,
 		Events: []WSEvent{}, Vulns: []VulnSummary{}, SubScans: []SubScanSummary{},
 		CompanyName: req.CompanyName, LogoPath: req.LogoPath,
 		Phases: append([]int(nil), req.Phases...), CurrentPhase: firstSelectedPhase(req.Phases),

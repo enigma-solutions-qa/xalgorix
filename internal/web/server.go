@@ -374,6 +374,8 @@ func rerunRequestFromInstance(inst *ScanInstance, machineCaller bool) ScanReques
 		Phases:               inst.Phases,
 		ReconMode:            inst.ReconMode,
 		ScanIntensity:        inst.ScanIntensity,
+		Specialists:          inst.Specialists,
+		SpecialistMode:       inst.SpecialistMode,
 		CompanyName:          inst.CompanyName,
 		LogoPath:             inst.LogoPath,
 		TargetAuth:           inst.TargetAuth,
@@ -672,6 +674,8 @@ type ScanRecord struct {
 	TelegramConfigured       bool      `json:"telegram_configured,omitempty"`        // true when global Telegram notifications are configured (token never exposed)
 	ReconMode                string    `json:"recon_mode,omitempty"`                 // active or passive reconnaissance
 	ScanIntensity            string    `json:"scan_intensity,omitempty"`             // active or passive testing/scanning
+	Specialists              []string  `json:"specialists,omitempty"`
+	SpecialistMode           string    `json:"specialist_mode,omitempty"`
 	Events                   []WSEvent `json:"events"`
 	EventsJournal            bool      `json:"events_journal,omitempty"`
 	// EventsTotal / EventsTruncated are RESPONSE-ONLY hints for the scan-detail
@@ -736,6 +740,8 @@ type QueueState struct {
 	Phases                []int    `json:"phases,omitempty"`
 	ReconMode             string   `json:"recon_mode,omitempty"`
 	ScanIntensity         string   `json:"scan_intensity,omitempty"`
+	Specialists           []string `json:"specialists,omitempty"`
+	SpecialistMode        string   `json:"specialist_mode,omitempty"`
 	CompanyName           string   `json:"company_name,omitempty"`
 	LogoPath              string   `json:"logo_path,omitempty"`
 	DiscordWebhook        string   `json:"discord_webhook,omitempty"`
@@ -786,9 +792,11 @@ type ScanInstance struct {
 	Phases              []int                   `json:"phases,omitempty"`          // selected methodology phases (empty = all)
 	ReconMode           string                  `json:"recon_mode,omitempty"`      // active or passive reconnaissance
 	ScanIntensity       string                  `json:"scan_intensity,omitempty"`  // active or passive testing/scanning
-	CompanyName         string                  `json:"company_name,omitempty"`    // report branding: company name
-	LogoPath            string                  `json:"logo_path,omitempty"`       // report branding: logo path
-	DiscordWebhook      string                  `json:"-"`                         // discord webhook (not exposed to API)
+	Specialists         []string                `json:"specialists,omitempty"`
+	SpecialistMode      string                  `json:"specialist_mode,omitempty"`
+	CompanyName         string                  `json:"company_name,omitempty"` // report branding: company name
+	LogoPath            string                  `json:"logo_path,omitempty"`    // report branding: logo path
+	DiscordWebhook      string                  `json:"-"`                      // discord webhook (not exposed to API)
 	// Per-scan auth/whitebox/context, restored when a saved scan is started.
 	// Kept in-memory only (json:"-", like DiscordWebhook) so third-party
 	// credentials and token-bearing source URLs are never written to the
@@ -1969,6 +1977,8 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			Phases:         req.Phases,
 			ReconMode:      req.ReconMode,
 			ScanIntensity:  req.ScanIntensity,
+			Specialists:    req.Specialists,
+			SpecialistMode: req.SpecialistMode,
 			CurrentPhase:   firstSelectedPhase(req.Phases),
 			CompanyName:    req.CompanyName,
 			LogoPath:       req.LogoPath,
@@ -2007,6 +2017,8 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 				Phases:                   req.Phases,
 				ReconMode:                req.ReconMode,
 				ScanIntensity:            req.ScanIntensity,
+				Specialists:              req.Specialists,
+				SpecialistMode:           req.SpecialistMode,
 				CurrentPhase:             firstSelectedPhase(req.Phases),
 				CompanyName:              req.CompanyName,
 				LogoPath:                 req.LogoPath,
@@ -2579,6 +2591,8 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 			Phases:              inst.Phases,
 			ReconMode:           inst.ReconMode,
 			ScanIntensity:       inst.ScanIntensity,
+			Specialists:         inst.Specialists,
+			SpecialistMode:      inst.SpecialistMode,
 			CompanyName:         inst.CompanyName,
 			LogoPath:            inst.LogoPath,
 			CurrentPhase:        inst.CurrentPhase,
@@ -3690,6 +3704,8 @@ func (s *Server) handleQueueStatus(w http.ResponseWriter, r *http.Request) {
 			"phases":                    state.Phases,
 			"recon_mode":                normalizeActivityMode(state.ReconMode),
 			"scan_intensity":            normalizeActivityMode(state.ScanIntensity),
+			"specialists":               state.Specialists,
+			"specialist_mode":           state.SpecialistMode,
 			"company_name":              state.CompanyName,
 			"logo_path":                 state.LogoPath,
 			"active_target":             state.ActiveTarget,

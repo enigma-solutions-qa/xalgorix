@@ -129,6 +129,8 @@ func (s *Server) handleScheduleDetail(w http.ResponseWriter, r *http.Request) {
 			Phases:         sch.Phases,
 			ReconMode:      sch.ReconMode,
 			ScanIntensity:  sch.ScanIntensity,
+			Specialists:    sch.Specialists,
+			SpecialistMode: sch.SpecialistMode,
 			CompanyName:    sch.CompanyName,
 			LogoPath:       sch.LogoPath,
 			DiscordWebhook: sch.DiscordWebhook,
@@ -203,6 +205,8 @@ func (s *Server) handleScheduleDetail(w http.ResponseWriter, r *http.Request) {
 		sch.Phases = req.Phases
 		sch.ReconMode = req.ReconMode
 		sch.ScanIntensity = req.ScanIntensity
+		sch.Specialists = append([]string(nil), req.Specialists...)
+		sch.SpecialistMode = req.SpecialistMode
 		sch.CompanyName = req.CompanyName
 		sch.LogoPath = req.LogoPath
 		// A machine client never sees the stored webhook URL, so an empty

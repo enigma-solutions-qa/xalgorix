@@ -44,6 +44,8 @@ type ScanSchedule struct {
 	Phases         []int     `json:"phases,omitempty"`
 	ReconMode      string    `json:"recon_mode,omitempty"`
 	ScanIntensity  string    `json:"scan_intensity,omitempty"`
+	Specialists    []string  `json:"specialists,omitempty"`
+	SpecialistMode string    `json:"specialist_mode,omitempty"`
 	CompanyName    string    `json:"company_name,omitempty"`
 	LogoPath       string    `json:"logo_path,omitempty"`
 	DiscordWebhook string    `json:"discord_webhook,omitempty"`
@@ -327,6 +329,8 @@ func (s *Server) checkAndRunSchedules() {
 					Phases:         sch.Phases,
 					ReconMode:      sch.ReconMode,
 					ScanIntensity:  sch.ScanIntensity,
+					Specialists:    sch.Specialists,
+					SpecialistMode: sch.SpecialistMode,
 					CompanyName:    sch.CompanyName,
 					LogoPath:       sch.LogoPath,
 					DiscordWebhook: sch.DiscordWebhook,

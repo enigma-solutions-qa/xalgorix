@@ -54,6 +54,8 @@ func (s *Server) freshScanRecordForSession(sess *scanSession, startedAt string) 
 		TelegramConfigured:       s.telegramConfigured(),
 		ReconMode:                normalizeActivityMode(sess.reconMode),
 		ScanIntensity:            normalizeActivityMode(sess.scanIntensity),
+		Specialists:              append([]string(nil), sess.specialists...),
+		SpecialistMode:           sess.specialistMode,
 		StartedAt:                startedAt,
 		Status:                   "running",
 		Events:                   []WSEvent{},
@@ -88,6 +90,8 @@ func (s *Server) refreshResumedScanRecord(rec *ScanRecord, sess *scanSession, fa
 	rec.TelegramConfigured = s.telegramConfigured()
 	rec.ReconMode = normalizeActivityMode(sess.reconMode)
 	rec.ScanIntensity = normalizeActivityMode(sess.scanIntensity)
+	rec.Specialists = append([]string(nil), sess.specialists...)
+	rec.SpecialistMode = sess.specialistMode
 	if rec.StartedAt == "" {
 		rec.StartedAt = fallbackStartedAt
 	}
@@ -309,6 +313,12 @@ func (s *Server) seedResumeInstanceFromRecord(inst *ScanInstance, req ScanReques
 	}
 	if rec.ScanIntensity != "" {
 		inst.ScanIntensity = rec.ScanIntensity
+	}
+	if len(rec.Specialists) > 0 {
+		inst.Specialists = append([]string(nil), rec.Specialists...)
+	}
+	if rec.SpecialistMode != "" {
+		inst.SpecialistMode = rec.SpecialistMode
 	}
 	if rec.CompanyName != "" {
 		inst.CompanyName = rec.CompanyName
