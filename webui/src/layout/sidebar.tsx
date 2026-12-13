@@ -3,7 +3,9 @@ import {
   Activity,
   AlertOctagon,
   Clock,
+  ExternalLink,
   FileText,
+  Gauge,
   LayoutGrid,
   Mail,
   Plug,
@@ -14,6 +16,7 @@ import {
   ShieldAlert,
   Star,
   Target,
+  Terminal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVersion } from "@/api/queries";
@@ -78,6 +81,35 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           })}
         </ul>
       </nav>
+      <div className="px-2 pt-1">
+        <div className="px-1 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+          {t("sidebar.operator")}
+        </div>
+        <a
+          href="http://127.0.0.1:7681"
+          target="_blank"
+          rel="noreferrer"
+          onClick={onNavigate}
+          className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
+          title={t("sidebar.terminalTitle")}
+        >
+          <Terminal className="h-3.5 w-3.5" aria-hidden />
+          <span>{t("sidebar.terminal")}</span>
+          <ExternalLink className="ml-auto h-3 w-3 opacity-50" aria-hidden />
+        </a>
+        <a
+          href="http://127.0.0.1:7683"
+          target="_blank"
+          rel="noreferrer"
+          onClick={onNavigate}
+          className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
+          title={t("sidebar.consoleTitle")}
+        >
+          <Gauge className="h-3.5 w-3.5" aria-hidden />
+          <span>{t("sidebar.console")}</span>
+          <ExternalLink className="ml-auto h-3 w-3 opacity-50" aria-hidden />
+        </a>
+      </div>
       <div className="px-2 pb-2 pt-1">
         <a
           href={`https://github.com/${GITHUB_REPO}`}
