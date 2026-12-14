@@ -10,10 +10,10 @@ func TestBuiltinLoadsAllEighteen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Builtin() error: %v", err)
 	}
-	if got := len(c.Profiles); got != 18 {
-		t.Fatalf("got %d profiles, want 18", got)
+	if got := len(c.Profiles); got != 19 {
+		t.Fatalf("got %d profiles, want 19", got)
 	}
-	for _, r := range "ABCDEFGHIJKLMNOPQR" {
+	for _, r := range "ABCDEFGHIJKLMNOPQRS" {
 		id := string(r)
 		p, ok := c.Lookup(id)
 		if !ok {
@@ -34,10 +34,10 @@ func TestLookupByIDAndSlug(t *testing.T) {
 	cases := []struct{ key, wantID string }{
 		{"Q", "Q"},
 		{"q", "Q"},
-		{"blockchain-smart-contract-security", "Q"},
+		{"blockchain-smart-contract-security", "R"},
 		{"web-application-security", "A"},
 		{"N", "N"},
-		{"ai-llm-security", "N"},
+		{"ai-llm-security", "O"},
 	}
 	for _, tc := range cases {
 		p, ok := c.Lookup(tc.key)
@@ -79,13 +79,13 @@ func TestClassify(t *testing.T) {
 		req  string
 		want []string
 	}{
-		{"Review this Solidity contract for reentrancy", []string{"Q"}},
-		{"Test the security of the RAG implementation and prompt injection", []string{"N"}},
+		{"Review this Solidity contract for reentrancy", []string{"R"}},
+		{"Test the security of the RAG implementation and prompt injection", []string{"O"}},
 		{"Do comprehensive recon on http://localhost:3010/dashboard", []string{"A"}},
-		{"Analyse this PDF document for embedded JavaScript", []string{"G"}},
-		{"crack these password hashes with hashcat", []string{"F"}},
-		{"assess the kubernetes cluster and the s3 bucket exposure", []string{"D"}},
-		{"map the modbus and bacnet industrial protocol surface", []string{"P"}},
+		{"Analyse this PDF document for embedded JavaScript", []string{"H"}},
+		{"crack these password hashes with hashcat", []string{"G"}},
+		{"assess the kubernetes cluster and the s3 bucket exposure", []string{"E"}},
+		{"map the modbus and bacnet industrial protocol surface", []string{"Q"}},
 		{"", nil},
 		{"please help me with something vague", nil},
 	}
@@ -100,8 +100,8 @@ func TestClassify(t *testing.T) {
 func TestClassifyMultiSpecialist(t *testing.T) {
 	c, _ := Builtin()
 	got := c.Classify("Full assessment of the demo store: web application security, the database, and its LLM/RAG features")
-	// Expect A (web), O (database), N (llm/rag) — sorted A–R order.
-	want := []string{"A", "N", "O"}
+	// Expect A (web), O (llm/rag), P (database) — sorted A–S order.
+	want := []string{"A", "O", "P"}
 	if !equal(got, want) {
 		t.Errorf("Classify multi = %v, want %v", got, want)
 	}
@@ -116,11 +116,11 @@ func TestPromptSectionEmptyWhenNoProfiles(t *testing.T) {
 
 func TestPromptSectionSingle(t *testing.T) {
 	c, _ := Builtin()
-	p, _ := c.Lookup("Q")
+	p, _ := c.Lookup("R")
 	s := c.PromptSection([]*Profile{p}, "")
 	for _, want := range []string{
 		"## ACTIVE SPECIALIST PROFILE(S)",
-		"### Q — Blockchain and Smart Contract Security",
+		"### R — Blockchain and Smart Contract Security",
 		"MANDATORY restrictions",
 		"Execution mode:",
 		"Relevant tool families",
@@ -130,9 +130,9 @@ func TestPromptSectionSingle(t *testing.T) {
 			t.Errorf("single prompt section missing %q\n---\n%s", want, s)
 		}
 	}
-	// Q default mode is passive → the passive guidance must appear.
+	// R (blockchain) default mode is passive → the passive guidance must appear.
 	if !strings.Contains(s, "PASSIVE ONLY") {
-		t.Errorf("Q (passive) section should describe passive mode:\n%s", s)
+		t.Errorf("R (passive) section should describe passive mode:\n%s", s)
 	}
 }
 

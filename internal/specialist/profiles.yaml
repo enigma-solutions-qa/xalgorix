@@ -1,10 +1,14 @@
-# Xalgorix Universal Operator — Specialist Profile Catalog (A–R)
+# Xalgorix Universal Operator — Specialist Profile Catalog (A–S)
+#
+#   CATALOG HISTORY (2026-12-14): the former combined category C "Wi-Fi and
+#   Bluetooth Security" was split into C (Wi-Fi) and a new D (Bluetooth/BLE); the
+#   old D–R disciplines shifted up one letter to E–S. Catalog is now A–S (19).
 #
 # PURPOSE
 #   This is the operator-facing "specialist profile" layer requested by the
 #   universal-chatbot spec (Parts 3, 4B, 7). It sits ON TOP OF the existing
 #   Strix/Xalgorix skills mechanism — it does NOT replace it and does NOT create
-#   18 separate agents or a parallel chatbot.
+#   19 separate agents or a parallel chatbot.
 #
 #   The platform ALREADY has:
 #     * one autonomous LLM agent (the universal chatbot) — internal/agent
@@ -14,7 +18,7 @@
 #     * execution-time scope + dial guard                   — internal/scopeguard, request_guard.go
 #
 #   A "specialist profile" is therefore a COARSE, operator-selectable discipline
-#   (A–R) that resolves to: (a) a specialist system-prompt preamble, (b) the set
+#   (A–S) that resolves to: (a) a specialist system-prompt preamble, (b) the set
 #   of existing skill categories/skills the agent should prefer, (c) the relevant
 #   tool set to surface from the live registry, (d) the mandatory restrictions and
 #   execution mode for that discipline, (e) a default local test target. Selection
@@ -27,7 +31,7 @@
 #   gap     = discipline absent from catalog; profile + substantive new SKILL.md files
 #
 #   TOOL REALITY: the RUNNING image is base-only (xalgorix-webterm). The extended
-#   image (A–R tools) has never been built. Tools below are the discipline's
+#   image (A–S tools) has never been built. Tools below are the discipline's
 #   relevant set; actual availability MUST come from the live tool registry, never
 #   assumed. "base_image_has" lists tools confirmed on PATH in the running image.
 #
@@ -216,34 +220,63 @@ profiles:
       - { id: network.capture,        tool: net_capture,        effect: read-only, mode: attended }
 
   - id: C
-    name: Wi-Fi and Bluetooth Security
-    slug: wifi-bluetooth-security
-    disciplines: [wifi, bluetooth]
+    name: Wi-Fi Security
+    slug: wifi-security
+    disciplines: [wifi]
     status: partial
     default_mode: attended
     role: >
-      Wireless security assessor. Discover and assess Wi-Fi and Bluetooth posture.
-      Hardware-dependent and ATTENDED-ONLY.
+      Wi-Fi security assessor. Discover and assess 802.11 wireless posture —
+      networks, encryption, authentication and WPS exposure. Hardware-dependent
+      (monitor-mode adapter) and ATTENDED-ONLY.
     objectives:
-      - Wireless environment discovery, Wi-Fi security/encryption/auth assessment
-      - Bluetooth device/protocol/service assessment, adapter capability checks
-      - Evidence + configuration recommendations
+      - Wireless environment discovery, AP/client enumeration, channel survey
+      - Wi-Fi encryption/auth assessment (WPA2/WPA3/WEP), WPS exposure, handshake capture
+      - Adapter/radio capability checks, evidence + configuration recommendations
     existing_skill_categories: [penetration-testing]
     key_existing_skills:
       - penetration-testing/conducting-wireless-network-penetration-test
       - penetration-testing/performing-wireless-network-penetration-test
-    relevant_tools: [aircrack-ng, wifite, reaver, kismet, bluez, ubertooth, crackle]
+    relevant_tools: [aircrack-ng, wifite, reaver, bully, kismet, hostapd]
     execution_modes: [attended]
     mandatory_restrictions: >
-      ATTENDED-ONLY. Verify required radio hardware exists and is accessible; NEVER
-      claim a hardware-dependent test ran when it did not. Do not auto-enable RADIO
-      posture or change host networking. Wireless/BT attacks need human approval.
+      ATTENDED-ONLY. Verify required 802.11 monitor-mode hardware exists and is
+      accessible; NEVER claim a hardware-dependent test ran when it did not. Do not
+      auto-enable radio posture or change host networking. Wi-Fi attacks
+      (deauth, WPS brute-force, handshake cracking) need human approval.
     local_test_target: "none (hardware-dependent)"
-    gaps: "Wi-Fi present via penetration-testing; Bluetooth methodology ABSENT."
-    new_skills_needed:
-      - wifi-bluetooth-security/assessing-bluetooth-and-ble-security
+    gaps: "Wi-Fi present via penetration-testing; profile = selection wrapper + attended gate."
+    new_skills_needed: []
 
   - id: D
+    name: Bluetooth and BLE Security
+    slug: bluetooth-security
+    status: gap
+    default_mode: attended
+    role: >
+      Bluetooth / BLE security assessor. Discover and assess Bluetooth Classic and
+      Bluetooth Low Energy devices, services and protocols. Hardware-dependent
+      (Bluetooth/BLE adapter, sniffer) and ATTENDED-ONLY.
+    objectives:
+      - Bluetooth/BLE device + service discovery, GATT/characteristic enumeration
+      - Pairing/bonding + encryption assessment, protocol weaknesses
+      - Adapter/radio capability checks, evidence + configuration recommendations
+    existing_skill_categories: [penetration-testing]
+    key_existing_skills:
+      - penetration-testing/conducting-wireless-network-penetration-test
+    relevant_tools: [bluez, ubertooth, crackle, btlejack, gatttool]
+    execution_modes: [attended]
+    mandatory_restrictions: >
+      ATTENDED-ONLY. Verify required Bluetooth/BLE radio hardware exists and is
+      accessible; NEVER claim a hardware-dependent test ran when it did not. Do not
+      auto-enable radio posture or change host networking. Bluetooth/BLE attacks
+      (active connection, pairing/PIN attacks, sniffing) need human approval.
+    local_test_target: "none (hardware-dependent)"
+    gaps: "Split from Wi-Fi (2026-12-14); dedicated Bluetooth/BLE methodology ABSENT."
+    new_skills_needed:
+      - bluetooth-security/assessing-bluetooth-and-ble-security
+
+  - id: E
     name: Cloud, Kubernetes and Container Security
     slug: cloud-container-security
     disciplines: [cloud, container]
@@ -276,7 +309,7 @@ profiles:
     new_skills_needed:
       - cloud-container-security/assessing-kubernetes-cluster-security
 
-  - id: E
+  - id: F
     name: Mobile Application Security
     slug: mobile-application-security
     disciplines: [mobile]
@@ -303,7 +336,7 @@ profiles:
     new_skills_needed:
       - mobile-application-security/analyzing-android-apk-statically
 
-  - id: F
+  - id: G
     name: Password Security and General Exploitation
     slug: password-exploitation-security
     disciplines: [credentials, exploitation]
@@ -340,7 +373,7 @@ profiles:
     capabilities:
       - { id: exploitation.exploit_lookup, tool: exploit_lookup, effect: read-only, mode: passive }
 
-  - id: G
+  - id: H
     name: PDF and Document Security
     slug: document-security
     disciplines: [dfir_re]
@@ -365,7 +398,7 @@ profiles:
     new_skills_needed:
       - document-security/analyzing-pdf-and-document-structure
 
-  - id: H
+  - id: I
     name: Identity, IAM and Active Directory Security
     slug: identity-ad-security
     disciplines: [identity]
@@ -395,7 +428,7 @@ profiles:
     gaps: "None material."
     new_skills_needed: []
 
-  - id: I
+  - id: J
     name: SAST, SCA and Secrets Security
     slug: sast-sca-secrets-security
     disciplines: [appsec]
@@ -424,7 +457,7 @@ profiles:
     gaps: "Strong coverage; semgrep/grype/syft are extended-image-only (verify registry)."
     new_skills_needed: []
 
-  - id: J
+  - id: K
     name: Digital Forensics and Incident Response
     slug: forensics-dfir
     disciplines: [dfir_re]
@@ -450,7 +483,7 @@ profiles:
     new_skills_needed:
       - forensics-dfir/performing-disk-and-memory-forensics
 
-  - id: K
+  - id: L
     name: Reverse Engineering and Binary Analysis
     slug: reverse-engineering
     disciplines: [dfir_re]
@@ -476,7 +509,7 @@ profiles:
     new_skills_needed:
       - reverse-engineering/analyzing-binaries-with-ghidra-and-radare2
 
-  - id: L
+  - id: M
     name: Social Engineering Security Assessment
     slug: social-engineering-security
     disciplines: [social]
@@ -504,7 +537,7 @@ profiles:
     new_skills_needed:
       - social-engineering-security/assessing-email-auth-spf-dkim-dmarc
 
-  - id: M
+  - id: N
     name: Exploit Development and Binary Exploitation
     slug: exploit-development
     disciplines: [dfir_re]
@@ -532,7 +565,7 @@ profiles:
     new_skills_needed:
       - exploit-development/developing-and-validating-memory-corruption-pocs
 
-  - id: N
+  - id: O
     name: AI, LLM, RAG and Agent Security
     slug: ai-llm-security
     disciplines: [ai]
@@ -567,7 +600,7 @@ profiles:
       - ai-llm-security/testing-rag-and-vector-database-security
       - ai-llm-security/assessing-agent-permissions-and-excessive-agency
 
-  - id: O
+  - id: P
     name: Database and Infrastructure Security
     slug: database-infrastructure-security
     disciplines: [data_services]
@@ -599,7 +632,7 @@ profiles:
     gaps: "None material (DB coverage is a catalog strength)."
     new_skills_needed: []
 
-  - id: P
+  - id: Q
     name: ICS, OT and Embedded Security
     slug: ics-ot-embedded-security
     disciplines: [ics_ot]
@@ -626,7 +659,7 @@ profiles:
     new_skills_needed:
       - ics-ot-embedded-security/assessing-industrial-protocols-modbus-bacnet-can
 
-  - id: Q
+  - id: R
     name: Blockchain and Smart Contract Security
     slug: blockchain-smart-contract-security
     disciplines: [blockchain]
@@ -653,7 +686,7 @@ profiles:
     new_skills_needed:
       - blockchain-smart-contract-security/auditing-solidity-smart-contracts
 
-  - id: R
+  - id: S
     name: Red Team and Adversary Emulation
     slug: red-team-adversary-emulation
     disciplines: []

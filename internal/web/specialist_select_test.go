@@ -22,8 +22,8 @@ func TestResolveScanSpecialists_ManualSelectionWins(t *testing.T) {
 func TestResolveScanSpecialists_AutoClassify(t *testing.T) {
 	ids, mode := resolveScanSpecialists(nil, "",
 		"Audit the Solidity smart contract for reentrancy", "")
-	if !reflect.DeepEqual(ids, []string{"Q"}) {
-		t.Fatalf("auto-classify smart-contract request: got %v, want [Q]", ids)
+	if !reflect.DeepEqual(ids, []string{"R"}) {
+		t.Fatalf("auto-classify smart-contract request: got %v, want [R]", ids)
 	}
 	if mode != "" {
 		t.Fatalf("mode should be empty when unset: got %q", mode)
