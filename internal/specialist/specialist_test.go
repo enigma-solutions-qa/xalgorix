@@ -209,3 +209,28 @@ func TestPolicyKeyedOnDisciplineNotLetter(t *testing.T) {
 		}
 	}
 }
+
+// TestExploitationIsAttendedEverywhereItIsReachable pins DESIGN_SPEC §9: every
+// discipline that can reach an intrusive tool declares exploitation: attended.
+func TestExploitationIsAttendedEverywhereItIsReachable(t *testing.T) {
+	cat, err := Builtin()
+	if err != nil {
+		t.Fatalf("builtin catalog: %v", err)
+	}
+	pol := cat.EngagementPolicy
+	for _, d := range []string{"credentials", "exploitation", "dfir_re", "web", "api", "network", "data_services", "wifi", "bluetooth"} {
+		if got := pol.Disciplines[d].Exploitation; got != "attended" {
+			t.Errorf("discipline %q: exploitation = %q, want attended", d, got)
+		}
+	}
+	for name, d := range pol.Disciplines {
+		if (contains(d.Engagements, "exploit") || contains(d.Engagements, "post_exploit")) && d.Exploitation == "" {
+			t.Errorf("discipline %q lists an exploit engagement without an exploitation rule", name)
+		}
+	}
+	for _, e := range []string{"exploit", "post_exploit", "emulate"} {
+		if !pol.Engagements[e].Attended {
+			t.Errorf("engagement %q must be attended", e)
+		}
+	}
+}

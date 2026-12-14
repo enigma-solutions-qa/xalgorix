@@ -81,6 +81,13 @@ engagement_policy:
   # attended: true -> every capability of the discipline needs an operator present.
   # tools: the discipline's own tools where two disciplines share an install group
   #   (Wi-Fi and Bluetooth are SEPARATE disciplines with disjoint tool lists).
+  # exploitation: attended -> intrusive work in this discipline (msfconsole,
+  #   msfvenom, hydra, pwntools PoCs, atomic tests, sqlmap --os-shell, Wi-Fi/BT
+  #   attacks) needs an operator present AND explicit approval. Required on every
+  #   discipline that lists exploit/post_exploit. The capability gate returns
+  #   not_assessable — never a pass — for an intrusive capability that is not
+  #   declared attended/approval, or that is invoked with no operator present.
+  #   A missing rule is read as "attended".
   engagements:
     recon:        { summary: "discovery without changing the target" }
     scan:         { summary: "active, read-only probing of an in-scope target" }
@@ -90,10 +97,11 @@ engagement_policy:
     post_exploit: { summary: "actions after a foothold", attended: true }
     emulate:      { summary: "adversary emulation (ATT&CK / C2); never automated", attended: true }
   disciplines:
-    web:           { engagements: [recon, scan, exploit] }
-    api:           { engagements: [recon, scan, exploit] }
+    web:           { engagements: [recon, scan, exploit], exploitation: attended }
+    api:           { engagements: [recon, scan, exploit], exploitation: attended }
     network:
-      engagements: [recon, scan]
+      engagements: [recon, scan, exploit]   # exploit = responder/bettercap/ettercap MITM, attended
+      exploitation: attended
       capabilities:
         host_discovery: { engagement: recon }
         port_scan:      { engagement: scan }
@@ -104,22 +112,24 @@ engagement_policy:
     wifi:
       engagements: [recon, scan, exploit]
       attended: true
+      exploitation: attended
       tools: [aircrack-ng, airodump-ng, kismet, wifite, hcxdumptool, reaver, mdk4]
     bluetooth:
       engagements: [recon, scan, exploit]
       attended: true
+      exploitation: attended
       tools: [bluetoothctl, hcitool, btmgmt, btscanner, bluelog, bluesnarfer, spooftooph, redfang, crackle, ubertooth-util]
-    cloud:         { engagements: [recon, assess, exploit] }
+    cloud:         { engagements: [recon, assess, exploit], exploitation: attended }
     container:     { engagements: [scan, assess, analyze] }
     mobile:        { engagements: [analyze, assess] }
-    credentials:   { engagements: [analyze, assess, exploit] }
-    exploitation:  { engagements: [exploit, post_exploit] }
-    identity:      { engagements: [recon, assess, exploit] }
+    credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
+    exploitation:  { engagements: [exploit, post_exploit], exploitation: attended }
+    identity:      { engagements: [recon, assess, exploit], exploitation: attended }
     appsec:        { engagements: [analyze] }
-    dfir_re:       { engagements: [analyze, exploit] }
+    dfir_re:       { engagements: [analyze, exploit], exploitation: attended }
     social:        { engagements: [recon, assess, emulate] }
-    ai:            { engagements: [scan, assess, exploit] }
-    data_services: { engagements: [recon, scan, assess] }
+    ai:            { engagements: [scan, assess, exploit], exploitation: attended }
+    data_services: { engagements: [recon, scan, assess, exploit], exploitation: attended }   # netexec/impacket/evil-winrm
     ics_ot:        { engagements: [recon, analyze, assess] }
     blockchain:    { engagements: [analyze] }
 
