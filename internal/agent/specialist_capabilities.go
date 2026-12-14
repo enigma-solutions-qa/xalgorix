@@ -8,7 +8,7 @@ import (
 )
 
 // registerSpecialistCapabilities surfaces the typed capability layer for any
-// selected A–R discipline that has implemented capabilities (internal/capability).
+// selected A–S discipline that has implemented capabilities (internal/capability).
 // Pilot: Category B (Network).
 //
 // SHADOW MODE: capabilities are registered ALONGSIDE the existing tools —

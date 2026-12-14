@@ -43,7 +43,7 @@ var specialistExecutionModes = map[string]bool{
 	"attended": true,
 }
 
-// resolveScanSpecialists decides the effective A–R specialist discipline ids for
+// resolveScanSpecialists decides the effective A–S specialist discipline ids for
 // a scan and the effective execution mode:
 //
 //   - Explicit operator selection (manual / multi) wins and is validated against
