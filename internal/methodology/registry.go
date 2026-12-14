@@ -65,9 +65,18 @@ func PhaseName(id int) string {
 	return Phases[id-1].Name
 }
 
-// ValidPhase reports whether id is a canonical phase.
+// ValidPhase reports whether id is a known methodology phase. The canonical
+// web phases (1-22) are always valid; a per-discipline phase id (a 100-block,
+// see disciplines.go) is valid once registered. ValidPhase is consulted only
+// by Allows, and web engagements never query a discipline id, so widening it
+// leaves the web gate behaviour byte-for-byte unchanged while letting a
+// single-discipline engagement gate on its own phase ids.
 func ValidPhase(id int) bool {
-	return id >= 1 && id <= PhaseCount
+	if id >= 1 && id <= PhaseCount {
+		return true
+	}
+	_, ok := phaseByID[id]
+	return ok
 }
 
 // PhaseIDs returns all canonical phase IDs in order.

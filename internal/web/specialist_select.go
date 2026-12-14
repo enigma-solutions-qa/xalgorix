@@ -3,8 +3,34 @@ package web
 import (
 	"strings"
 
+	"github.com/xalgord/xalgorix/v4/internal/methodology"
 	"github.com/xalgord/xalgorix/v4/internal/specialist"
 )
+
+// disciplineMethodologyPhases returns the phase-id selection a scan should carry
+// when the operator selected EXACTLY ONE non-web specialist discipline and left
+// the phase selection at the web default (empty, or a subset of the web 1-22
+// phases), and false otherwise. A wireless scan then plans, gates, progresses
+// and displays in its own phases instead of the web 1-22 default. A selection
+// already pinned to a discipline block is the operator's and is kept.
+func disciplineMethodologyPhases(specialists []string, requested []int) ([]int, bool) {
+	if len(specialists) != 1 {
+		return nil, false
+	}
+	id := strings.ToUpper(strings.TrimSpace(specialists[0]))
+	if id == "" || id == "A" {
+		return nil, false
+	}
+	if _, ok := methodology.Methodologies[id]; !ok {
+		return nil, false
+	}
+	for _, p := range requested {
+		if p < 1 || p > methodology.PhaseCount {
+			return nil, false
+		}
+	}
+	return methodology.PhaseIDsFor([]string{id}), true
+}
 
 // specialistExecutionModes are the execution modes an operator may select for a
 // specialist. Only "passive" is currently a backend floor (agent.WithSpecialists

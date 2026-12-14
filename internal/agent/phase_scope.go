@@ -123,7 +123,7 @@ func prerequisiteProfileNotes(selection []int) string {
 func selectedPhaseList(selection []int) string {
 	parts := make([]string, 0, len(selection))
 	for _, phase := range selection {
-		if name := methodology.PhaseName(phase); name != "" {
+		if name := methodology.AnyPhaseName(phase); name != "" {
 			parts = append(parts, fmt.Sprintf("%d %s", phase, name))
 		}
 	}

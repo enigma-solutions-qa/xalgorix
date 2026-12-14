@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/config"
+	"github.com/xalgord/xalgorix/v4/internal/methodology"
 	pdfreport "github.com/xalgord/xalgorix/v4/internal/reporting"
 	"github.com/xalgord/xalgorix/v4/internal/tools/reporting"
 )
@@ -1311,10 +1312,61 @@ func finalizeScanRecordForResponse(rec *ScanRecord) {
 		}
 	}
 	applyRecordedFindingUpgrades(rec)
-	if isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, 22) {
-		rec.CurrentPhase = 22
+	// Resolve the per-discipline methodology for display when the scan selected
+	// a single non-web specialist; empty for a web/default scan.
+	rec.MethodologyPhases = methodologyPhasesForScan(rec.Specialists, rec.Phases)
+	// On completion the scan lands on its methodology's FINAL phase: web 22, or
+	// the discipline's last phase (e.g. C's Final Report at 208). Keyed off the
+	// resolved methodology so a wireless scan is not forced to the web id 22.
+	finalPhase := methodology.PhaseCount
+	if n := len(rec.MethodologyPhases); n > 0 {
+		finalPhase = rec.MethodologyPhases[n-1].ID
+	}
+	if isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, finalPhase) {
+		rec.CurrentPhase = finalPhase
 	}
 	redactScanRecordWebhook(rec)
+}
+
+// methodologyPhasesForScan returns the ordered phase set to display for a scan
+// whose methodology resolves to a single non-web specialist discipline, or nil
+// for a web/default scan (the UI then uses its built-in 22-phase list). It
+// prefers the specialist selection; failing that it maps a phase selection that
+// is wholly outside the web 1-22 block (a persisted discipline scan).
+func methodologyPhasesForScan(specialists []string, phases []int) []MethodologyPhaseInfo {
+	var defs []methodology.PhaseDefinition
+	if len(specialists) == 1 {
+		id := strings.ToUpper(strings.TrimSpace(specialists[0]))
+		if id != "" && id != "A" {
+			if m, ok := methodology.Methodologies[id]; ok {
+				defs = m.Phases
+			}
+		}
+	}
+	if defs == nil && len(phases) > 0 {
+		allDiscipline := true
+		for _, p := range phases {
+			if p >= 1 && p <= methodology.PhaseCount {
+				allDiscipline = false
+				break
+			}
+		}
+		if allDiscipline {
+			for _, p := range phases {
+				if d, ok := methodology.LookupPhase(p); ok {
+					defs = append(defs, d)
+				}
+			}
+		}
+	}
+	if len(defs) == 0 {
+		return nil
+	}
+	out := make([]MethodologyPhaseInfo, len(defs))
+	for i, d := range defs {
+		out[i] = MethodologyPhaseInfo{ID: d.ID, Name: d.Name, Description: d.Description}
+	}
+	return out
 }
 
 // redactScanRecordWebhook drops the stored webhook URL from a record served

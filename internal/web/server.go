@@ -641,6 +641,14 @@ type sessionUsage struct {
 }
 
 // ScanRecord is a persisted scan result.
+// MethodologyPhaseInfo is one phase of a scan's resolved methodology, served to
+// the UI so it can render discipline phases by id without a global phase table.
+type MethodologyPhaseInfo struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
 type ScanRecord struct {
 	ID                 string                  `json:"id"`
 	InstanceID         string                  `json:"instance_id,omitempty"` // parent queue/instance id returned by /api/scan
@@ -713,13 +721,19 @@ type ScanRecord struct {
 	// engine evidence — completed plan tasks, typed dispositions, the
 	// hypothesis ledger, and the terminal lifecycle — never from LLM
 	// prose or from "the current phase number is past N".
-	PhaseStatus      map[string]string `json:"phase_status,omitempty"`
-	PhaseReasons     map[string]string `json:"phase_reasons,omitempty"`
-	SubScans         []SubScanSummary  `json:"sub_scans,omitempty"`
-	SubScanTotal     int               `json:"sub_scan_total,omitempty"`
-	SubScanCompleted int               `json:"sub_scan_completed,omitempty"`
-	SubScanRunning   int               `json:"sub_scan_running,omitempty"`
-	SubScanRemaining int               `json:"sub_scan_remaining,omitempty"`
+	PhaseStatus  map[string]string `json:"phase_status,omitempty"`
+	PhaseReasons map[string]string `json:"phase_reasons,omitempty"`
+	// MethodologyPhases is the ordered phase set for the scan's methodology when
+	// it resolves to a single non-web specialist discipline (e.g. C = Wi-Fi):
+	// the UI renders these instead of its built-in 22-phase web list, so a
+	// wireless scan shows wireless phases. Empty for a web/default scan (the UI
+	// falls back to its static list). Derived at serve time; never persisted.
+	MethodologyPhases []MethodologyPhaseInfo `json:"methodology_phases,omitempty"`
+	SubScans          []SubScanSummary       `json:"sub_scans,omitempty"`
+	SubScanTotal      int                    `json:"sub_scan_total,omitempty"`
+	SubScanCompleted  int                    `json:"sub_scan_completed,omitempty"`
+	SubScanRunning    int                    `json:"sub_scan_running,omitempty"`
+	SubScanRemaining  int                    `json:"sub_scan_remaining,omitempty"`
 	// Enumeration has its own outcome and plan; it is never an assessment child.
 	Discovery      *SubScanSummary `json:"discovery,omitempty"`
 	SubScanSkipped int             `json:"sub_scan_skipped,omitempty"`
@@ -1955,6 +1969,15 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	if err := s.checkScanRequestDestinations(r.Context(), req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+
+	// Single non-web specialist discipline with no discipline-specific phase
+	// selection: adopt that discipline's methodology phases so the scan plans,
+	// gates, progresses and displays in its OWN phases (C = Wi-Fi shows wireless
+	// phases, not the web 1-22 default). Web / multi-discipline / explicitly
+	// pinned discipline selections are untouched.
+	if phases, ok := disciplineMethodologyPhases(req.Specialists, req.Phases); ok {
+		req.Phases = phases
 	}
 
 	// Apply LLM provider settings from web UI securely using a copy

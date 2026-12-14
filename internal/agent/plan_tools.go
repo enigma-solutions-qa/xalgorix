@@ -43,6 +43,12 @@ type planTaskInput struct {
 // state is captured by closure so the tools mutate the live ScanState plan
 // (shared across sub-agents via the ScanContext).
 func (a *Agent) registerPlanTools(reg *tools.Registry) {
+	// The phase-number hint reflects the engagement methodology: web scans use
+	// 1-22, a single-discipline scan uses that discipline's contiguous block.
+	phaseHint := "1-22"
+	if dm, ok := a.singleDisciplineMethodology(); ok {
+		phaseHint = fmt.Sprintf("%d-%d (the %s methodology)", dm.Phases[0].ID, dm.Phases[len(dm.Phases)-1].ID, dm.Name)
+	}
 	reg.Register(&tools.Tool{
 		Name: "build_plan",
 		Description: "Build the structured scan plan as an ordered task graph, once after recon " +
@@ -50,11 +56,11 @@ func (a *Agent) registerPlanTools(reg *tools.Registry) {
 			"rebuilding. Rebuild only if the plan missed a vuln class / endpoint: tasks whose id, " +
 			"vuln_class and endpoint are unchanged keep their completed/skipped status, so reuse " +
 			"existing ids. Each task is coarse-grained (e.g. 'test /api/users for injection'), maps " +
-			"to a methodology phase (1-22), and may depend on other task IDs. The engine will NOT " +
+			"to a methodology phase (" + phaseHint + "), and may depend on other task IDs. The engine will NOT " +
 			"let you finish until the plan is complete (or the surface is exhausted). Pass tasks as " +
 			"a JSON array.",
 		Parameters: []tools.Parameter{
-			{Name: "tasks", Description: "JSON array of tasks: [{\"id\",\"title\",\"phase\",\"vuln_class\",\"endpoint\",\"depends_on\":[ids],\"notes\"}]. Use stable ids like 'test-sqli'. phase is 1-22.", Required: true},
+			{Name: "tasks", Description: "JSON array of tasks: [{\"id\",\"title\",\"phase\",\"vuln_class\",\"endpoint\",\"depends_on\":[ids],\"notes\"}]. Use stable ids like 'test-sqli'. phase is " + phaseHint + ".", Required: true},
 		},
 		Execute: a.buildPlanTool,
 	})
@@ -101,7 +107,7 @@ func (a *Agent) buildPlanTool(args map[string]string) (tools.Result, error) {
 		t := &Task{
 			ID:        id,
 			Title:     strings.TrimSpace(in.Title),
-			Phase:     clampPhase(int(in.Phase)),
+			Phase:     a.clampTaskPhase(int(in.Phase)),
 			VulnClass: strings.ToLower(strings.TrimSpace(in.VulnClass)),
 			Endpoint:  strings.TrimSpace(in.Endpoint),
 			Status:    TaskPending,

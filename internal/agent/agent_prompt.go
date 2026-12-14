@@ -81,6 +81,16 @@ func (a *Agent) buildSystemPrompt(targets []string, instruction string, ratePoli
 	case "compact":
 		baseChecklist = compactChecklist
 	}
+	// Single non-web discipline engagement (e.g. C = Wi-Fi/Bluetooth): the
+	// assessment-methodology body is that discipline's phase set, not the web
+	// 22-phase checklist. Guarded — a web / no-specialist / multi-discipline /
+	// discovery / delegated build keeps the canonical checklist, so those
+	// prompts stay byte-identical and the golden prompt tests are unaffected.
+	// Replacing baseChecklist here also skips the phase-playbook deferral below
+	// (it is gated on baseChecklist == defaultChecklist).
+	if dm, ok := a.singleDisciplineMethodology(); ok {
+		baseChecklist = disciplineChecklist(dm)
+	}
 	checklist := rateLimitedChecklist(baseChecklist, ratePolicy)
 	// Phase playbooks (XALGORIX_PHASE_PLAYBOOKS) apply only where the full root
 	// checklist stays in the prompt; discovery and delegated agents replace it

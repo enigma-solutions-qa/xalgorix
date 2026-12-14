@@ -101,6 +101,7 @@ export function PhaseProgress({
   phaseStatus,
   worked,
   className,
+  phases,
 }: {
   current?: number;
   selected?: number[];
@@ -108,21 +109,25 @@ export function PhaseProgress({
   phaseStatus?: Record<string, string>;
   worked?: number[];
   className?: string;
+  // Render set. Defaults to the canonical web PHASES; a single-discipline scan
+  // passes its own methodology phases so the bar reflects that discipline.
+  phases?: { id: number; name: string }[];
 }) {
+  const list = phases && phases.length ? phases : PHASES;
   const isRunning = (status || "").toLowerCase() === "running";
   const selectedSet = new Set(
-    selected && selected.length ? selected : PHASES.map((p) => p.id),
+    selected && selected.length ? selected : list.map((p) => p.id),
   );
   return (
     <div
       className={cn("flex items-center gap-1", className)}
       role="progressbar"
       aria-valuemin={1}
-      aria-valuemax={PHASES.length}
+      aria-valuemax={list.length}
       aria-valuenow={current ?? undefined}
       aria-label="Scan phase progress"
     >
-      {PHASES.map((p) => {
+      {list.map((p) => {
         const isSelected = selectedSet.has(p.id);
         const visual = phaseVisual(p.id, {
           current,

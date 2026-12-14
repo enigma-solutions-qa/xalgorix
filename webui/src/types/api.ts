@@ -105,6 +105,14 @@ export interface SubScanSummary extends AssessmentOutcome {
   stop_reason?: string;
 }
 
+// MethodologyPhase is one phase of a scan's resolved methodology, served when
+// the scan selected a single non-web specialist discipline (e.g. Wi-Fi).
+export interface MethodologyPhase {
+  id: number;
+  name: string;
+  description?: string;
+}
+
 export interface ScanRecord extends AssessmentOutcome {
   id: string;
   instance_id?: string;
@@ -144,6 +152,10 @@ export interface ScanRecord extends AssessmentOutcome {
   phase_status?: Record<string, string>;
   // phases_worked lists phases the engine observed concrete work for.
   phases_worked?: number[];
+  // methodology_phases is the ordered phase set for a single non-web specialist
+  // discipline (e.g. Wi-Fi); present only then. The UI renders it instead of
+  // the built-in 22-phase web list, so a wireless scan shows wireless phases.
+  methodology_phases?: MethodologyPhase[];
   sub_scans?: SubScanSummary[];
   sub_scan_total?: number;
   sub_scan_completed?: number;
