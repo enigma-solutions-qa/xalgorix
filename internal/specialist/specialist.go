@@ -106,8 +106,13 @@ type EngagementRule struct {
 
 // DisciplinePolicy is the per-discipline rule set.
 type DisciplinePolicy struct {
-	Engagements  []string                  `yaml:"engagements"`
-	Attended     bool                      `yaml:"attended,omitempty"`
+	Engagements []string `yaml:"engagements"`
+	Attended    bool     `yaml:"attended,omitempty"`
+	// Exploitation is the rule for intrusive work in this discipline:
+	// "attended" (operator present AND approval) or "approval" (approval only).
+	// Required for every discipline that lists the exploit or post_exploit
+	// engagement; the gate treats a missing value as "attended".
+	Exploitation string                    `yaml:"exploitation,omitempty"`
 	Tools        []string                  `yaml:"tools,omitempty"`
 	Capabilities map[string]CapabilityRule `yaml:"capabilities,omitempty"`
 }
@@ -431,6 +436,15 @@ func (c *Catalog) validatePolicy() error {
 				return fmt.Errorf("specialist: discipline %q: unknown engagement %q", name, e)
 			}
 		}
+		switch d.Exploitation {
+		case "attended", "approval":
+		case "":
+			if contains(d.Engagements, "exploit") || contains(d.Engagements, "post_exploit") {
+				return fmt.Errorf("specialist: discipline %q can reach intrusive tooling but declares no exploitation rule (attended|approval)", name)
+			}
+		default:
+			return fmt.Errorf("specialist: discipline %q: exploitation must be attended or approval, got %q", name, d.Exploitation)
+		}
 		for capName, r := range d.Capabilities {
 			if !contains(d.Engagements, r.Engagement) {
 				return fmt.Errorf("specialist: %s.%s: engagement %q not allowed for the discipline", name, capName, r.Engagement)
@@ -469,4 +483,16 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// ExploitationRules returns discipline -> exploitation rule for the capability
+// gate (capability.EngagementPolicy.WithExploitation).
+func (p EngagementPolicy) ExploitationRules() map[string]string {
+	out := make(map[string]string, len(p.Disciplines))
+	for name, d := range p.Disciplines {
+		if d.Exploitation != "" {
+			out[name] = d.Exploitation
+		}
+	}
+	return out
 }

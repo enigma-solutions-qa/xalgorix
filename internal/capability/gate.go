@@ -15,6 +15,27 @@ import (
 type EngagementPolicy struct {
 	ReadOnlyHosts map[string]bool   // host (no port) -> read-only-only
 	LabSubstitute map[string]string // live host -> lab host
+	// Exploitation is the per-discipline exploitation rule from
+	// engagement_policy.disciplines.<name>.exploitation ("attended" | "approval").
+	// A discipline with no entry is treated as "attended": exploitation is
+	// attended-by-default, so a missing rule can never loosen the gate.
+	Exploitation map[string]string
+}
+
+// ExploitationAttended reports whether intrusive capabilities of the discipline
+// need an operator present. Only an explicit "approval" rule lifts that.
+func (p EngagementPolicy) ExploitationAttended(discipline string) bool {
+	return strings.ToLower(strings.TrimSpace(p.Exploitation[discipline])) != "approval"
+}
+
+// WithExploitation returns a copy of the policy carrying the per-discipline
+// exploitation rules.
+func (p EngagementPolicy) WithExploitation(rules map[string]string) EngagementPolicy {
+	p.Exploitation = make(map[string]string, len(rules))
+	for k, v := range rules {
+		p.Exploitation[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	return p
 }
 
 // IsReadOnlyOnly reports whether the target is flagged read-only-only. It checks
@@ -125,6 +146,21 @@ func Decide(c *Capability, target string, ec EngagementCtx) Decision {
 		}
 	}
 
+	// 2b. Exploitation is attended-by-default and approval-gated. An intrusive
+	// capability must be DECLARED attended or approval; one declared passive or
+	// active is a catalog error and is never run. And unless the discipline's
+	// policy says exploitation is approval-only, no operator present means the
+	// test cannot be assessed. Either way the outcome is not_assessable — the
+	// report shows a gap, never a pass, and nothing executes.
+	if c.Effect == Intrusive {
+		if c.Mode != Attended && c.Mode != Approval {
+			return Decision{Action: ActNotAssessable, Target: target, Reason: "intrusive capability outside attended/approval mode (declared " + c.Mode.String() + "): exploitation is attended-by-default and is not run unattended"}
+		}
+		if ec.Policy.ExploitationAttended(c.Discipline) && !ec.HumanPresent {
+			return Decision{Action: ActNotAssessable, Target: target, Reason: "exploitation is attended-only for discipline " + disciplineLabel(c) + ": no operator present"}
+		}
+	}
+
 	// 3. Effect vs engagement policy — the live-vs-lab rule.
 	if c.Effect >= Mutating && c.TargetInput != "" {
 		if ec.Policy.IsReadOnlyOnly(target) {
@@ -151,6 +187,13 @@ func Decide(c *Capability, target string, ec EngagementCtx) Decision {
 	}
 
 	return Decision{Action: ActAllow, Target: target}
+}
+
+func disciplineLabel(c *Capability) string {
+	if c.Discipline != "" {
+		return c.Discipline
+	}
+	return "(unset)"
 }
 
 // HostOf extracts the bare host from a target that may be a URL, host:port, or
