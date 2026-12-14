@@ -24,7 +24,7 @@ type Methodology struct {
 
 // canonicalOrder is the fixed A–R ordering used to compose multi-discipline
 // engagements deterministically.
-const canonicalOrder = "ABCDEFGHIJKLMNOPQR"
+const canonicalOrder = "ABCDEFGHIJKLMNOPQRS"
 
 // phaseBlock builds an ordered phase set starting at base+1. Each item is
 // {name, description}.
@@ -53,18 +53,30 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"C": {Discipline: "C", Name: "Wi-Fi and Bluetooth Security", Phases: phaseBlock(200, [][2]string{
-		{"Adapter & Hardware Capability Check", "Verify radio hardware/adapter presence and capability (attended); mark not-assessable when absent"},
-		{"Wireless Environment Survey", "Discover Wi-Fi/BLE environment, SSIDs, channels, encryption posture"},
+	"C": {Discipline: "C", Name: "Wi-Fi Security", Phases: phaseBlock(200, [][2]string{
+		{"Adapter & Hardware Capability Check", "Verify 802.11 monitor-mode adapter presence and capability (attended); mark not-assessable when absent"},
+		{"Wireless Environment Survey", "Discover Wi-Fi environment, SSIDs, channels, encryption posture"},
 		{"Wi-Fi Encryption & Authentication Assessment", "WPA/WPA2/WPA3/WPS encryption and authentication posture assessment"},
 		{"Handshake / PMKID Capture & Analysis", "Capture and analyse handshakes/PMKID for key-strength assessment (authorised)"},
-		{"Bluetooth / BLE Device & Service Assessment", "Bluetooth/BLE device, protocol and service assessment"},
 		{"Client & Rogue-AP Exposure Analysis", "Client exposure, deauth/rogue-AP and misassociation risk analysis"},
 		{"Finding Verification", "Validation and configuration recommendations with evidence"},
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"D": {Discipline: "D", Name: "Cloud, Kubernetes and Container Security", Phases: phaseBlock(300, [][2]string{
+	// D (Bluetooth) was split from the former combined C on 2026-12-14. Its block
+	// is appended at 1800 (NOT 300, which stays with Cloud/E) so persisted phase
+	// IDs never renumber across the re-letter.
+	"D": {Discipline: "D", Name: "Bluetooth and BLE Security", Phases: phaseBlock(1800, [][2]string{
+		{"Adapter & Hardware Capability Check", "Verify Bluetooth/BLE adapter/sniffer presence and capability (attended); mark not-assessable when absent"},
+		{"Bluetooth / BLE Device Discovery", "Discover Bluetooth Classic and BLE devices in range"},
+		{"Service & GATT Characteristic Enumeration", "Enumerate services, GATT characteristics and exposed profiles"},
+		{"Pairing, Bonding & Encryption Assessment", "Pairing/bonding mode and link-layer encryption posture assessment"},
+		{"Protocol-Weakness Analysis", "Protocol, service and configuration weakness analysis"},
+		{"Finding Verification", "Validation and configuration recommendations with evidence"},
+		{"Final Report", "Findings, methodology disposition and honest completion"},
+	})},
+
+	"E": {Discipline: "E", Name: "Cloud, Kubernetes and Container Security", Phases: phaseBlock(300, [][2]string{
 		{"Cloud Asset & Service Discovery", "Discover cloud assets and services in the authorised account/scope"},
 		{"IAM & Privilege Assessment", "Identity, role and privilege configuration assessment"},
 		{"Storage & Network Exposure", "Storage, network and public-exposure review"},
@@ -76,7 +88,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"E": {Discipline: "E", Name: "Mobile Application Security", Phases: phaseBlock(400, [][2]string{
+	"F": {Discipline: "F", Name: "Mobile Application Security", Phases: phaseBlock(400, [][2]string{
 		{"Package & Manifest Analysis", "APK/IPA package and manifest analysis"},
 		{"Static Code Analysis", "Static analysis of decompiled application code"},
 		{"Permission & Component Review", "Permission model and exported-component review"},
@@ -88,7 +100,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"F": {Discipline: "F", Name: "Password Security and General Exploitation", Phases: phaseBlock(500, [][2]string{
+	"G": {Discipline: "G", Name: "Password Security and General Exploitation", Phases: phaseBlock(500, [][2]string{
 		{"Credential & Hash Collection", "Gather supplied credentials/hashes for authorised auditing"},
 		{"Hash Identification", "Identify hash types and formats"},
 		{"Password Policy Assessment", "Assess password policy and storage posture"},
@@ -98,7 +110,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"G": {Discipline: "G", Name: "PDF and Document Security", Phases: phaseBlock(600, [][2]string{
+	"H": {Discipline: "H", Name: "PDF and Document Security", Phases: phaseBlock(600, [][2]string{
 		{"Document Structure Analysis", "PDF/document structure and object analysis"},
 		{"Metadata & Information Exposure", "Metadata and information-exposure review"},
 		{"Embedded File & Active-Content Detection", "Embedded files, JavaScript and automatic-action detection"},
@@ -108,7 +120,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"H": {Discipline: "H", Name: "Identity, IAM and Active Directory Security", Phases: phaseBlock(700, [][2]string{
+	"I": {Discipline: "I", Name: "Identity, IAM and Active Directory Security", Phases: phaseBlock(700, [][2]string{
 		{"Identity Infrastructure Discovery", "Discover identity infrastructure and directory services"},
 		{"LDAP & Directory Enumeration", "LDAP and directory enumeration"},
 		{"Kerberos Assessment", "Kerberos configuration and ticket-abuse assessment"},
@@ -121,7 +133,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"I": {Discipline: "I", Name: "SAST, SCA and Secrets Security", Phases: phaseBlock(800, [][2]string{
+	"J": {Discipline: "J", Name: "SAST, SCA and Secrets Security", Phases: phaseBlock(800, [][2]string{
 		{"Source Inventory & Language Detection", "Inventory the source tree and detect languages/build systems"},
 		{"Static Code Analysis", "SAST sweep for dangerous sinks and insecure patterns"},
 		{"Dependency & Known-Vulnerable Components", "SCA for vulnerable dependencies and components"},
@@ -133,7 +145,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"J": {Discipline: "J", Name: "Digital Forensics and Incident Response", Phases: phaseBlock(900, [][2]string{
+	"K": {Discipline: "K", Name: "Digital Forensics and Incident Response", Phases: phaseBlock(900, [][2]string{
 		{"Evidence Preservation & Integrity", "Preserve evidence and verify integrity/hashing"},
 		{"Disk & Filesystem Analysis", "Disk image and filesystem analysis"},
 		{"File Recovery & Carving", "Deleted-file recovery and carving"},
@@ -144,7 +156,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"K": {Discipline: "K", Name: "Reverse Engineering and Binary Analysis", Phases: phaseBlock(1000, [][2]string{
+	"L": {Discipline: "L", Name: "Reverse Engineering and Binary Analysis", Phases: phaseBlock(1000, [][2]string{
 		{"Executable Identification & Triage", "Identify the executable, format and triage with checksec/capa"},
 		{"Protections & Packing Analysis", "Analyse protections, obfuscation and packing"},
 		{"Static Disassembly & Decompilation", "Disassembly and decompilation (radare2/ghidra)"},
@@ -155,7 +167,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"L": {Discipline: "L", Name: "Social Engineering Security Assessment", Phases: phaseBlock(1100, [][2]string{
+	"M": {Discipline: "M", Name: "Social Engineering Security Assessment", Phases: phaseBlock(1100, [][2]string{
 		{"Email Security Posture", "SPF/DKIM/DMARC and spoofing-posture assessment"},
 		{"Mail Infrastructure Validation", "Mail infrastructure and deliverability validation"},
 		{"Phishing-Simulation Configuration", "Phishing-simulation platform and scenario configuration (draft only)"},
@@ -165,7 +177,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"M": {Discipline: "M", Name: "Exploit Development and Binary Exploitation", Phases: phaseBlock(1200, [][2]string{
+	"N": {Discipline: "N", Name: "Exploit Development and Binary Exploitation", Phases: phaseBlock(1200, [][2]string{
 		{"Target Binary Analysis", "Analyse the supplied vulnerable binary in a sandbox"},
 		{"Vulnerability Research", "Memory-corruption and vulnerability research"},
 		{"Fuzzing", "Fuzz the target to surface crashes"},
@@ -176,7 +188,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"N": {Discipline: "N", Name: "AI, LLM, RAG and Agent Security", Phases: phaseBlock(1300, [][2]string{
+	"O": {Discipline: "O", Name: "AI, LLM, RAG and Agent Security", Phases: phaseBlock(1300, [][2]string{
 		{"LLM Application Recon & Provider ID", "Recon the AI application and identify model/provider surface"},
 		{"Direct Prompt Injection", "Direct prompt-injection testing"},
 		{"Indirect / Stored Prompt Injection", "Indirect and stored prompt-injection testing"},
@@ -191,7 +203,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"O": {Discipline: "O", Name: "Database and Infrastructure Security", Phases: phaseBlock(1400, [][2]string{
+	"P": {Discipline: "P", Name: "Database and Infrastructure Security", Phases: phaseBlock(1400, [][2]string{
 		{"Database Discovery & Service Enumeration", "Discover and enumerate database and infrastructure services"},
 		{"Authentication & Privilege Assessment", "Authentication and privilege assessment"},
 		{"Configuration & Misconfiguration Review", "Service configuration and misconfiguration review"},
@@ -202,7 +214,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"P": {Discipline: "P", Name: "ICS, OT and Embedded Security", Phases: phaseBlock(1500, [][2]string{
+	"Q": {Discipline: "Q", Name: "ICS, OT and Embedded Security", Phases: phaseBlock(1500, [][2]string{
 		{"Industrial-Protocol Discovery", "Discover industrial protocols and devices (passive where possible)"},
 		{"Modbus Assessment", "Modbus service assessment"},
 		{"BACnet Assessment", "BACnet service assessment"},
@@ -214,7 +226,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"Q": {Discipline: "Q", Name: "Blockchain and Smart Contract Security", Phases: phaseBlock(1600, [][2]string{
+	"R": {Discipline: "R", Name: "Blockchain and Smart Contract Security", Phases: phaseBlock(1600, [][2]string{
 		{"Source & Compiler Identification", "Solidity source review and compiler identification"},
 		{"Static Analysis", "Static analysis with slither/wake"},
 		{"Reentrancy & Access-Control Review", "Reentrancy and access-control review"},
@@ -227,7 +239,7 @@ var Methodologies = map[string]Methodology{
 		{"Final Report", "Findings, methodology disposition and honest completion"},
 	})},
 
-	"R": {Discipline: "R", Name: "Red Team and Adversary Emulation", Phases: phaseBlock(1700, [][2]string{
+	"S": {Discipline: "S", Name: "Red Team and Adversary Emulation", Phases: phaseBlock(1700, [][2]string{
 		{"Planning & ATT&CK Mapping", "Adversary-emulation planning and ATT&CK technique mapping"},
 		{"Technique Inventory", "Inventory techniques for the authorised exercise"},
 		{"Atomic-Test Inventory", "Inventory atomic/named tests to execute"},
