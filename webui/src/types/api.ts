@@ -79,6 +79,9 @@ export interface ScanInstance extends AssessmentOutcome {
   phases?: number[];
   recon_mode?: "active" | "passive";
   scan_intensity?: "active" | "passive";
+  specialists?: string[];
+  specialist_mode?: string;
+  wireless_interface?: string;
   company_name?: string;
   logo_path?: string;
   vulns?: VulnSummary[];
@@ -128,6 +131,10 @@ export interface ScanRecord extends AssessmentOutcome {
   // profile's own default execution mode.
   specialists?: string[];
   specialist_mode?: string;
+  // wireless_interface names the radio adapter a Wi-Fi/Bluetooth (discipline C)
+  // scan ran against. Its presence marks the scan as wireless so the phase
+  // surfaces render the W1-W7 wireless methodology.
+  wireless_interface?: string;
   events: WSEvent[];
   // GET /api/scans/{id} returns only the most recent events inline. When the
   // scan's log is longer, events_truncated is true and events_total is the

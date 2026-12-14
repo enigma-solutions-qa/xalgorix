@@ -104,7 +104,20 @@ func (s *Server) runWirelessAssessment(sess *scanSession) {
 	}
 	emit(3, "W4–W5 (active validation: deauth, handshake/PMKID capture, WPS/PSK cracking) are attended-only and run solely on explicit per-BSSID operator approval — not performed in this passive pass.")
 
-	sess.record.CurrentPhase = 3
+	// Record the wireless methodology disposition (W1-W7) so the UI phase strip
+	// and the report render the wireless phases, not the web 22. W1-W3 ran;
+	// W4-W5 (active) and W6 (Bluetooth) were not performed in this passive pass.
+	sess.record.PhaseStatus = map[string]string{
+		"1": "completed",
+		"2": "completed",
+		"3": "completed",
+		"4": "not_selected",
+		"5": "not_selected",
+		"6": "not_selected",
+		"7": "completed",
+	}
+	sess.record.PhasesWorked = []int{1, 2, 3, 7}
+	sess.record.CurrentPhase = 7
 	s.saveScanRecordTo(sess.record, sess.scanDir)
 }
 

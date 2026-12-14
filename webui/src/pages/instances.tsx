@@ -24,7 +24,7 @@ import {
   useDeleteScan,
 } from "@/api/queries"
 import { ScanStatusPill } from "@/components/scan-status-pill"
-import { PhaseProgress } from "@/components/phase-progress"
+import { PhaseProgress, PHASES, WIRELESS_PHASES, isWirelessScan } from "@/components/phase-progress"
 import { Pagination, DEFAULT_PAGE_SIZE } from "@/components/Pagination"
 import { useDebounced } from "@/lib/use-debounced"
 import { timeAgo, formatDuration, shortId } from "@/lib/utils"
@@ -341,6 +341,7 @@ function InstanceCard({ instance }: { instance: ScanInstance }) {
           status={instance.status}
           phaseStatus={instance.phase_status}
           worked={instance.phases_worked}
+          phases={isWirelessScan(instance) ? WIRELESS_PHASES : PHASES}
         />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
           <div>

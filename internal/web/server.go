@@ -682,6 +682,10 @@ type ScanRecord struct {
 	ScanIntensity            string    `json:"scan_intensity,omitempty"`             // active or passive testing/scanning
 	Specialists              []string  `json:"specialists,omitempty"`
 	SpecialistMode           string    `json:"specialist_mode,omitempty"`
+	// WirelessInterface names the radio adapter a Wi-Fi/Bluetooth (discipline C)
+	// scan ran against. Its presence marks the scan as wireless, so the UI and
+	// report render the W1-W7 wireless methodology instead of the web 22 phases.
+	WirelessInterface        string    `json:"wireless_interface,omitempty"`
 	Events                   []WSEvent `json:"events"`
 	EventsJournal            bool      `json:"events_journal,omitempty"`
 	// EventsTotal / EventsTruncated are RESPONSE-ONLY hints for the scan-detail

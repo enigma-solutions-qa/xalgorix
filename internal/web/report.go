@@ -515,6 +515,36 @@ var methodologyPhaseNames = func() map[int]string {
 	return m
 }()
 
+// wirelessMethodologyRows builds the report's methodology rows for a wireless
+// (discipline C) scan from the W1-W7 phase set and the record's phase_status,
+// mapping the record's lowercase dispositions to the report's display status
+// vocabulary. It mirrors reporting.MethodologyRows for the wireless phases.
+func wirelessMethodologyRows(scan *ScanRecord) []reporting.MethodologyRow {
+	toDisplay := func(lower string) string {
+		switch lower {
+		case "completed", "active":
+			return reporting.MethodologyStatusCompleted
+		case "not_applicable":
+			return reporting.MethodologyStatusNotApplicable
+		case "blocked":
+			return reporting.MethodologyStatusBlocked
+		case "not_selected":
+			return reporting.MethodologyStatusNotSelected
+		default:
+			return reporting.MethodologyStatusPending
+		}
+	}
+	rows := make([]reporting.MethodologyRow, 0, len(methodology.WirelessPhases))
+	for _, p := range methodology.WirelessPhases {
+		rows = append(rows, reporting.MethodologyRow{
+			Num:    p.ID,
+			Name:   p.Name,
+			Status: toDisplay(scan.PhaseStatus[fmt.Sprintf("%d", p.ID)]),
+		})
+	}
+	return rows
+}
+
 // generateReport creates a professional PDF pentest report for a scan.
 func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 	language := ""
@@ -869,24 +899,39 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 	drawRect(10, pdf.GetY()+2, 50, 0.8, coral)
 	pdf.Ln(8)
 
+	wireless := scan.WirelessInterface != ""
+
 	pdf.SetFont("Helvetica", "", 9)
 	setColor(white)
 	pdf.SetX(10)
-	pdf.MultiCell(190, 4.5, tr("Enigma Security follows a comprehensive 22-phase penetration testing methodology "+
-		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent "+
-		"with tool access to terminal, browser, and specialized security utilities."), "", "L", false)
+	methodBlurb := tr("Enigma Security follows a comprehensive 22-phase penetration testing methodology " +
+		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent " +
+		"with tool access to terminal, browser, and specialized security utilities.")
+	if wireless {
+		methodBlurb = tr("Enigma Security assesses Wi-Fi/Bluetooth with a dedicated 7-phase wireless methodology. "+
+			"W1-W3 are a passive, read-only posture pass (RF discovery; encryption/authentication posture; "+
+			"deauth/exposure analysis). W4-W5 are attended active validation, run only on explicit per-BSSID "+
+			"operator approval. W6 covers Bluetooth; W7 is reporting. Radio commands run on the operator-selected "+
+			"adapter (") + scan.WirelessInterface + tr(") via an isolated wireless sidecar.")
+	}
+	pdf.MultiCell(190, 4.5, methodBlurb, "", "L", false)
 	pdf.Ln(4)
 
 	// Honest methodology disposition: the per-phase rows come from the same
 	// derived state as internal/reporting (engine-evidence phase_status with
 	// a worked-ledger fallback for legacy records) — the operator's
 	// selection alone is never presented as execution.
-	rows := reporting.MethodologyRows(&reporting.Scan{
-		Phases:       scan.Phases,
-		PhasesWorked: scan.PhasesWorked,
-		PhaseStatus:  scan.PhaseStatus,
-		PhaseReasons: scan.PhaseReasons,
-	})
+	var rows []reporting.MethodologyRow
+	if wireless {
+		rows = wirelessMethodologyRows(scan)
+	} else {
+		rows = reporting.MethodologyRows(&reporting.Scan{
+			Phases:       scan.Phases,
+			PhasesWorked: scan.PhasesWorked,
+			PhaseStatus:  scan.PhaseStatus,
+			PhaseReasons: scan.PhaseReasons,
+		})
+	}
 	statusLabel := func(status string) string {
 		switch status {
 		case reporting.MethodologyStatusCompleted:
@@ -944,7 +989,11 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 		default:
 			setColor(gray)
 		}
-		label := fmt.Sprintf(tr("Phase %d: %s"), p.Num, tr(p.Name))
+		labelFmt := tr("Phase %d: %s")
+		if wireless {
+			labelFmt = tr("W%d: %s")
+		}
+		label := fmt.Sprintf(labelFmt, p.Num, tr(p.Name))
 		if p.Reason != "" && !settled {
 			label += " — " + p.Reason
 		}

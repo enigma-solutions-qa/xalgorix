@@ -35,6 +35,9 @@ import { VerificationBadge } from "@/components/verification-badge";
 import {
   PhaseProgress,
   PHASES,
+  WIRELESS_PHASES,
+  isWirelessScan,
+  phaseLabel,
   phaseVisual,
   PHASE_STATUS_LABEL,
 } from "@/components/phase-progress";
@@ -181,6 +184,10 @@ export default function ScanDetailPage() {
     );
 
   const status = (scan.status || "").toLowerCase();
+  // Wi-Fi/Bluetooth (discipline C) scans run the W1-W7 wireless methodology, so
+  // the phase surfaces render that list instead of the web 22 phases.
+  const phaseScanIsWireless = isWirelessScan(scan);
+  const phaseList = phaseScanIsWireless ? WIRELESS_PHASES : PHASES;
   const canPause = status === "running";
   const canResume = status === "paused";
   const canStop =
@@ -342,10 +349,12 @@ export default function ScanDetailPage() {
           <CardHeader>
             <CardTitle className="text-sm">{t("scanDetail.phaseProgress")}</CardTitle>
             <CardDescription>
-              Enigma Security runs a {PHASES.length}-phase autonomous methodology.
+              {phaseScanIsWireless
+                ? `Enigma Security runs a dedicated ${phaseList.length}-phase wireless methodology (W1–W3 passive; W4–W5 attended active; W6 Bluetooth; W7 report).`
+                : `Enigma Security runs a ${phaseList.length}-phase autonomous methodology.`}{" "}
               Currently:{" "}
               <span className="text-foreground">
-                {currentPhaseLabel(scan.current_phase)}
+                {phaseLabel(scan.current_phase, phaseScanIsWireless)}
               </span>
             </CardDescription>
           </CardHeader>
@@ -356,13 +365,13 @@ export default function ScanDetailPage() {
               status={scan.status}
               phaseStatus={scan.phase_status}
               worked={scan.phases_worked}
+              phases={phaseList}
             />
             {/* Responsive phase-tile grid. Cells use a min-width
-                template so 22 short tiles flow into rows that fit the
-                viewport instead of cramming 5 wide cells into 800 px
-                of card space. */}
+                template so short tiles flow into rows that fit the
+                viewport instead of cramming wide cells into the card. */}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
-              {PHASES.map((p) => {
+              {phaseList.map((p) => {
                 const visual = phaseVisual(p.id, {
                   current: scan.current_phase,
                   isRunning: scan.status === "running",
@@ -488,12 +497,6 @@ export default function ScanDetailPage() {
       </Tabs>
     </div>
   );
-}
-
-function currentPhaseLabel(p?: number): string {
-  if (!p) return "—";
-  const found = PHASES.find((x) => x.id === p);
-  return found ? `${p}. ${found.name}` : `Phase ${p}`;
 }
 
 function SubdomainProgress({

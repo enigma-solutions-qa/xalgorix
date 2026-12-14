@@ -555,7 +555,10 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			}
 			// The report being generated IS phase-22 work: record it on the phase
 			// ledger so a completed scan never shows "Final report" as pending.
-			if sess.record != nil && phaseAllowed(sess.phases, 22) {
+			// A wireless scan runs the W1-W7 methodology (W7 = reporting), not the
+			// web 22 phases — its phase state is owned by runWirelessAssessment, so
+			// never overwrite it with web phase 22.
+			if sess.record != nil && sess.wirelessIface == "" && phaseAllowed(sess.phases, 22) {
 				sess.record.markPhaseWorked(22)
 				if sess.record.CurrentPhase < 22 {
 					sess.record.CurrentPhase = 22
@@ -564,7 +567,9 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			}
 			if sess.instanceID != "" {
 				reportEvt := WSEvent{Type: "report_ready", Content: fmt.Sprintf("/api/report/%s", sess.id)}
-				if phaseAllowed(sess.phases, 22) {
+				if sess.wirelessIface != "" {
+					reportEvt.CurrentPhase = 7 // W7 Reporting
+				} else if phaseAllowed(sess.phases, 22) {
 					reportEvt.CurrentPhase = 22
 				}
 				s.broadcastToInstance(sess.instanceID, reportEvt)

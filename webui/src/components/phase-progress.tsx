@@ -13,6 +13,48 @@ import methodologyPhases from "@/methodology-phases.json";
 // into any subset.
 export const PHASES: { id: number; name: string }[] = methodologyPhases;
 
+// The Wi-Fi/Bluetooth discipline (C) runs a dedicated 7-phase wireless
+// methodology instead of the web 22. Kept in sync with
+// internal/methodology/wireless.go (WirelessPhases). W1-W3 passive posture;
+// W4-W5 attended active validation; W6 Bluetooth; W7 reporting.
+export const WIRELESS_PHASES: { id: number; name: string }[] = [
+  { id: 1, name: "RF Environment Discovery" },
+  { id: 2, name: "Wi-Fi Security Posture" },
+  { id: 3, name: "Client & Exposure Analysis" },
+  { id: 4, name: "Active Validation (attended)" },
+  { id: 5, name: "Credential Recovery (attended)" },
+  { id: 6, name: "Bluetooth Assessment" },
+  { id: 7, name: "Reporting" },
+];
+
+// WIRELESS_SPECIALIST_SLUG marks a scan as wireless so the phase surfaces show
+// the W-phases. Mirrors the backend slug (internal/specialist/profiles.yaml).
+export const WIRELESS_SPECIALIST_SLUG = "wifi-bluetooth-security";
+
+// isWirelessScan decides whether a scan ran the wireless methodology, from the
+// adapter it used or its selected discipline.
+export function isWirelessScan(scan: {
+  wireless_interface?: string;
+  specialists?: string[];
+}): boolean {
+  if (scan.wireless_interface) return true;
+  return (scan.specialists ?? []).includes(WIRELESS_SPECIALIST_SLUG);
+}
+
+// phaseLabel returns a human phase label for a scan, wireless-aware. The W
+// prefix and the 1-7 numbering come from WIRELESS_PHASES; web scans keep the
+// "Phase N" numbering into the 22-phase list.
+export function phaseLabel(
+  phaseId: number | undefined,
+  wireless: boolean,
+): string {
+  if (!phaseId) return wireless ? "Not started" : "Pending";
+  const list = wireless ? WIRELESS_PHASES : PHASES;
+  const p = list.find((x) => x.id === phaseId);
+  if (!p) return wireless ? `W${phaseId}` : `Phase ${phaseId}`;
+  return wireless ? `W${p.id}: ${p.name}` : `Phase ${p.id}: ${p.name}`;
+}
+
 // Phase dispositions as reported by the backend `phase_status` map. These
 // are DERIVED from engine evidence (completed plan tasks, hypothesis
 // dispositions, recon dimensions, terminal lifecycle) — never from LLM
@@ -100,6 +142,7 @@ export function PhaseProgress({
   status,
   phaseStatus,
   worked,
+  phases,
   className,
 }: {
   current?: number;
@@ -107,22 +150,24 @@ export function PhaseProgress({
   status?: string;
   phaseStatus?: Record<string, string>;
   worked?: number[];
+  phases?: { id: number; name: string }[];
   className?: string;
 }) {
+  const list = phases ?? PHASES;
   const isRunning = (status || "").toLowerCase() === "running";
   const selectedSet = new Set(
-    selected && selected.length ? selected : PHASES.map((p) => p.id),
+    selected && selected.length ? selected : list.map((p) => p.id),
   );
   return (
     <div
       className={cn("flex items-center gap-1", className)}
       role="progressbar"
       aria-valuemin={1}
-      aria-valuemax={PHASES.length}
+      aria-valuemax={list.length}
       aria-valuenow={current ?? undefined}
       aria-label="Scan phase progress"
     >
-      {PHASES.map((p) => {
+      {list.map((p) => {
         const isSelected = selectedSet.has(p.id);
         const visual = phaseVisual(p.id, {
           current,
