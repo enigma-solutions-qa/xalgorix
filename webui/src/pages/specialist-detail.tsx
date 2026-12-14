@@ -37,6 +37,12 @@ import type { UseQueryResult } from "@tanstack/react-query";
 // id, which is display ordering) so the adapter picker survives re-lettering.
 const WIRELESS_SLUG = "wifi-bluetooth-security";
 
+// Adapter detection + the radio sidecar are live, but a Wi-Fi scan still needs
+// its own assessment methodology (the engine's 22-phase flow is web-only).
+// Until that lands, launching a discipline-C scan is disabled so it can't run
+// the wrong methodology. Flip to true when the wireless methodology ships.
+const WIRELESS_METHODOLOGY_READY = false;
+
 // Specialist assessment screen (one per A–R discipline, route /specialists/:id).
 // Everything shown is real catalog data (GET /api/specialists) cross-referenced
 // with the installed tools (GET /api/tools). "Run assessment" starts a scan
@@ -327,6 +333,17 @@ export default function SpecialistDetailPage() {
             />
           </div>
 
+          {isWireless && !WIRELESS_METHODOLOGY_READY && (
+            <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">
+                Wireless assessment methodology is in progress.
+              </span>{" "}
+              Adapter detection and the radio sidecar are live and testable
+              above, but launching is disabled until discipline C has its own
+              wireless flow (so it can’t run the web-app methodology by mistake).
+            </div>
+          )}
+
           {error && (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
@@ -337,7 +354,9 @@ export default function SpecialistDetailPage() {
             <Button
               onClick={run}
               disabled={
-                (isWireless ? !wirelessIface : !target.trim()) ||
+                (isWireless
+                  ? !wirelessIface || !WIRELESS_METHODOLOGY_READY
+                  : !target.trim()) ||
                 startScan.isPending
               }
             >
