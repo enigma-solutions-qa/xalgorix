@@ -203,6 +203,12 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	sctx.Tokens.LoadPersisted()
 	scanctx.Activate(sctx)
 	sess.sctx = sctx
+	// Wi-Fi/Bluetooth specialist: record the operator-chosen radio adapter so
+	// the terminal tool routes radio commands to the wireless sidecar bound to
+	// this interface (see internal/tools/terminal/wireless.go).
+	if sess.wirelessIface != "" {
+		sctx.SetWirelessIface(sess.wirelessIface)
+	}
 	log.Printf("[scanctx] Activated context %s for target %s (dir=%s)", sctx.ID, sess.target, sess.scanDir)
 
 	// Panic-safe persistence: register the child→parent reporting mapping so

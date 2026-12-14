@@ -29,6 +29,7 @@ import (
 var version string
 
 const defaultWebPort = 9137
+const defaultWirelessAgentPort = 9139
 
 func resolvedVersion(override, moduleVersion string) string {
 	if override != "" {
@@ -270,6 +271,21 @@ func main() {
 		cfg.ScanHeaders = scanheaders.Merge(args.headers, cfg.ScanHeaders)
 	}
 
+	// Wireless sidecar mode — a minimal radio broker (adapter enumeration +
+	// allowlisted radio-tool execution) for the Wi-Fi/Bluetooth specialist. Runs
+	// with host radio access; the main dashboard talks to it over the network.
+	if args.wirelessAgent {
+		port := args.port
+		if port == 0 {
+			port = defaultWirelessAgentPort
+		}
+		if err := web.StartWirelessAgent(cfg, port); err != nil {
+			fmt.Fprintf(os.Stderr, "Wireless sidecar error: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// Web UI mode — no target or API config required at launch
 	if args.webUI {
 		port := args.port
@@ -326,23 +342,24 @@ func main() {
 }
 
 type cliArgs struct {
-	targets     []string
-	instruction string
-	headers     []string
-	model       string
-	source      string // --source: git URL or local path for code-first scans
-	codeScan    string // --code-scan: "review" or "provision"
-	bind        string
-	version     bool
-	update      bool
-	setup       bool
-	webUI       bool
-	port        int
-	start       bool
-	stop        bool
-	restart     bool
-	restartIdle bool
-	uninstall   bool
+	targets       []string
+	instruction   string
+	headers       []string
+	model         string
+	source        string // --source: git URL or local path for code-first scans
+	codeScan      string // --code-scan: "review" or "provision"
+	bind          string
+	version       bool
+	update        bool
+	setup         bool
+	webUI         bool
+	wirelessAgent bool
+	port          int
+	start         bool
+	stop          bool
+	restart       bool
+	restartIdle   bool
+	uninstall     bool
 }
 
 func parseArgs() cliArgs {
@@ -393,6 +410,8 @@ func parseArgs() cliArgs {
 			}
 		case "--web", "-w":
 			args.webUI = true
+		case "--wireless-agent":
+			args.wirelessAgent = true
 		case "--bind":
 			if i+1 < len(osArgs) {
 				i++

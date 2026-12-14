@@ -337,6 +337,36 @@ export interface ScanRequest {
   // ScanRequest.Specialists/SpecialistMode, already wired into scan execution.
   specialists?: string[];
   specialist_mode?: SpecialistExecutionMode | "";
+  // Radio adapter (e.g. "wlan0") the Wi-Fi/Bluetooth specialist assesses. When
+  // set, the agent's radio tools run on the wireless sidecar bound to this
+  // interface. Mirrors ScanRequest.WirelessInterface.
+  wireless_interface?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Wi-Fi/Bluetooth specialist radio-adapter inventory (GET /api/wireless/adapters)
+//
+// Mirrors internal/wireless.Inventory. radio_access is false (with a reason)
+// when no adapter is visible to the scanner — the picker shows that honestly
+// instead of a broken, empty menu.
+
+export interface WirelessAdapter {
+  name: string; // wlan0, wlx00c0cabe238f, hci0
+  kind: "wifi" | "bluetooth";
+  driver?: string;
+  mac?: string;
+  state?: string; // operstate: up/down/unknown
+  phy?: string; // phy0 (wifi only)
+  bus?: string; // usb | pci (wifi only)
+  monitor_capable: boolean;
+  current_mode?: string; // managed | monitor
+}
+
+export interface WirelessInventory {
+  radio_access: boolean;
+  reason?: string;
+  wifi: WirelessAdapter[];
+  bluetooth: WirelessAdapter[];
 }
 
 // ---------------------------------------------------------------------------

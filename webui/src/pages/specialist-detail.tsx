@@ -1,13 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
+  Bluetooth,
   ChevronLeft,
   Crosshair,
   Loader2,
   Play,
+  RefreshCw,
   Settings2,
   ShieldCheck,
   Target,
+  Wifi,
   Wrench,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,8 +20,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { useSpecialists, useStartScan, useTools } from "@/api/queries";
-import type { SpecialistExecutionMode } from "@/types/api";
+import {
+  useSpecialists,
+  useStartScan,
+  useTools,
+  useWirelessAdapters,
+} from "@/api/queries";
+import type {
+  SpecialistExecutionMode,
+  WirelessAdapter,
+  WirelessInventory,
+} from "@/types/api";
+import type { UseQueryResult } from "@tanstack/react-query";
+
+// The Wi-Fi/Bluetooth discipline is identified by its stable slug (not the A–R
+// id, which is display ordering) so the adapter picker survives re-lettering.
+const WIRELESS_SLUG = "wifi-bluetooth-security";
 
 // Specialist assessment screen (one per A–R discipline, route /specialists/:id).
 // Everything shown is real catalog data (GET /api/specialists) cross-referenced
@@ -58,12 +75,24 @@ export default function SpecialistDetailPage() {
   const [target, setTarget] = useState("");
   const [mode, setMode] = useState("");
   const [instruction, setInstruction] = useState("");
+  const [wirelessIface, setWirelessIface] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const profile = useMemo(
     () => (data?.profiles ?? []).find((p) => p.id === wantId),
     [data, wantId],
   );
+  const isWireless = profile?.slug === WIRELESS_SLUG;
+  const adaptersQ = useWirelessAdapters(Boolean(isWireless));
+  const wifiAdapters = adaptersQ.data?.wifi ?? [];
+  // Default to the first monitor-capable adapter (or the first visible one) so
+  // the operator usually just clicks Run; they can still change it.
+  useEffect(() => {
+    if (!isWireless || wirelessIface || wifiAdapters.length === 0) return;
+    const best =
+      wifiAdapters.find((a) => a.monitor_capable) ?? wifiAdapters[0];
+    if (best) setWirelessIface(best.name);
+  }, [isWireless, wirelessIface, wifiAdapters]);
   const installed = useMemo(() => {
     const s = new Set<string>();
     for (const t of toolsCat?.tools ?? []) if (t.installed) s.add(t.name);
@@ -83,19 +112,32 @@ export default function SpecialistDetailPage() {
   async function run() {
     if (!profile) return;
     const tgt = target.trim();
-    if (!tgt) {
+    if (isWireless) {
+      if (!wirelessIface) {
+        setError("Choose a wireless adapter to assess with.");
+        return;
+      }
+    } else if (!tgt) {
       setError("Enter a target to assess.");
       return;
     }
     setError(null);
     try {
+      // Wireless discovery has no URL target: the subject is the local RF
+      // environment reached through the chosen adapter. Send a clear sentinel so
+      // the non-empty-targets contract holds; the operator's optional text (an
+      // SSID/BSSID/area note) is used when given.
+      const targets = isWireless
+        ? [tgt || "wireless-rf-environment"]
+        : [tgt];
       const res = await startScan.mutateAsync({
-        targets: [tgt],
+        targets,
         specialists: [profile.id],
         specialist_mode: effectiveMode || undefined,
         scan_intensity: intensityFor(effectiveMode),
         recon_mode: intensityFor(effectiveMode),
         instruction: instruction.trim() || undefined,
+        wireless_interface: isWireless ? wirelessIface : undefined,
       });
       const sid =
         (res as { instance_id?: string }).instance_id ||
@@ -198,20 +240,39 @@ export default function SpecialistDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {isWireless && (
+            <WirelessAdapterPicker
+              query={adaptersQ}
+              selected={wirelessIface}
+              onSelect={setWirelessIface}
+            />
+          )}
           <div className="space-y-2">
             <Label htmlFor="target" className="flex items-center gap-2">
-              <Target className="h-3.5 w-3.5 text-muted-foreground" /> Target
+              <Target className="h-3.5 w-3.5 text-muted-foreground" />{" "}
+              {isWireless ? (
+                <>
+                  Scope note{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional — an SSID/BSSID or area to focus on)
+                  </span>
+                </>
+              ) : (
+                "Target"
+              )}
             </Label>
             <Input
               id="target"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
               placeholder={
-                suggestedTarget || "example.com or https://app.example.com"
+                isWireless
+                  ? "e.g. CorpWiFi, or AA:BB:CC:DD:EE:FF — leave blank to discover all"
+                  : suggestedTarget || "example.com or https://app.example.com"
               }
               className="mono text-xs"
             />
-            {suggestedTarget && (
+            {!isWireless && suggestedTarget && (
               <Button
                 type="button"
                 size="sm"
@@ -273,7 +334,13 @@ export default function SpecialistDetailPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={run} disabled={!target.trim() || startScan.isPending}>
+            <Button
+              onClick={run}
+              disabled={
+                (isWireless ? !wirelessIface : !target.trim()) ||
+                startScan.isPending
+              }
+            >
               {startScan.isPending ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
@@ -417,5 +484,132 @@ export default function SpecialistDetailPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+// WirelessAdapterPicker lets the operator choose the radio the assessment runs
+// against. It lists only adapters the scanner can actually see (via the wireless
+// sidecar), and when none are visible it says so honestly — matching the
+// discipline's rule never to imply a radio test ran when no hardware was there.
+function WirelessAdapterPicker({
+  query,
+  selected,
+  onSelect,
+}: {
+  query: UseQueryResult<WirelessInventory>;
+  selected: string;
+  onSelect: (iface: string) => void;
+}) {
+  const inv = query.data;
+  const wifi = inv?.wifi ?? [];
+  const bluetooth = inv?.bluetooth ?? [];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label className="flex items-center gap-2">
+          <Wifi className="h-3.5 w-3.5 text-muted-foreground" /> Wireless adapter
+        </Label>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1 text-xs text-muted-foreground"
+          onClick={() => query.refetch()}
+          disabled={query.isFetching}
+        >
+          <RefreshCw
+            className={cn("h-3.5 w-3.5", query.isFetching && "animate-spin")}
+          />
+          Rescan
+        </Button>
+      </div>
+
+      {query.isLoading ? (
+        <div className="flex items-center gap-2 rounded-md border border-border px-3 py-3 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Looking for adapters…
+        </div>
+      ) : wifi.length === 0 ? (
+        <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">
+            No wireless adapter is visible to the scanner.
+          </p>
+          <p className="mt-1 text-pretty">
+            {inv?.reason ||
+              "Wireless assessment runs in the wireless sidecar, which needs host radio access. Start it (or plug in a supported adapter), then Rescan."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {wifi.map((a) => (
+            <AdapterRow
+              key={a.name}
+              adapter={a}
+              active={selected === a.name}
+              onSelect={() => onSelect(a.name)}
+            />
+          ))}
+        </div>
+      )}
+
+      {bluetooth.length > 0 && (
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <Bluetooth className="h-3 w-3" /> Bluetooth:{" "}
+          {bluetooth.map((b) => b.name).join(", ")} (used automatically for
+          Bluetooth checks)
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AdapterRow({
+  adapter,
+  active,
+  onSelect,
+}: {
+  adapter: WirelessAdapter;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left transition-colors",
+        active
+          ? "border-primary/70 bg-primary/10"
+          : "border-border hover:border-primary/40",
+      )}
+    >
+      <span className="flex items-center gap-2">
+        <span
+          className={cn(
+            "h-2 w-2 shrink-0 rounded-full",
+            active ? "bg-primary" : "bg-muted-foreground/40",
+          )}
+        />
+        <span className="mono text-xs text-foreground">{adapter.name}</span>
+        {(adapter.driver || adapter.bus) && (
+          <span className="text-[11px] text-muted-foreground">
+            {[adapter.bus, adapter.driver].filter(Boolean).join(" · ")}
+          </span>
+        )}
+      </span>
+      <span className="flex items-center gap-1.5">
+        {adapter.current_mode && (
+          <Badge variant="muted" className="text-[10px]">
+            {adapter.current_mode}
+          </Badge>
+        )}
+        <Badge
+          variant={adapter.monitor_capable ? "success" : "muted"}
+          className="text-[10px]"
+        >
+          {adapter.monitor_capable ? "monitor ✓" : "no monitor"}
+        </Badge>
+      </span>
+    </button>
   );
 }

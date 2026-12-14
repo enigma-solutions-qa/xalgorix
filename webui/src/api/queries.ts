@@ -33,6 +33,7 @@ export const qk = {
   specialistClassify: (instruction: string, target: string) =>
     ["specialists", "classify", instruction, target] as const,
   tools: ["tools"] as const,
+  wirelessAdapters: ["wireless-adapters"] as const,
   // Shared between /findings and /overview so the totals widget
   // reads a single cache entry across both pages.
   findingsSummary: ["findings", "summary"] as const,
@@ -84,6 +85,19 @@ export function useTools() {
     queryKey: qk.tools,
     queryFn: api.tools,
     staleTime: 60_000,
+    retry: false,
+  });
+}
+
+// Radio-adapter inventory for the Wi-Fi/Bluetooth specialist picker. enabled is
+// caller-gated (only the wireless discipline needs it). Short staleTime so a
+// just-plugged-in adapter appears on revisit without a hard reload.
+export function useWirelessAdapters(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.wirelessAdapters,
+    queryFn: api.wirelessAdapters,
+    enabled,
+    staleTime: 15_000,
     retry: false,
   });
 }

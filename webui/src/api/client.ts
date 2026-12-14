@@ -22,6 +22,7 @@ import type {
   SettingsImportResult,
   SpecialistCatalog,
   SpecialistClassifyResult,
+  WirelessInventory,
   ToolsCatalog,
   StatusResponse,
   VersionInfo,
@@ -471,6 +472,27 @@ export const api = {
       });
     }
     return data as ToolsCatalog;
+  },
+  // Radio-adapter inventory for the Wi-Fi/Bluetooth specialist (read-only; GET
+  // /api/wireless/adapters). Degrades to an honest "no radio access" shape when
+  // the endpoint is missing/old, so the picker shows the empty state rather
+  // than erroring.
+  wirelessAdapters: async (): Promise<WirelessInventory> => {
+    const data = await http<unknown>("/api/wireless/adapters");
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as WirelessInventory).wifi)
+    ) {
+      return { radio_access: false, wifi: [], bluetooth: [] };
+    }
+    const inv = data as WirelessInventory;
+    return {
+      radio_access: Boolean(inv.radio_access),
+      reason: inv.reason,
+      wifi: Array.isArray(inv.wifi) ? inv.wifi : [],
+      bluetooth: Array.isArray(inv.bluetooth) ? inv.bluetooth : [],
+    };
   },
   classifySpecialists: async (
     instruction: string,

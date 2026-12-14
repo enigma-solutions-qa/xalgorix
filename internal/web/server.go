@@ -431,8 +431,14 @@ type ScanRequest struct {
 	// backend passive floor (see internal/specialist and agent.WithSpecialists).
 	Specialists    []string `json:"specialists,omitempty"`
 	SpecialistMode string   `json:"specialist_mode,omitempty"`
-	CompanyName    string   `json:"company_name"` // report branding: company name
-	LogoPath       string   `json:"logo_path"`    // report branding: logo file path
+	// WirelessInterface names the radio adapter (e.g. "wlan0", "wlx00c0...") the
+	// Wi-Fi/Bluetooth specialist (discipline C) assesses. When set, the agent's
+	// radio tool commands (aircrack-ng, wifite, kismet, …) are routed to the
+	// wireless sidecar — the only place with host radio access — and bound to
+	// this interface. Empty for every non-wireless discipline.
+	WirelessInterface string `json:"wireless_interface,omitempty"`
+	CompanyName       string `json:"company_name"` // report branding: company name
+	LogoPath          string `json:"logo_path"`    // report branding: logo file path
 	// TargetAuth carries per-scan authenticated-scanning material so the
 	// agent can exercise post-login attack surface. Format mirrors
 	// XALGORIX_TARGET_AUTH (see httpclient/sessionauth.go): a header/cookie
@@ -941,6 +947,9 @@ var dashboardRoutes = []string{
 	"/api/specialists",
 	"/api/specialists/classify",
 	"/api/tools",
+
+	// Wi-Fi/Bluetooth specialist: radio-adapter inventory (read-only).
+	"/api/wireless/adapters",
 
 	"/api/auth/profiles",
 	"/api/auth/profiles/api-key",
@@ -1489,6 +1498,7 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/specialists", s.handleListSpecialists)
 	mux.HandleFunc("/api/specialists/classify", s.handleClassifySpecialists)
 	mux.HandleFunc("/api/tools", s.handleListTools)
+	mux.HandleFunc("/api/wireless/adapters", s.handleWirelessAdapters)
 
 	mux.HandleFunc("/api/auth/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -3246,6 +3256,7 @@ type scanSession struct {
 	scanIntensity       string               // active or passive testing/scanning
 	specialists         []string             // selected A–R specialist ids (empty = auto-classify from instruction)
 	specialistMode      string               // execution-mode override for the specialists (e.g. "passive" floor)
+	wirelessIface       string               // radio adapter for the Wi-Fi/Bluetooth specialist; routes radio tools to the wireless sidecar
 	targetAuth          string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
 	targetAuthB         string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
 	targetLogin         *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)

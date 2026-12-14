@@ -106,6 +106,24 @@ type ScanContext struct {
 	requestRatePolicy RequestRatePolicy
 	targetsMu         sync.RWMutex
 	targets           []string
+	wirelessMu        sync.RWMutex
+	wirelessIface     string
+}
+
+// SetWirelessIface records the radio adapter chosen for a Wi-Fi/Bluetooth
+// specialist scan. Read by the terminal tool to bind radio commands (routed to
+// the wireless sidecar) to this interface. Empty for every other scan.
+func (sc *ScanContext) SetWirelessIface(iface string) {
+	sc.wirelessMu.Lock()
+	defer sc.wirelessMu.Unlock()
+	sc.wirelessIface = iface
+}
+
+// WirelessIface returns the radio adapter chosen for this scan, or "".
+func (sc *ScanContext) WirelessIface() string {
+	sc.wirelessMu.RLock()
+	defer sc.wirelessMu.RUnlock()
+	return sc.wirelessIface
 }
 
 // New creates a fresh ScanContext for an isolated scan session.

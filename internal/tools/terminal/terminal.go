@@ -1596,6 +1596,15 @@ cd() {
 
 func runShellInternal(contextID string, command string) (string, int) {
 	contextID = normalizeContextID(contextID)
+
+	// Wi-Fi/Bluetooth specialist: a radio command for a scan with an
+	// operator-chosen adapter runs on the wireless sidecar (the only host with
+	// the radio), not locally. Done before any local workspace/rate/HTTP
+	// rewrites, which do not apply to radio tools.
+	if out, code, handled := maybeRunWireless(contextID, command); handled {
+		return out, code
+	}
+
 	// Ensure venv exists
 	ensureVenv()
 
