@@ -134,7 +134,7 @@ func parseGreppableUp(output string) []string {
 func NetworkCapabilities() []*Capability {
 	return []*Capability{
 		{
-			ID: "B.host_discovery", ToolName: "net_host_discovery", Category: "B",
+			ID: "network.host_discovery", ToolName: "net_host_discovery", Discipline: "network", Category: "B",
 			Title:       "Host discovery",
 			Description: "Discover live hosts in scope with an ICMP/ARP ping sweep (nmap -sn). Read-only.",
 			Inputs:      []Input{{Name: "host", Description: "Target host or CIDR in scope", Required: true, Validate: validateHost(false)}},
@@ -155,7 +155,7 @@ func NetworkCapabilities() []*Capability {
 			},
 		},
 		{
-			ID: "B.port_scan", ToolName: "net_port_scan", Category: "B",
+			ID: "network.port_scan", ToolName: "net_port_scan", Discipline: "network", Category: "B",
 			Title:       "Port & service scan",
 			Description: "Scan the top 100 TCP ports and fingerprint services (nmap -sV). Read-only.",
 			Inputs:      []Input{{Name: "host", Description: "Target host in scope", Required: true, Validate: validateHost(false)}},
@@ -181,7 +181,7 @@ func NetworkCapabilities() []*Capability {
 			},
 		},
 		{
-			ID: "B.tls_assess", ToolName: "net_tls_assess", Category: "B",
+			ID: "network.tls_assess", ToolName: "net_tls_assess", Discipline: "network", Category: "B",
 			Title:       "TLS/SSL assessment",
 			Description: "Assess TLS configuration for weak protocols (sslscan). Read-only.",
 			Inputs:      []Input{{Name: "host", Description: "Target host or host:port (defaults :443)", Required: true, Validate: validateHost(true)}},
@@ -196,7 +196,7 @@ func NetworkCapabilities() []*Capability {
 			Normalize: normalizeTLS,
 		},
 		{
-			ID: "B.dns_enum", ToolName: "net_dns_enum", Category: "B",
+			ID: "network.dns_enum", ToolName: "net_dns_enum", Discipline: "network", Category: "B",
 			Title:       "DNS enumeration",
 			Description: "Enumerate standard DNS records for a domain (dnsrecon -t std). Read-only.",
 			Inputs:      []Input{{Name: "domain", Description: "Target DNS domain", Required: true, Validate: validateDomain}},
@@ -217,12 +217,12 @@ func NetworkCapabilities() []*Capability {
 			},
 		},
 		{
-			ID: "B.masscan", ToolName: "net_masscan", Category: "B",
+			ID: "network.masscan", ToolName: "net_masscan", Discipline: "network", Category: "B",
 			Title:       "High-speed port sweep",
 			Description: "Rate-limited high-speed TCP sweep of ports 1-1000 (masscan). Read-only; rate-capped.",
 			Inputs:      []Input{{Name: "host", Description: "Target host or CIDR in scope", Required: true, Validate: validateHost(false)}},
 			TargetInput: "host", Effect: ReadOnly, Mode: Active,
-			Prereqs:     []Prereq{{Kind: PrereqRuntime, Detail: "masscan requires raw-socket (root) capability"}},
+			Prereqs: []Prereq{{Kind: PrereqRuntime, Detail: "masscan requires raw-socket (root) capability"}},
 			Adapter: func(in map[string]string) ([]string, error) {
 				return []string{"masscan", "-p", "1-1000", in["host"], "--rate", "1000", "-oG", "-"}, nil
 			},
@@ -238,7 +238,7 @@ func NetworkCapabilities() []*Capability {
 			},
 		},
 		{
-			ID: "B.capture", ToolName: "net_capture", Category: "B",
+			ID: "network.capture", ToolName: "net_capture", Discipline: "network", Category: "B",
 			Title:       "Packet capture",
 			Description: "Capture up to 200 packets to/from a host for traffic analysis (tcpdump). Attended; read-only.",
 			Inputs:      []Input{{Name: "host", Description: "Host to capture traffic for", Required: true, Validate: validateHost(false)}},

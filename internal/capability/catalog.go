@@ -25,7 +25,7 @@ func init() {
 	}
 }
 
-// ByID looks up an implemented capability by its namespaced ID (e.g. "B.port_scan").
+// ByID looks up an implemented capability by its namespaced ID (e.g. "network.port_scan").
 func ByID(id string) (*Capability, bool) { c, ok := byID[id]; return c, ok }
 
 // ByToolName looks up an implemented capability by its model-facing tool name.

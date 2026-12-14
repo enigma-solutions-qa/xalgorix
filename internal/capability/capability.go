@@ -196,9 +196,15 @@ type Finding struct {
 
 // Capability is a typed, declarative wrapper around one tool invocation.
 type Capability struct {
-	ID          string // "B.port_scan" — namespaced to its category
-	ToolName    string // model-facing tool name, e.g. "net_port_scan"
-	Category    string // "B"
+	// ID is "<discipline>.<capability>" (network.port_scan). It is keyed on the
+	// discipline NAME, never the catalog letter: letters differ between the
+	// install groups and the specialist catalogs and are not stable.
+	ID       string
+	ToolName string // model-facing tool name, e.g. "net_port_scan"
+	// Discipline is the letter-free discipline this capability belongs to; it is
+	// the prefix of ID and the key into engagement_policy.disciplines.
+	Discipline  string
+	Category    string // "B" — display/ordering label of the specialist profile only
 	Title       string
 	Description string
 	Inputs      []Input

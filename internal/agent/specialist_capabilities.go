@@ -55,7 +55,7 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 	ec := capability.EngagementCtx{
 		ContextID: a.scanCtx.ID,
 		Policy:    capability.NewEngagementPolicy(cat.EngagementPolicy.ReadOnlyHosts, cat.EngagementPolicy.LabSubstitutes),
-		// Attended capabilities (e.g. B.capture) require an operator present; in an
+		// Attended capabilities (e.g. network.capture) require an operator present; in an
 		// autonomous scan that holds only when the operator explicitly selected the
 		// attended execution mode. Otherwise the gate returns not_assessable.
 		HumanPresent: a.specialistMode == string(specialist.ModeAttended),

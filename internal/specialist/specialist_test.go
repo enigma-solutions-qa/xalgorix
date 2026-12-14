@@ -166,3 +166,46 @@ func equal(a, b []string) bool {
 	}
 	return true
 }
+
+// TestPolicyKeyedOnDisciplineNotLetter pins the DESIGN_SPEC §6a decisions: policy
+// is keyed on discipline + capability names, Wi-Fi and Bluetooth are separate
+// disciplines with disjoint tool lists, and red team is an engagement.
+func TestPolicyKeyedOnDisciplineNotLetter(t *testing.T) {
+	cat, err := Builtin()
+	if err != nil {
+		t.Fatalf("builtin catalog: %v", err)
+	}
+	pol := cat.EngagementPolicy
+	for _, e := range []string{"recon", "scan", "assess", "analyze", "exploit", "post_exploit", "emulate"} {
+		if _, ok := pol.Engagements[e]; !ok {
+			t.Errorf("engagement %q missing", e)
+		}
+	}
+	wifi, okW := pol.Disciplines["wifi"]
+	bt, okB := pol.Disciplines["bluetooth"]
+	if !okW || !okB {
+		t.Fatal("wifi and bluetooth must be separate disciplines")
+	}
+	if !wifi.Attended || !bt.Attended || len(wifi.Tools) == 0 || len(bt.Tools) == 0 {
+		t.Fatal("wifi and bluetooth must each be attended and list their own tools")
+	}
+	for _, w := range wifi.Tools {
+		if contains(bt.Tools, w) {
+			t.Errorf("tool %q is listed under both wifi and bluetooth", w)
+		}
+	}
+	r, _ := cat.Lookup("R")
+	if len(r.Disciplines) != 0 || r.Engagement != "emulate" || !pol.Engagements["emulate"].Attended {
+		t.Errorf("red team must be the attended engagement 'emulate', not a discipline")
+	}
+	b, _ := cat.Lookup("B")
+	for _, ref := range b.Capabilities {
+		d, name, ok := SplitCapabilityID(ref.ID)
+		if !ok || d != "network" {
+			t.Errorf("capability id %q is not keyed on the discipline name", ref.ID)
+		}
+		if _, ok := pol.Disciplines[d].Capabilities[name]; !ok {
+			t.Errorf("no policy rule for %s", ref.ID)
+		}
+	}
+}

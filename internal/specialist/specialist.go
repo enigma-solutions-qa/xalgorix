@@ -43,9 +43,16 @@ const (
 
 // Profile is one specialist discipline (A–R).
 type Profile struct {
-	ID                      string   `yaml:"id"`
-	Name                    string   `yaml:"name"`
-	Slug                    string   `yaml:"slug"`
+	ID   string `yaml:"id"`
+	Name string `yaml:"name"`
+	Slug string `yaml:"slug"`
+	// Disciplines are the letter-free discipline names this profile covers
+	// (DESIGN_SPEC §6a). One profile may cover two (A = web + api); the
+	// red-team profile covers none and sets Engagement instead.
+	Disciplines []string `yaml:"disciplines"`
+	// Engagement, when set, marks a profile that is an engagement type rather
+	// than a discipline (red team = "emulate").
+	Engagement              string   `yaml:"engagement,omitempty"`
 	Status                  string   `yaml:"status"` // strong | partial | gap
 	DefaultMode             string   `yaml:"default_mode"`
 	Role                    string   `yaml:"role"`
@@ -70,7 +77,7 @@ type Profile struct {
 // authoritative values live on the implemented capability. Prereqs lists the
 // prerequisite kinds (hardware|credential|runtime|device|target) that gate it.
 type CapRef struct {
-	ID      string   `yaml:"id"`   // "B.port_scan"
+	ID      string   `yaml:"id"`   // "network.port_scan"
 	Tool    string   `yaml:"tool"` // model-facing name, "net_port_scan"
 	Effect  string   `yaml:"effect"`
 	Mode    string   `yaml:"mode"`
@@ -85,6 +92,36 @@ type CapRef struct {
 type EngagementPolicy struct {
 	ReadOnlyHosts  []string          `yaml:"read_only_hosts"`
 	LabSubstitutes map[string]string `yaml:"lab_substitutes"`
+	// Engagements is the closed set of engagement types; Disciplines carries the
+	// per-discipline rules. Both are keyed on names, never on a catalog letter.
+	Engagements map[string]EngagementRule   `yaml:"engagements"`
+	Disciplines map[string]DisciplinePolicy `yaml:"disciplines"`
+}
+
+// EngagementRule describes one engagement type.
+type EngagementRule struct {
+	Summary  string `yaml:"summary"`
+	Attended bool   `yaml:"attended,omitempty"`
+}
+
+// DisciplinePolicy is the per-discipline rule set.
+type DisciplinePolicy struct {
+	Engagements  []string                  `yaml:"engagements"`
+	Attended     bool                      `yaml:"attended,omitempty"`
+	Tools        []string                  `yaml:"tools,omitempty"`
+	Capabilities map[string]CapabilityRule `yaml:"capabilities,omitempty"`
+}
+
+// CapabilityRule is the policy for one capability, keyed by its bare name under
+// its discipline.
+type CapabilityRule struct {
+	Engagement string `yaml:"engagement"`
+}
+
+// SplitCapabilityID splits "<discipline>.<capability>" into its two parts.
+func SplitCapabilityID(id string) (discipline, name string, ok bool) {
+	discipline, name, ok = strings.Cut(strings.TrimSpace(id), ".")
+	return discipline, name, ok && discipline != "" && name != ""
 }
 
 // Catalog is the full specialist-profile library.
@@ -154,7 +191,7 @@ func (c *Catalog) validate() error {
 			return fmt.Errorf("specialist: profile %q missing name or role", id)
 		}
 	}
-	return nil
+	return c.validatePolicy()
 }
 
 // Lookup resolves a profile by its ID (A–R, case-insensitive) or its slug.
@@ -370,4 +407,66 @@ func (c *Catalog) PromptSection(profiles []*Profile, mode string) string {
 // collapse turns a multi-line YAML folded string into a single tidy line.
 func collapse(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// validatePolicy enforces that policy is keyed on discipline + capability names,
+// never on a catalog letter: every profile names known disciplines (or an
+// engagement), every discipline's engagements are known, and every capability a
+// profile surfaces is "<discipline>.<capability>" with a rule under that
+// discipline.
+func (c *Catalog) validatePolicy() error {
+	pol := c.EngagementPolicy
+	if len(pol.Disciplines) == 0 || len(pol.Engagements) == 0 {
+		return fmt.Errorf("specialist: engagement_policy needs engagements and disciplines")
+	}
+	for name, d := range pol.Disciplines {
+		if len(name) < 2 {
+			return fmt.Errorf("specialist: engagement_policy discipline %q looks like a catalog letter; key on the discipline name", name)
+		}
+		if len(d.Engagements) == 0 {
+			return fmt.Errorf("specialist: discipline %q lists no engagements", name)
+		}
+		for _, e := range d.Engagements {
+			if _, ok := pol.Engagements[e]; !ok {
+				return fmt.Errorf("specialist: discipline %q: unknown engagement %q", name, e)
+			}
+		}
+		for capName, r := range d.Capabilities {
+			if !contains(d.Engagements, r.Engagement) {
+				return fmt.Errorf("specialist: %s.%s: engagement %q not allowed for the discipline", name, capName, r.Engagement)
+			}
+		}
+	}
+	for i := range c.Profiles {
+		p := &c.Profiles[i]
+		if len(p.Disciplines) == 0 {
+			if _, ok := pol.Engagements[p.Engagement]; !ok {
+				return fmt.Errorf("specialist: profile %q names no discipline and no known engagement", p.ID)
+			}
+		}
+		for _, d := range p.Disciplines {
+			if _, ok := pol.Disciplines[d]; !ok {
+				return fmt.Errorf("specialist: profile %q: unknown discipline %q", p.ID, d)
+			}
+		}
+		for _, ref := range p.Capabilities {
+			d, name, ok := SplitCapabilityID(ref.ID)
+			if !ok || !contains(p.Disciplines, d) {
+				return fmt.Errorf("specialist: capability %q must be <discipline>.<capability> for one of profile %q's disciplines", ref.ID, p.ID)
+			}
+			if _, ok := pol.Disciplines[d].Capabilities[name]; !ok {
+				return fmt.Errorf("specialist: capability %q has no rule under engagement_policy.disciplines.%s.capabilities", ref.ID, d)
+			}
+		}
+	}
+	return nil
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
