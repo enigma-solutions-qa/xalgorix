@@ -1,14 +1,28 @@
 package web
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/xalgord/xalgorix/v4/internal/methodology"
 )
 
+// registeredNonWebDisciplines returns every registered discipline id except A,
+// in deterministic order — the full set adoption/serialization must handle.
+func registeredNonWebDisciplines() []string {
+	var ids []string
+	for id := range methodology.Methodologies {
+		if id != "A" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 func TestDisciplineMethodologyPhases(t *testing.T) {
-	for _, discipline := range []string{"B", "C", "N"} {
+	for _, discipline := range registeredNonWebDisciplines() {
 		want := methodology.PhaseIDsFor([]string{discipline})
 
 		// Single non-web discipline, no operator phase selection → adopt its ids.
@@ -38,7 +52,7 @@ func TestDisciplineMethodologyPhases(t *testing.T) {
 }
 
 func TestMethodologyPhasesForScan(t *testing.T) {
-	for _, discipline := range []string{"B", "C", "N"} {
+	for _, discipline := range registeredNonWebDisciplines() {
 		ph := methodology.Methodologies[discipline].Phases
 
 		// Single specialist → that discipline's phases, in order, with names.

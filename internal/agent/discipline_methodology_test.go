@@ -1,11 +1,25 @@
 package agent
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/xalgord/xalgorix/v4/internal/methodology"
 )
+
+// registeredNonWebDisciplines returns every registered discipline id except A,
+// in deterministic order — the full set the per-discipline seam must handle.
+func registeredNonWebDisciplines() []string {
+	var ids []string
+	for id := range methodology.Methodologies {
+		if id != "A" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
 
 func TestSingleDisciplineMethodologyGuards(t *testing.T) {
 	cases := []struct {
@@ -44,7 +58,7 @@ func TestClampTaskPhase(t *testing.T) {
 		}
 	}
 	// Each discipline engagement clamps into that discipline's contiguous block.
-	for _, discipline := range []string{"B", "C", "N"} {
+	for _, discipline := range registeredNonWebDisciplines() {
 		a := &Agent{specialists: []string{discipline}}
 		ph := methodology.Methodologies[discipline].Phases
 		first, last := ph[0].ID, ph[len(ph)-1].ID
@@ -57,7 +71,7 @@ func TestClampTaskPhase(t *testing.T) {
 }
 
 func TestDisciplineChecklist(t *testing.T) {
-	for _, discipline := range []string{"B", "C", "N"} {
+	for _, discipline := range registeredNonWebDisciplines() {
 		m := methodology.Methodologies[discipline]
 		body := disciplineChecklist(m)
 		if !strings.Contains(body, m.Name) {

@@ -1,6 +1,23 @@
 package methodology
 
-import "testing"
+import (
+	"sort"
+	"testing"
+)
+
+// registeredNonWebDisciplines returns every registered discipline id except A
+// (A reuses the web methodology), in deterministic order — the full set the
+// per-discipline seam must accept.
+func registeredNonWebDisciplines() []string {
+	var ids []string
+	for id := range Methodologies {
+		if id != "A" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
 
 // TestValidPhaseAcceptsDisciplinePhases locks the widening of ValidPhase: the
 // web phases (1-22) stay valid, registered discipline phases become valid, and
@@ -19,7 +36,7 @@ func TestValidPhaseAcceptsDisciplinePhases(t *testing.T) {
 	}
 	// Each wired non-web discipline: its phases are valid and self-allowed, and
 	// a web phase is never allowed inside that discipline's selection.
-	for _, discipline := range []string{"B", "C", "N"} {
+	for _, discipline := range registeredNonWebDisciplines() {
 		ids := PhaseIDsFor([]string{discipline})
 		if len(ids) == 0 {
 			t.Fatalf("%s methodology has no phases", discipline)
