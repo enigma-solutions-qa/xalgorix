@@ -949,15 +949,28 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	newPage()
 	pageHeader("Testing Methodology", "Testing Methodology", accent)
 
+	wireless := scan.WirelessInterface != ""
+
 	pdf.SetFont("Helvetica", "", 9)
 	setColor(white)
 	pdf.SetX(marginX)
-	pdf.MultiCell(cardW, 4.5, "Enigma Security follows a comprehensive 22-phase penetration testing methodology "+
-		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent "+
-		"with tool access to terminal, browser, and specialized security utilities.", "", "L", false)
+	blurb := "Enigma Security follows a comprehensive 22-phase penetration testing methodology " +
+		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent " +
+		"with tool access to terminal, browser, and specialized security utilities."
+	if wireless {
+		blurb = "Enigma Security assesses Wi-Fi/Bluetooth with a dedicated 7-phase wireless methodology. " +
+			"W1-W3 are a passive, read-only posture pass (RF discovery; encryption/authentication posture; " +
+			"deauth/exposure analysis). W4-W5 are attended active validation, run only on explicit per-BSSID " +
+			"operator approval. W6 covers Bluetooth; W7 is reporting. Radio commands run on the operator-selected " +
+			"adapter (" + scan.WirelessInterface + ") via an isolated wireless sidecar."
+	}
+	pdf.MultiCell(cardW, 4.5, blurb, "", "L", false)
 	pdf.Ln(5)
 
 	rows := MethodologyRows(scan)
+	if wireless {
+		rows = WirelessMethodologyRows(scan)
+	}
 	statusColor := func(status string) ([3]int, [3]int) {
 		// marker color, text color
 		switch status {
@@ -985,6 +998,9 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		pdf.CellFormat(4, 5, "|", "", 0, "L", false, 0, "")
 		setColor(textCol)
 		label := fmt.Sprintf("Phase %d: %s", p.Num, p.Name)
+		if wireless {
+			label = fmt.Sprintf("W%d: %s", p.Num, p.Name)
+		}
 		if p.Reason != "" {
 			label += " — " + p.Reason
 		}

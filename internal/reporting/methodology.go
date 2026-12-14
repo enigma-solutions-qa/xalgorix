@@ -97,6 +97,43 @@ func keyFor(id int) string {
 	return strconv.Itoa(id)
 }
 
+// WirelessMethodologyRows derives the per-phase rows for a Wi-Fi/Bluetooth
+// (discipline C) report from the W1-W7 wireless methodology and the scan's
+// phase_status, mirroring MethodologyRows' disposition mapping.
+func WirelessMethodologyRows(scan *Scan) []MethodologyRow {
+	worked := map[int]bool{}
+	for _, p := range scan.PhasesWorked {
+		worked[p] = true
+	}
+	rows := make([]MethodologyRow, 0, methodology.WirelessPhaseCount)
+	for _, def := range methodology.WirelessPhases {
+		row := MethodologyRow{Num: def.ID, Name: def.Name}
+		if st, ok := scan.PhaseStatus[keyFor(def.ID)]; ok {
+			row.Status = MethodologyStatusPending
+			row.Reason = scan.PhaseReasons[keyFor(def.ID)]
+			switch st {
+			case "completed", "active":
+				row.Status = MethodologyStatusCompleted
+			case "not_applicable":
+				row.Status = MethodologyStatusNotApplicable
+			case "blocked":
+				row.Status = MethodologyStatusBlocked
+			case "not_selected":
+				row.Status = MethodologyStatusNotSelected
+			}
+			rows = append(rows, row)
+			continue
+		}
+		if worked[def.ID] {
+			row.Status = MethodologyStatusExecuted
+		} else {
+			row.Status = MethodologyStatusNotSelected
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 // OWASPCategories lists the OWASP Top 10 (2021) categories in canonical
 // order. The slice is package-level so the report renderer doesn't
 // allocate a fresh copy for each generation.

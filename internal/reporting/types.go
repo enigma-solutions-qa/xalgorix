@@ -65,9 +65,13 @@ type Scan struct {
 	// PhaseReasons carries the auditable per-phase reason (N-A evidence,
 	// blocked cause).
 	PhaseReasons map[string]string
-	Iterations   int
-	ToolCalls    int
-	TotalTokens  int
-	Vulns        []Vuln
-	Events       []Event
+	// WirelessInterface, when set, marks this as a Wi-Fi/Bluetooth (discipline
+	// C) assessment: the report renders the W1-W7 wireless methodology instead
+	// of the web 22-phase methodology.
+	WirelessInterface string
+	Iterations        int
+	ToolCalls         int
+	TotalTokens       int
+	Vulns             []Vuln
+	Events            []Event
 }
