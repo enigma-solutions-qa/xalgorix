@@ -13,6 +13,7 @@ import (
 
 	"github.com/xalgord/xalgorix/v4/internal/agent"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
+	"github.com/xalgord/xalgorix/v4/internal/methodology"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 	"github.com/xalgord/xalgorix/v4/internal/tools/notes"
@@ -906,9 +907,26 @@ func firstSelectedPhase(phases []int) int {
 	if len(phases) == 0 {
 		return 1
 	}
+	// Prefer the lowest selected WEB phase (1-22); web/default behaviour is
+	// unchanged — any selection containing a web phase resolves exactly as before.
 	first := 0
 	for _, phase := range phases {
 		if phase < 1 || phase > 22 {
+			continue
+		}
+		if first == 0 || phase < first {
+			first = phase
+		}
+	}
+	if first != 0 {
+		return first
+	}
+	// No web phase selected: a single-discipline engagement carries a discipline
+	// phase block (ids >22). Use the lowest selected phase that is a registered
+	// discipline phase so the "current phase" sits inside the discipline's own
+	// methodology instead of defaulting to web Phase 1.
+	for _, phase := range phases {
+		if !methodology.ValidPhase(phase) {
 			continue
 		}
 		if first == 0 || phase < first {
@@ -921,19 +939,15 @@ func firstSelectedPhase(phases []int) int {
 	return first
 }
 
+// phaseAllowed reports whether a phase is permitted under the selection. It
+// delegates to methodology.Allows, which accepts registered discipline phase
+// ids as well as the web phases (1-22); for a web selection the result is
+// identical to the historical 1-22-only check. This lets a discipline
+// engagement's own phase ids (e.g. a "PHASE 101" progress mention, or the
+// methodology's final-report phase) pass the gate instead of being dropped as
+// out-of-range.
 func phaseAllowed(phases []int, phase int) bool {
-	if phase < 1 || phase > 22 {
-		return false
-	}
-	if len(phases) == 0 {
-		return true
-	}
-	for _, allowed := range phases {
-		if allowed == phase {
-			return true
-		}
-	}
-	return false
+	return methodology.Allows(phases, phase)
 }
 
 func isReconReportOnlyPhaseSelection(phases []int) bool {

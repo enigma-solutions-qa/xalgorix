@@ -82,3 +82,60 @@ func TestMethodologyPhasesForScan(t *testing.T) {
 		t.Fatal("web phase ids should be nil")
 	}
 }
+
+// TestFirstSelectedPhaseDisciplineAware locks that the scan's initial
+// "current phase" sits inside a discipline's own block instead of defaulting
+// to web Phase 1, while web/empty selections resolve exactly as before.
+func TestFirstSelectedPhaseDisciplineAware(t *testing.T) {
+	if got := firstSelectedPhase(nil); got != 1 {
+		t.Fatalf("empty selection: got %d want 1", got)
+	}
+	// Web selection — unchanged: lowest web phase.
+	if got := firstSelectedPhase([]int{9, 3, 6}); got != 3 {
+		t.Fatalf("web selection: got %d want 3", got)
+	}
+	// Mixed (shouldn't occur, but web wins deterministically).
+	if got := firstSelectedPhase([]int{101, 1}); got != 1 {
+		t.Fatalf("mixed selection: got %d want 1", got)
+	}
+	// Unknown ids only → safe default 1.
+	if got := firstSelectedPhase([]int{9999}); got != 1 {
+		t.Fatalf("unknown ids: got %d want 1", got)
+	}
+	// Each discipline: the lowest id of its own block, not web Phase 1.
+	for _, discipline := range registeredNonWebDisciplines() {
+		ids := methodology.PhaseIDsFor([]string{discipline})
+		want := ids[0]
+		if got := firstSelectedPhase(ids); got != want {
+			t.Fatalf("%s: firstSelectedPhase=%d want %d (must stay in the discipline block)", discipline, got, want)
+		}
+	}
+}
+
+// TestPhaseAllowedDisciplineAware locks that phaseAllowed accepts a discipline's
+// own phase ids under a discipline selection (so progress mentions and the
+// final-report phase are not dropped as out-of-range), while web behaviour is
+// unchanged.
+func TestPhaseAllowedDisciplineAware(t *testing.T) {
+	// Web: unchanged.
+	if !phaseAllowed(nil, 6) {
+		t.Fatal("empty selection should allow web phase 6")
+	}
+	if phaseAllowed(nil, 23) {
+		t.Fatal("phase 23 is not a registered phase")
+	}
+	if !phaseAllowed([]int{1, 6, 22}, 6) {
+		t.Fatal("web selection should allow a selected web phase")
+	}
+	// Discipline selection accepts its own ids, rejects web + unknown ids.
+	b := methodology.PhaseIDsFor([]string{"B"})
+	if !phaseAllowed(b, b[0]) || !phaseAllowed(b, b[len(b)-1]) {
+		t.Fatal("B selection should allow its own first/last phase")
+	}
+	if phaseAllowed(b, 6) {
+		t.Fatal("B selection must not allow web phase 6")
+	}
+	if phaseAllowed(b, 9999) {
+		t.Fatal("unregistered id must never be allowed")
+	}
+}
