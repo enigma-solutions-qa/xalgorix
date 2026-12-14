@@ -401,7 +401,11 @@ func (s *Server) runRegisteredMultiScan(run *multiScanRun, scanCfg *config.Confi
 				queueDoneEvt = WSEvent{Type: "stopped", Content: "Scan queue stopped"}
 			}
 		default:
-			if phaseAllowed(req.Phases, 22) {
+			if req.WirelessInterface != "" {
+				// Wireless (discipline C) scans run the W1-W7 methodology; their
+				// terminal phase is W7 (reporting), never web phase 22.
+				queueDoneEvt.CurrentPhase = 7
+			} else if phaseAllowed(req.Phases, 22) {
 				queueDoneEvt.CurrentPhase = 22
 			}
 		}
