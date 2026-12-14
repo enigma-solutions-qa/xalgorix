@@ -123,7 +123,7 @@ engagement_policy:
     container:     { engagements: [scan, assess, analyze] }
     mobile:        { engagements: [analyze, assess] }
     credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
-    exploitation:  { engagements: [exploit, post_exploit], exploitation: attended }
+    exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
     identity:      { engagements: [recon, assess, exploit], exploitation: attended }
     appsec:        { engagements: [analyze] }
     dfir_re:       { engagements: [analyze, exploit], exploitation: attended }
@@ -338,7 +338,7 @@ profiles:
     # launcher, not a finding->exploit pipeline. Implemented in
     # internal/capability (exploit_lookup.go).
     capabilities:
-      - { id: F.exploit_lookup, tool: exploit_lookup, effect: read-only, mode: passive }
+      - { id: exploitation.exploit_lookup, tool: exploit_lookup, effect: read-only, mode: passive }
 
   - id: G
     name: PDF and Document Security
