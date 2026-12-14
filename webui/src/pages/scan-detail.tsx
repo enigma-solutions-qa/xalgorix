@@ -30,6 +30,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { ScanStatusPill } from "@/components/scan-status-pill";
 import { SeverityBadge } from "@/components/severity-badge";
+import { FindExploitsButton } from "@/components/find-exploits";
 import { Markdown } from "@/components/markdown";
 import { VerificationBadge } from "@/components/verification-badge";
 import {
@@ -922,6 +923,7 @@ function FindingsTab({
                     </div>
                   </CardContent>
                 </button>
+                <FindExploitsButton findingId={f.id} findingTitle={f.title} />
                 <FindingRowMenu
                   finding={f}
                   scanId={scanId}

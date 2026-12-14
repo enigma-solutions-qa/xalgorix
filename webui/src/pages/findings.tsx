@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import { SeverityBadge } from "@/components/severity-badge";
 import { VerificationBadge } from "@/components/verification-badge";
+import { FindExploitsButton } from "@/components/find-exploits";
 import { EmptyState } from "@/components/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -386,6 +387,7 @@ export default function FindingsPage() {
                         <span className="ml-auto truncate">→ {f.scan_target}</span>
                       </div>
                     </Link>
+                    <FindExploitsButton findingId={f.id} findingTitle={f.title} compact />
                     <RowActionMenu
                       finding={f}
                       deleting={del.isPending}

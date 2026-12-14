@@ -133,6 +133,26 @@ const en: Dict = {
   "findings.title": "Findings",
   "findings.allSeverities": "All severities",
 
+  // Exploit lookup (Find exploits)
+  "exploit.find": "Find exploits",
+  "exploit.panelTitle": "Exploit candidates",
+  "exploit.note": "Local lookup only. Nothing runs until you act.",
+  "exploit.loading": "Looking up local databases…",
+  "exploit.error": "Lookup failed",
+  "exploit.outOfScope": "Target not in engagement — no candidates offered.",
+  "exploit.empty": "No local candidates. Nothing was run.",
+  "exploit.skipped": "Sources skipped",
+  "exploit.unverified": "unverified",
+  "exploit.prereqs": "Prereqs",
+  "exploit.copy": "Copy command",
+  "exploit.copied": "Copied",
+  "exploit.copyFailed": "Copy failed — select the command manually.",
+  "exploit.openTerminal": "Open in terminal",
+  "exploit.pasteHint": "command copied; paste in terminal",
+  "exploit.runGate": "Run via capability gate",
+  "exploit.runGateHint":
+    "Intrusive — needs attended/approval mode and an enabled capability-execution gate.",
+
   // Scans page
   "scans.title": "Scans",
   "scans.subtitle": "All historical and in-flight scans.",
@@ -369,6 +389,25 @@ const zhCN: Dict = {
   // Findings page
   "findings.title": "漏洞发现",
   "findings.allSeverities": "全部严重级别",
+
+  // Exploit lookup (Find exploits)
+  "exploit.find": "查找漏洞利用",
+  "exploit.panelTitle": "漏洞利用候选",
+  "exploit.note": "仅本地查询。未经您操作不会运行任何内容。",
+  "exploit.loading": "正在查询本地数据库……",
+  "exploit.error": "查询失败",
+  "exploit.outOfScope": "目标不在授权范围内——不提供候选。",
+  "exploit.empty": "没有本地候选。未运行任何内容。",
+  "exploit.skipped": "已跳过的来源",
+  "exploit.unverified": "未验证",
+  "exploit.prereqs": "前置条件",
+  "exploit.copy": "复制命令",
+  "exploit.copied": "已复制",
+  "exploit.copyFailed": "复制失败——请手动选择命令。",
+  "exploit.openTerminal": "在终端中打开",
+  "exploit.pasteHint": "命令已复制；请在终端中粘贴",
+  "exploit.runGate": "通过能力门限运行",
+  "exploit.runGateHint": "具有侵入性——需要有人值守/审批模式且能力执行门限已启用。",
 
   // Scans page
   "scans.title": "扫描任务",
