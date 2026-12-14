@@ -17,6 +17,8 @@ func TestSingleDisciplineMethodologyGuards(t *testing.T) {
 		{"no specialists → web", &Agent{}, false, ""},
 		{"web discipline A → web", &Agent{specialists: []string{"A"}}, false, ""},
 		{"multi-discipline → web", &Agent{specialists: []string{"B", "C"}}, false, ""},
+		{"single non-web B → B", &Agent{specialists: []string{"B"}}, true, "B"},
+		{"single non-web b (lowercase) → B", &Agent{specialists: []string{"b"}}, true, "B"},
 		{"single non-web C → C", &Agent{specialists: []string{"c"}}, true, "C"},
 		{"delegated child → web", &Agent{specialists: []string{"C"}, delegatedAgentID: "child"}, false, ""},
 		{"discovery → web", &Agent{specialists: []string{"C"}, discoveryMode: true}, false, ""},
@@ -40,35 +42,39 @@ func TestClampTaskPhase(t *testing.T) {
 			t.Fatalf("web clampTaskPhase(%d)=%d want %d", in, got, want)
 		}
 	}
-	// C engagement clamps into C's contiguous block.
-	c := &Agent{specialists: []string{"C"}}
-	cph := methodology.Methodologies["C"].Phases
-	first, last := cph[0].ID, cph[len(cph)-1].ID
-	for in, want := range map[int]int{1: first, 0: first, first: first, first + 1: first + 1, last: last, 9999: last} {
-		if got := c.clampTaskPhase(in); got != want {
-			t.Fatalf("C clampTaskPhase(%d)=%d want %d", in, got, want)
+	// Each discipline engagement clamps into that discipline's contiguous block.
+	for _, discipline := range []string{"B", "C"} {
+		a := &Agent{specialists: []string{discipline}}
+		ph := methodology.Methodologies[discipline].Phases
+		first, last := ph[0].ID, ph[len(ph)-1].ID
+		for in, want := range map[int]int{1: first, 0: first, first: first, first + 1: first + 1, last: last, 9999: last} {
+			if got := a.clampTaskPhase(in); got != want {
+				t.Fatalf("%s clampTaskPhase(%d)=%d want %d", discipline, in, got, want)
+			}
 		}
 	}
 }
 
 func TestDisciplineChecklist(t *testing.T) {
-	m := methodology.Methodologies["C"]
-	body := disciplineChecklist(m)
-	if !strings.Contains(body, m.Name) {
-		t.Fatalf("checklist missing discipline name %q", m.Name)
-	}
-	for _, p := range m.Phases {
-		if !strings.Contains(body, p.Name) {
-			t.Fatalf("checklist missing phase %q", p.Name)
+	for _, discipline := range []string{"B", "C"} {
+		m := methodology.Methodologies[discipline]
+		body := disciplineChecklist(m)
+		if !strings.Contains(body, m.Name) {
+			t.Fatalf("%s: checklist missing discipline name %q", discipline, m.Name)
 		}
-	}
-	// It must not leak canonical web phases into a wireless methodology.
-	for _, web := range []string{"Injection Testing", "Directory & File Discovery", "SSRF"} {
-		if strings.Contains(body, web) {
-			t.Fatalf("discipline checklist leaked web phase text %q", web)
+		for _, p := range m.Phases {
+			if !strings.Contains(body, p.Name) {
+				t.Fatalf("%s: checklist missing phase %q", discipline, p.Name)
+			}
 		}
-	}
-	if !strings.Contains(body, "not_assessable") {
-		t.Fatal("checklist missing the not_assessable disposition contract")
+		// It must not leak canonical web phases into a non-web methodology.
+		for _, web := range []string{"Injection Testing", "Directory & File Discovery", "SSRF"} {
+			if strings.Contains(body, web) {
+				t.Fatalf("%s: discipline checklist leaked web phase text %q", discipline, web)
+			}
+		}
+		if !strings.Contains(body, "not_assessable") {
+			t.Fatalf("%s: checklist missing the not_assessable disposition contract", discipline)
+		}
 	}
 }

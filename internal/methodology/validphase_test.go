@@ -17,21 +17,24 @@ func TestValidPhaseAcceptsDisciplinePhases(t *testing.T) {
 			t.Fatalf("phase %d should be invalid", id)
 		}
 	}
-	cids := PhaseIDsFor([]string{"C"})
-	if len(cids) == 0 {
-		t.Fatal("C methodology has no phases")
-	}
-	for _, id := range cids {
-		if !ValidPhase(id) {
-			t.Fatalf("C phase %d should be valid", id)
+	// Each wired non-web discipline: its phases are valid and self-allowed, and
+	// a web phase is never allowed inside that discipline's selection.
+	for _, discipline := range []string{"B", "C"} {
+		ids := PhaseIDsFor([]string{discipline})
+		if len(ids) == 0 {
+			t.Fatalf("%s methodology has no phases", discipline)
 		}
-		if !Allows(cids, id) {
-			t.Fatalf("Allows(C-selection, %d) should be true", id)
+		for _, id := range ids {
+			if !ValidPhase(id) {
+				t.Fatalf("%s phase %d should be valid", discipline, id)
+			}
+			if !Allows(ids, id) {
+				t.Fatalf("Allows(%s-selection, %d) should be true", discipline, id)
+			}
 		}
-	}
-	// A web phase must not be allowed inside a C selection.
-	if Allows(cids, 6) {
-		t.Fatal("web phase 6 must not be allowed under a C selection")
+		if Allows(ids, 6) {
+			t.Fatalf("web phase 6 must not be allowed under a %s selection", discipline)
+		}
 	}
 	// Web behaviour is unchanged: empty selection still allows any web phase.
 	if !Allows(nil, 6) {
