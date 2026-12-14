@@ -37,11 +37,10 @@ import type { UseQueryResult } from "@tanstack/react-query";
 // id, which is display ordering) so the adapter picker survives re-lettering.
 const WIRELESS_SLUG = "wifi-bluetooth-security";
 
-// Adapter detection + the radio sidecar are live, but a Wi-Fi scan still needs
-// its own assessment methodology (the engine's 22-phase flow is web-only).
-// Until that lands, launching a discipline-C scan is disabled so it can't run
-// the wrong methodology. Flip to true when the wireless methodology ships.
-const WIRELESS_METHODOLOGY_READY = false;
+// The wireless assessment methodology (W1-W3 passive posture) is live: a
+// discipline-C scan runs a deterministic RF posture assessment via the sidecar,
+// not the web 22-phase pipeline. Active validation (W4-W5) remains attended.
+const WIRELESS_METHODOLOGY_READY = true;
 
 // Specialist assessment screen (one per A–R discipline, route /specialists/:id).
 // Everything shown is real catalog data (GET /api/specialists) cross-referenced
