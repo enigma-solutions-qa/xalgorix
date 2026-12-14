@@ -27,9 +27,9 @@ func TestParseGreppableUp(t *testing.T) {
 }
 
 func TestPortScanRunFlagsTelnet(t *testing.T) {
-	c, ok := ByID("B.port_scan")
+	c, ok := ByID("network.port_scan")
 	if !ok {
-		t.Fatal("B.port_scan not found")
+		t.Fatal("network.port_scan not found")
 	}
 	fake := func(string, []string) (ExecResult, error) { return ExecResult{Output: sampleGreppable}, nil }
 	rr := Run(c, map[string]string{"host": "10.0.0.5"}, EngagementCtx{InScope: allowAll}, fake)
@@ -88,7 +88,7 @@ func TestValidators(t *testing.T) {
 }
 
 func TestCaptureAttendedWithoutOperator(t *testing.T) {
-	c, _ := ByID("B.capture")
+	c, _ := ByID("network.capture")
 	fake := func(string, []string) (ExecResult, error) { return ExecResult{Output: "x"}, nil }
 	rr := Run(c, map[string]string{"host": "10.0.0.5"}, EngagementCtx{InScope: allowAll, HumanPresent: false}, fake)
 	if rr.Status != StatusNotAssessable {

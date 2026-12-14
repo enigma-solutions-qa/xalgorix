@@ -69,12 +69,66 @@ engagement_policy:
   lab_substitutes:
     host.docker.internal:3010: host.docker.internal:3100   # Demo Store -> juice-shop
     host.docker.internal:5183: host.docker.internal:3101   # Lumen -> dvwa
+  # ---- Discipline + capability keyed rules (DESIGN_SPEC.md §6a) ---------------
+  # The catalog LETTER is a display/ordering label only and is not stable across
+  # catalogs (install groups A–R, specialist profiles A–R here, A–S once the
+  # Wi-Fi/Bluetooth profile split lands). Policy therefore keys on the DISCIPLINE
+  # name and the CAPABILITY name, never on a letter. A capability id is
+  # "<discipline>.<capability>" (network.port_scan).
+  #
+  # engagements: which engagement types a discipline may run.
+  #   recon | scan | assess | analyze | exploit | post_exploit | emulate
+  # attended: true -> every capability of the discipline needs an operator present.
+  # tools: the discipline's own tools where two disciplines share an install group
+  #   (Wi-Fi and Bluetooth are SEPARATE disciplines with disjoint tool lists).
+  engagements:
+    recon:        { summary: "discovery without changing the target" }
+    scan:         { summary: "active, read-only probing of an in-scope target" }
+    assess:       { summary: "configuration/posture review, usually credentialed" }
+    analyze:      { summary: "offline analysis of an artifact; no live target" }
+    exploit:      { summary: "intrusive validation of a weakness", attended: true }
+    post_exploit: { summary: "actions after a foothold", attended: true }
+    emulate:      { summary: "adversary emulation (ATT&CK / C2); never automated", attended: true }
+  disciplines:
+    web:           { engagements: [recon, scan, exploit] }
+    api:           { engagements: [recon, scan, exploit] }
+    network:
+      engagements: [recon, scan]
+      capabilities:
+        host_discovery: { engagement: recon }
+        port_scan:      { engagement: scan }
+        tls_assess:     { engagement: scan }
+        dns_enum:       { engagement: recon }
+        masscan:        { engagement: scan }
+        capture:        { engagement: recon }
+    wifi:
+      engagements: [recon, scan, exploit]
+      attended: true
+      tools: [aircrack-ng, airodump-ng, kismet, wifite, hcxdumptool, reaver, mdk4]
+    bluetooth:
+      engagements: [recon, scan, exploit]
+      attended: true
+      tools: [bluetoothctl, hcitool, btmgmt, btscanner, bluelog, bluesnarfer, spooftooph, redfang, crackle, ubertooth-util]
+    cloud:         { engagements: [recon, assess, exploit] }
+    container:     { engagements: [scan, assess, analyze] }
+    mobile:        { engagements: [analyze, assess] }
+    credentials:   { engagements: [analyze, assess, exploit] }
+    exploitation:  { engagements: [exploit, post_exploit] }
+    identity:      { engagements: [recon, assess, exploit] }
+    appsec:        { engagements: [analyze] }
+    dfir_re:       { engagements: [analyze, exploit] }
+    social:        { engagements: [recon, assess, emulate] }
+    ai:            { engagements: [scan, assess, exploit] }
+    data_services: { engagements: [recon, scan, assess] }
+    ics_ot:        { engagements: [recon, analyze, assess] }
+    blockchain:    { engagements: [analyze] }
 
 profiles:
 
   - id: A
     name: Web Application Security
     slug: web-application-security
+    disciplines: [web, api]
     status: strong
     default_mode: active
     role: >
@@ -111,6 +165,7 @@ profiles:
   - id: B
     name: Network Security
     slug: network-security
+    disciplines: [network]
     status: strong
     default_mode: active
     role: >
@@ -143,16 +198,17 @@ profiles:
     # internal/capability (network.go) with an argv-owning adapter and an
     # output normalizer. All read-only; capture is attended.
     capabilities:
-      - { id: B.host_discovery, tool: net_host_discovery, effect: read-only, mode: active }
-      - { id: B.port_scan,      tool: net_port_scan,      effect: read-only, mode: active }
-      - { id: B.tls_assess,     tool: net_tls_assess,     effect: read-only, mode: active }
-      - { id: B.dns_enum,       tool: net_dns_enum,       effect: read-only, mode: active }
-      - { id: B.masscan,        tool: net_masscan,        effect: read-only, mode: active, prereqs: [runtime] }
-      - { id: B.capture,        tool: net_capture,        effect: read-only, mode: attended }
+      - { id: network.host_discovery, tool: net_host_discovery, effect: read-only, mode: active }
+      - { id: network.port_scan,      tool: net_port_scan,      effect: read-only, mode: active }
+      - { id: network.tls_assess,     tool: net_tls_assess,     effect: read-only, mode: active }
+      - { id: network.dns_enum,       tool: net_dns_enum,       effect: read-only, mode: active }
+      - { id: network.masscan,        tool: net_masscan,        effect: read-only, mode: active, prereqs: [runtime] }
+      - { id: network.capture,        tool: net_capture,        effect: read-only, mode: attended }
 
   - id: C
     name: Wi-Fi and Bluetooth Security
     slug: wifi-bluetooth-security
+    disciplines: [wifi, bluetooth]
     status: partial
     default_mode: attended
     role: >
@@ -180,6 +236,7 @@ profiles:
   - id: D
     name: Cloud, Kubernetes and Container Security
     slug: cloud-container-security
+    disciplines: [cloud, container]
     status: strong
     default_mode: active
     role: >
@@ -212,6 +269,7 @@ profiles:
   - id: E
     name: Mobile Application Security
     slug: mobile-application-security
+    disciplines: [mobile]
     status: partial
     default_mode: active
     role: >
@@ -238,6 +296,7 @@ profiles:
   - id: F
     name: Password Security and General Exploitation
     slug: password-exploitation-security
+    disciplines: [credentials, exploitation]
     status: partial
     default_mode: approval
     role: >
@@ -274,6 +333,7 @@ profiles:
   - id: G
     name: PDF and Document Security
     slug: document-security
+    disciplines: [dfir_re]
     status: gap
     default_mode: passive
     role: >
@@ -298,6 +358,7 @@ profiles:
   - id: H
     name: Identity, IAM and Active Directory Security
     slug: identity-ad-security
+    disciplines: [identity]
     status: strong
     default_mode: active
     role: >
@@ -327,6 +388,7 @@ profiles:
   - id: I
     name: SAST, SCA and Secrets Security
     slug: sast-sca-secrets-security
+    disciplines: [appsec]
     status: strong
     default_mode: passive
     role: >
@@ -355,6 +417,7 @@ profiles:
   - id: J
     name: Digital Forensics and Incident Response
     slug: forensics-dfir
+    disciplines: [dfir_re]
     status: gap
     default_mode: passive
     role: >
@@ -380,6 +443,7 @@ profiles:
   - id: K
     name: Reverse Engineering and Binary Analysis
     slug: reverse-engineering
+    disciplines: [dfir_re]
     status: partial
     default_mode: passive
     role: >
@@ -405,6 +469,7 @@ profiles:
   - id: L
     name: Social Engineering Security Assessment
     slug: social-engineering-security
+    disciplines: [social]
     status: partial
     default_mode: approval
     role: >
@@ -432,6 +497,7 @@ profiles:
   - id: M
     name: Exploit Development and Binary Exploitation
     slug: exploit-development
+    disciplines: [dfir_re]
     status: partial
     default_mode: approval
     role: >
@@ -459,6 +525,7 @@ profiles:
   - id: N
     name: AI, LLM, RAG and Agent Security
     slug: ai-llm-security
+    disciplines: [ai]
     status: partial
     default_mode: active
     role: >
@@ -493,6 +560,7 @@ profiles:
   - id: O
     name: Database and Infrastructure Security
     slug: database-infrastructure-security
+    disciplines: [data_services]
     status: strong
     default_mode: active
     role: >
@@ -524,6 +592,7 @@ profiles:
   - id: P
     name: ICS, OT and Embedded Security
     slug: ics-ot-embedded-security
+    disciplines: [ics_ot]
     status: gap
     default_mode: passive
     role: >
@@ -550,6 +619,7 @@ profiles:
   - id: Q
     name: Blockchain and Smart Contract Security
     slug: blockchain-smart-contract-security
+    disciplines: [blockchain]
     status: gap
     default_mode: passive
     role: >
@@ -576,6 +646,8 @@ profiles:
   - id: R
     name: Red Team and Adversary Emulation
     slug: red-team-adversary-emulation
+    disciplines: []
+    engagement: emulate            # R is an engagement type, not a discipline (DESIGN_SPEC §6a)
     status: strong
     default_mode: approval
     role: >
