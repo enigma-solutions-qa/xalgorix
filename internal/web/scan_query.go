@@ -1311,7 +1311,9 @@ func finalizeScanRecordForResponse(rec *ScanRecord) {
 		}
 	}
 	applyRecordedFindingUpgrades(rec)
-	if isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, 22) {
+	// A wireless (discipline C) scan runs the W1-W7 methodology; its terminal
+	// phase is W7 (reporting), set by the assessor — never web phase 22.
+	if rec.WirelessInterface == "" && isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, 22) {
 		rec.CurrentPhase = 22
 	}
 	redactScanRecordWebhook(rec)
