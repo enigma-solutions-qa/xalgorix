@@ -358,19 +358,32 @@ func (s *Server) executeScanSession(sess *scanSession) {
 		}
 	}()
 
-	// 6. Build instruction with severity filter
-	instruction := sess.instruction
-	if len(sess.severityFilter) > 0 {
-		instruction = buildSeverityPrefix(sess.severityFilter) + "\n\n" + instruction
-	}
+	// 6/7. Run the assessment. The Wi-Fi/Bluetooth discipline (the operator picked
+	// a radio adapter) runs a deterministic passive wireless posture assessment
+	// (methodology W1-W3) instead of the autonomous web agent loop — the engine's
+	// 22-phase methodology is web-only and would web-pentest a placeholder target.
+	// Every other discipline runs the agent.
+	if sess.wirelessIface != "" {
+		s.runWirelessAssessment(sess)
+		// The deterministic assessor replaces the agent loop; null the never-run
+		// agent so the shared finalize treats this as a full, complete assessment
+		// (not an incomplete agent run) and cleanup skips agent teardown/merges.
+		sess.agent = nil
+	} else {
+		// 6. Build instruction with severity filter
+		instruction := sess.instruction
+		if len(sess.severityFilter) > 0 {
+			instruction = buildSeverityPrefix(sess.severityFilter) + "\n\n" + instruction
+		}
 
-	// 7. Run agent (blocks until finished or stopped). Recheck the parent after
-	// record setup; a stop racing this point either makes this check fail or
-	// observes the registered agent and sets its stopped flag before Run works.
-	if status, _ := s.instanceRunStatus(sess.instanceID); sess.instanceID != "" && status != "running" {
-		agnt.Stop()
+		// 7. Run agent (blocks until finished or stopped). Recheck the parent after
+		// record setup; a stop racing this point either makes this check fail or
+		// observes the registered agent and sets its stopped flag before Run works.
+		if status, _ := s.instanceRunStatus(sess.instanceID); sess.instanceID != "" && status != "running" {
+			agnt.Stop()
+		}
+		agnt.Run([]string{sess.target}, instruction)
 	}
-	agnt.Run([]string{sess.target}, instruction)
 
 	// 8. Close events channel and wait for event processor to drain
 	close(events)
