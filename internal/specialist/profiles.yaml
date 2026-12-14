@@ -261,6 +261,15 @@ profiles:
     gaps: "Hashcat present; no password-policy / online-auth (hydra) methodology skill."
     new_skills_needed:
       - password-exploitation-security/auditing-passwords-and-controlled-auth-testing
+    # Typed capability layer (schema v2). exploit_lookup is a READ-ONLY, PASSIVE
+    # lookup: given a finding it queries locally installed exploit/vuln databases
+    # (Exploit-DB via searchsploit; the dashboard API also consults metasploit and
+    # nuclei) and returns candidate exploits for an operator to inspect. It
+    # contacts no target and executes nothing — an operator-initiated lookup +
+    # launcher, not a finding->exploit pipeline. Implemented in
+    # internal/capability (exploit_lookup.go).
+    capabilities:
+      - { id: F.exploit_lookup, tool: exploit_lookup, effect: read-only, mode: passive }
 
   - id: G
     name: PDF and Document Security
