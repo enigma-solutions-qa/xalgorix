@@ -1,5 +1,5 @@
 // Package specialist provides the universal-operator specialist-profile layer:
-// the 18 operator-selectable penetration-testing disciplines (A–R) that sit ON
+// the 19 operator-selectable penetration-testing disciplines (A–S) that sit ON
 // TOP OF the existing skills/agent/orchestrator machinery.
 //
 // A specialist profile is a COARSE discipline the operator can select (manually,
@@ -41,7 +41,7 @@ const (
 	ModeAttended ExecutionMode = "attended"
 )
 
-// Profile is one specialist discipline (A–R).
+// Profile is one specialist discipline (A–S).
 type Profile struct {
 	ID   string `yaml:"id"`
 	Name string `yaml:"name"`
@@ -150,7 +150,7 @@ var (
 
 // Builtin returns the embedded built-in catalog, parsed once. It fails loudly at
 // first use if the embedded YAML is malformed or does not contain exactly the 18
-// disciplines A–R, so a broken catalog never ships silently.
+// disciplines A–S, so a broken catalog never ships silently.
 func Builtin() (*Catalog, error) {
 	builtinOnce.Do(func() {
 		builtin, builtinErr = parse(profilesYAML)
@@ -177,14 +177,14 @@ func parse(data []byte) (*Catalog, error) {
 	return &c, nil
 }
 
-// validate enforces the invariant that the catalog covers exactly A–R once each.
+// validate enforces the invariant that the catalog covers exactly A–S once each.
 func (c *Catalog) validate() error {
 	if c == nil {
 		return fmt.Errorf("specialist: nil catalog")
 	}
-	want := "ABCDEFGHIJKLMNOPQR"
+	want := "ABCDEFGHIJKLMNOPQRS"
 	if len(c.Profiles) != len(want) {
-		return fmt.Errorf("specialist: catalog has %d profiles, want %d (A–R)", len(c.Profiles), len(want))
+		return fmt.Errorf("specialist: catalog has %d profiles, want %d (A–S)", len(c.Profiles), len(want))
 	}
 	for _, r := range want {
 		id := string(r)
@@ -199,7 +199,7 @@ func (c *Catalog) validate() error {
 	return c.validatePolicy()
 }
 
-// Lookup resolves a profile by its ID (A–R, case-insensitive) or its slug.
+// Lookup resolves a profile by its ID (A–S, case-insensitive) or its slug.
 func (c *Catalog) Lookup(key string) (*Profile, bool) {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -215,7 +215,7 @@ func (c *Catalog) Lookup(key string) (*Profile, bool) {
 }
 
 // Resolve maps a set of operator-supplied keys (ids or slugs) to profiles, in
-// canonical A–R order, de-duplicated. Unknown keys are returned separately so the
+// canonical A–S order, de-duplicated. Unknown keys are returned separately so the
 // caller can surface them rather than silently ignoring a typo.
 func (c *Catalog) Resolve(keys []string) (profiles []*Profile, unknown []string) {
 	seen := make(map[string]bool)
@@ -236,7 +236,7 @@ func (c *Catalog) Resolve(keys []string) (profiles []*Profile, unknown []string)
 }
 
 // classifyRule maps keyword triggers to a profile id. Order does not matter; the
-// final result is sorted into A–R order. The rules are deliberately specific so a
+// final result is sorted into A–S order. The rules are deliberately specific so a
 // plain web request does not match half the disciplines.
 type classifyRule struct {
 	id       string
@@ -246,27 +246,28 @@ type classifyRule struct {
 var classifyRules = []classifyRule{
 	{"A", []string{"web app", "web application", "website", "http://", "https://", "xss", "sql injection", "sqli", "ssrf", "csrf", "idor", "graphql", "openapi", "cookie", "session", "crawl", "directory brute", "endpoint"}},
 	{"B", []string{"network scan", "port scan", "nmap", "masscan", "host discovery", "service enumeration", "smb", "snmp", "voip", "sip", "firewall", "network recon"}},
-	{"C", []string{"wi-fi", "wifi", "wireless", "bluetooth", "ble", "wpa", "aircrack", "kismet", "access point"}},
-	{"D", []string{"cloud", "kubernetes", "k8s", "container", "docker image", "aws", "azure", "gcp", "s3 bucket", "terraform", "iam role", "eks", "serverless"}},
-	{"E", []string{"mobile", "android", "ios", "apk", "ipa", "frida", "objection", "thick client"}},
-	{"F", []string{"password", "hash crack", "hashcat", "john the ripper", "hydra", "brute force", "credential spray", "password policy"}},
-	{"G", []string{"pdf", "document security", "malicious document", "exiftool", "embedded javascript in"}},
-	{"H", []string{"active directory", "ldap", "kerberos", "entra", "azure ad", "ad cs", "bloodhound", "jwt", "oauth", "saml", "oidc", "iam user", "identity provider"}},
-	{"I", []string{"sast", "sca", "sbom", "secret scan", "dependency", "semgrep", "gitleaks", "trufflehog", "source code review", "supply chain", "known vulnerable component"}},
-	{"J", []string{"forensic", "dfir", "incident response", "disk image", "memory image", "volatility", "timeline analysis", "file carving", "malware triage"}},
-	{"K", []string{"reverse engineer", "disassemble", "decompile", "ghidra", "radare2", "firmware analysis", "binary analysis"}},
-	{"L", []string{"social engineering", "phishing", "spear phishing", "pretext", "spf", "dkim", "dmarc", "gophish", "awareness campaign"}},
-	{"M", []string{"exploit development", "memory corruption", "buffer overflow", "heap overflow", "rop", "ropgadget", "pwntools", "fuzzing", "crash triage", "proof of concept exploit"}},
-	{"N", []string{"llm", "prompt injection", "jailbreak", "rag", "vector database", "agent security", "mcp", "ai model", "guardrail", "system prompt leak", "excessive agency"}},
-	{"O", []string{"database", "mysql", "postgres", "postgresql", "mssql", "mongodb", "redis", "oracle db", "elasticsearch", "winrm", "rdp"}},
-	{"P", []string{"ics", "ot security", "scada", "plc", "modbus", "bacnet", "can bus", "industrial protocol", "embedded device"}},
-	{"Q", []string{"blockchain", "smart contract", "solidity", "reentrancy", "slither", "echidna", "foundry", "evm bytecode", "defi"}},
-	{"R", []string{"red team", "adversary emulation", "att&ck", "atomic red team", "caldera", "sliver", "c2 infrastructure", "detection validation"}},
+	{"C", []string{"wi-fi", "wifi", "wireless", "wpa", "wpa2", "wpa3", "wps", "aircrack", "kismet", "deauth", "handshake", "pmkid", "access point", "802.11"}},
+	{"D", []string{"bluetooth", "ble", "bluetooth low energy", "bluetooth classic", "gatt", "bluez", "ubertooth", "btle", "pairing attack"}},
+	{"E", []string{"cloud", "kubernetes", "k8s", "container", "docker image", "aws", "azure", "gcp", "s3 bucket", "terraform", "iam role", "eks", "serverless"}},
+	{"F", []string{"mobile", "android", "ios", "apk", "ipa", "frida", "objection", "thick client"}},
+	{"G", []string{"password", "hash crack", "hashcat", "john the ripper", "hydra", "brute force", "credential spray", "password policy"}},
+	{"H", []string{"pdf", "document security", "malicious document", "exiftool", "embedded javascript in"}},
+	{"I", []string{"active directory", "ldap", "kerberos", "entra", "azure ad", "ad cs", "bloodhound", "jwt", "oauth", "saml", "oidc", "iam user", "identity provider"}},
+	{"J", []string{"sast", "sca", "sbom", "secret scan", "dependency", "semgrep", "gitleaks", "trufflehog", "source code review", "supply chain", "known vulnerable component"}},
+	{"K", []string{"forensic", "dfir", "incident response", "disk image", "memory image", "volatility", "timeline analysis", "file carving", "malware triage"}},
+	{"L", []string{"reverse engineer", "disassemble", "decompile", "ghidra", "radare2", "firmware analysis", "binary analysis"}},
+	{"M", []string{"social engineering", "phishing", "spear phishing", "pretext", "spf", "dkim", "dmarc", "gophish", "awareness campaign"}},
+	{"N", []string{"exploit development", "memory corruption", "buffer overflow", "heap overflow", "rop", "ropgadget", "pwntools", "fuzzing", "crash triage", "proof of concept exploit"}},
+	{"O", []string{"llm", "prompt injection", "jailbreak", "rag", "vector database", "agent security", "mcp", "ai model", "guardrail", "system prompt leak", "excessive agency"}},
+	{"P", []string{"database", "mysql", "postgres", "postgresql", "mssql", "mongodb", "redis", "oracle db", "elasticsearch", "winrm", "rdp"}},
+	{"Q", []string{"ics", "ot security", "scada", "plc", "modbus", "bacnet", "can bus", "industrial protocol", "embedded device"}},
+	{"R", []string{"blockchain", "smart contract", "solidity", "reentrancy", "slither", "echidna", "foundry", "evm bytecode", "defi"}},
+	{"S", []string{"red team", "adversary emulation", "att&ck", "atomic red team", "caldera", "sliver", "c2 infrastructure", "detection validation"}},
 }
 
 // Classify is a DETERMINISTIC pre-classifier over the operator's request. It is a
 // seed, not the final word: the autonomous agent can still refine selection. It
-// returns matching discipline ids in A–R order. When nothing matches it returns
+// returns matching discipline ids in A–S order. When nothing matches it returns
 // nil, and the caller decides the default (typically A for a web-ish target, or
 // prompting the operator). It never guesses a discipline the request does not
 // mention — honesty over coverage.
