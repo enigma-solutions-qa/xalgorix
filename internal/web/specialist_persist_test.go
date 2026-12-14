@@ -34,7 +34,9 @@ func TestSpecialistSelectionPersistsJSON(t *testing.T) {
 	t.Run("ScanInstance", func(t *testing.T) {
 		in := ScanInstance{Specialists: ids, SpecialistMode: mode}
 		var out ScanInstance
-		specRoundTrip(t, in, &out)
+		// &in: ScanInstance holds a sync.RWMutex, so pass by pointer to avoid
+		// copying the lock (go vet copylocks). json.Marshal(&in) is identical.
+		specRoundTrip(t, &in, &out)
 		if !reflect.DeepEqual(out.Specialists, ids) || out.SpecialistMode != mode {
 			t.Fatalf("got %v / %q", out.Specialists, out.SpecialistMode)
 		}
