@@ -582,6 +582,15 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 	// per-iteration nudge + the finish gate all consult the same plan.
 	a.registerPlanTools(reg)
 
+	// Register the specialist capability layer (shadow mode): for any selected
+	// A–R discipline with implemented typed capabilities (internal/capability —
+	// Category B in the pilot), surface those capabilities ALONGSIDE the existing
+	// tools. terminal_execute is not hidden; the capability gate enforces
+	// effect×mode×policy per call and execution still flows through the guarded
+	// terminal path. A no-op for non-specialist scans. See
+	// CAPABILITY_INTERFACE_DESIGN.md.
+	a.registerSpecialistCapabilities(reg)
+
 	// Register the durable hypothesis/evidence ledger tools (record_hypothesis,
 	// add_hypothesis_evidence, update_hypothesis, read_ledger). Unlike the plan
 	// (per-agent ScanState), the ledger lives on the shared ScanContext, so the

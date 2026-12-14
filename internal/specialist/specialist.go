@@ -58,15 +58,43 @@ type Profile struct {
 	LocalTestTarget         string   `yaml:"local_test_target"`
 	Gaps                    string   `yaml:"gaps"`
 	NewSkillsNeeded         []string `yaml:"new_skills_needed"`
+	// Capabilities is the typed tool-reach layer for this discipline (schema v2).
+	// Each ref names an implemented capability (internal/capability) the agent may
+	// call in place of the free-form shell. Optional: a profile with no
+	// capabilities still works as a prompt/skill-selection wrapper.
+	Capabilities []CapRef `yaml:"capabilities"`
+}
+
+// CapRef is a profile's declaration of one capability it surfaces. The effect
+// and mode here are the catalog's assertion for the operator's awareness; the
+// authoritative values live on the implemented capability. Prereqs lists the
+// prerequisite kinds (hardware|credential|runtime|device|target) that gate it.
+type CapRef struct {
+	ID      string   `yaml:"id"`   // "B.port_scan"
+	Tool    string   `yaml:"tool"` // model-facing name, "net_port_scan"
+	Effect  string   `yaml:"effect"`
+	Mode    string   `yaml:"mode"`
+	Prereqs []string `yaml:"prereqs,omitempty"`
+}
+
+// EngagementPolicy is the catalog-level live-vs-lab rule (operator decision
+// 2026-12-14: kept beside the profile catalog). ReadOnlyHosts are LIVE
+// authorities (host or host:port) that must never receive a mutating/intrusive
+// capability; LabSubstitutes maps such an authority to its disposable lab
+// equivalent so the gate can redirect rather than refuse.
+type EngagementPolicy struct {
+	ReadOnlyHosts  []string          `yaml:"read_only_hosts"`
+	LabSubstitutes map[string]string `yaml:"lab_substitutes"`
 }
 
 // Catalog is the full specialist-profile library.
 type Catalog struct {
-	Version      string    `yaml:"version"`
-	Updated      string    `yaml:"updated"`
-	Schema       string    `yaml:"schema"`
-	BaseImageHas []string  `yaml:"base_image_has"`
-	Profiles     []Profile `yaml:"profiles"`
+	Version          string           `yaml:"version"`
+	Updated          string           `yaml:"updated"`
+	Schema           string           `yaml:"schema"`
+	BaseImageHas     []string         `yaml:"base_image_has"`
+	EngagementPolicy EngagementPolicy `yaml:"engagement_policy"`
+	Profiles         []Profile        `yaml:"profiles"`
 
 	byID   map[string]*Profile
 	bySlug map[string]*Profile

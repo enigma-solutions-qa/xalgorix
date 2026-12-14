@@ -34,9 +34,9 @@
 # RESTRICTIONS are enforced in the Go backend (scopeguard + execution mode), not by
 #   the system prompt alone. The prompt describes them; the guard enforces them.
 
-version: "0.2.0"
-updated: "2026-12-13"
-schema: "xalgorix.specialist-profile/v1"
+version: "0.3.0"
+updated: "2026-12-14"
+schema: "xalgorix.specialist-profile/v2"
 # SKILL HOMES: new discipline methodology ships in the embedded skills catalog
 # (internal/tools/skills/data). To respect the upstream web-focus guardrail
 # (web_focus_test.go, which deliberately keeps non-web disciplines out of the
@@ -52,6 +52,23 @@ schema: "xalgorix.specialist-profile/v1"
 #   read-only probes only (per owner rule), container reachability must be verified.
 
 base_image_has: [nmap, nuclei, nikto, whatweb, zaproxy, sqlmap, radare2, chromium, ttyd, tmux, xalgorix, xalgorix-test]
+
+# Engagement policy — the live-vs-lab rule, enforced by the capability gate
+# (internal/capability). Operator decision 2026-12-14: kept here, next to the
+# profile catalog. read_only_hosts are LIVE authorities (host or host:port); any
+# MUTATING/INTRUSIVE capability against them is refused, or redirected to the
+# lab_substitute when one is configured. Keyed on host:port where a live product
+# shares a host with its lab (Demo Store :3010 vs juice-shop :3100); never list a
+# bare shared host, or the whole host would be frozen read-only.
+engagement_policy:
+  read_only_hosts:
+    - demo-store                     # Demo Store (prod hostname)
+    - lumen                          # Lumen (prod hostname)
+    - host.docker.internal:3010      # Demo Store (local LIVE mount)
+    - host.docker.internal:5183      # Lumen (local LIVE mount)
+  lab_substitutes:
+    host.docker.internal:3010: host.docker.internal:3100   # Demo Store -> juice-shop
+    host.docker.internal:5183: host.docker.internal:3101   # Lumen -> dvwa
 
 profiles:
 
@@ -121,6 +138,17 @@ profiles:
     local_test_target: "host.docker.internal (lab services on 3100/3101/3102/1389)"
     gaps: "None material."
     new_skills_needed: []
+    # Typed capability layer (schema v2 pilot). These replace free-form
+    # terminal_execute for Category B: each is implemented in
+    # internal/capability (network.go) with an argv-owning adapter and an
+    # output normalizer. All read-only; capture is attended.
+    capabilities:
+      - { id: B.host_discovery, tool: net_host_discovery, effect: read-only, mode: active }
+      - { id: B.port_scan,      tool: net_port_scan,      effect: read-only, mode: active }
+      - { id: B.tls_assess,     tool: net_tls_assess,     effect: read-only, mode: active }
+      - { id: B.dns_enum,       tool: net_dns_enum,       effect: read-only, mode: active }
+      - { id: B.masscan,        tool: net_masscan,        effect: read-only, mode: active, prereqs: [runtime] }
+      - { id: B.capture,        tool: net_capture,        effect: read-only, mode: attended }
 
   - id: C
     name: Wi-Fi and Bluetooth Security

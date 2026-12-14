@@ -1,0 +1,31 @@
+package capability
+
+// catalog.go indexes the implemented capabilities so the wiring layer can map a
+// profile's declared capability refs (profiles.yaml) to their implementations.
+// Only Category B (network) is implemented in the pilot; other disciplines are
+// added here as they land per the migration plan.
+
+// All returns every implemented capability, in registration order.
+func All() []*Capability {
+	var caps []*Capability
+	caps = append(caps, NetworkCapabilities()...) // B
+	return caps
+}
+
+var (
+	byID       = map[string]*Capability{}
+	byToolName = map[string]*Capability{}
+)
+
+func init() {
+	for _, c := range All() {
+		byID[c.ID] = c
+		byToolName[c.ToolName] = c
+	}
+}
+
+// ByID looks up an implemented capability by its namespaced ID (e.g. "B.port_scan").
+func ByID(id string) (*Capability, bool) { c, ok := byID[id]; return c, ok }
+
+// ByToolName looks up an implemented capability by its model-facing tool name.
+func ByToolName(name string) (*Capability, bool) { c, ok := byToolName[name]; return c, ok }

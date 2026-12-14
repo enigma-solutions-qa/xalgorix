@@ -1,0 +1,191 @@
+package capability
+
+import (
+	"net"
+	"net/url"
+	"strings"
+)
+
+// EngagementPolicy encodes the live-vs-lab rule for an engagement. It is seeded
+// from the catalog's engagement_policy block in profiles.yaml (the operator
+// chose to keep this next to the profile catalog rather than in a separate
+// config). ReadOnlyHosts are LIVE products that must never receive a
+// mutating/intrusive action; LabSubstitute maps such a host to its disposable
+// lab equivalent so the gate can redirect rather than refuse.
+type EngagementPolicy struct {
+	ReadOnlyHosts map[string]bool   // host (no port) -> read-only-only
+	LabSubstitute map[string]string // live host -> lab host
+}
+
+// IsReadOnlyOnly reports whether the target is flagged read-only-only. It checks
+// the full authority (host:port) first, then the bare host — because a live
+// product and its disposable lab can share one host and differ only by port
+// (Demo Store :3010 vs juice-shop :3100 on host.docker.internal), the port must
+// be able to discriminate.
+func (p EngagementPolicy) IsReadOnlyOnly(target string) bool {
+	if p.ReadOnlyHosts == nil {
+		return false
+	}
+	if p.ReadOnlyHosts[AuthorityOf(target)] {
+		return true
+	}
+	return p.ReadOnlyHosts[HostOf(target)]
+}
+
+// Substitute returns the lab target configured for a live target. An
+// authority-keyed substitute is a full host:port replacement; a host-keyed one
+// preserves the original port/scheme shape.
+func (p EngagementPolicy) Substitute(target string) (string, bool) {
+	if p.LabSubstitute == nil {
+		return "", false
+	}
+	if lab, ok := p.LabSubstitute[AuthorityOf(target)]; ok {
+		return lab, true
+	}
+	host := HostOf(target)
+	if lab, ok := p.LabSubstitute[host]; ok {
+		return strings.Replace(target, host, lab, 1), true
+	}
+	return "", false
+}
+
+// NewEngagementPolicy builds a policy from the catalog's read-only authority
+// list and live→lab substitution map (specialist.EngagementPolicy fields). This
+// is the join point the wiring layer and tests both use.
+func NewEngagementPolicy(readOnly []string, labSub map[string]string) EngagementPolicy {
+	ro := make(map[string]bool, len(readOnly))
+	for _, h := range readOnly {
+		if h = strings.TrimSpace(h); h != "" {
+			ro[h] = true
+		}
+	}
+	sub := make(map[string]string, len(labSub))
+	for k, v := range labSub {
+		sub[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	return EngagementPolicy{ReadOnlyHosts: ro, LabSubstitute: sub}
+}
+
+// EngagementCtx carries the runtime seams the gate and prereqs consult. The host
+// wires InScope to scopeguard and ApprovalGranted to the approval store; tests
+// supply fakes. All funcs are optional — a nil InScope skips the scope check, a
+// nil ApprovalGranted means "no approval on file".
+type EngagementCtx struct {
+	ContextID       string
+	Policy          EngagementPolicy
+	HumanPresent    bool
+	InScope         func(target string) bool
+	ApprovalGranted func(capID, target string) bool
+}
+
+func (ec EngagementCtx) approved(capID, target string) bool {
+	return ec.ApprovalGranted != nil && ec.ApprovalGranted(capID, target)
+}
+
+// GateAction is the gate's verdict for one capability call.
+type GateAction int
+
+const (
+	ActAllow           GateAction = iota // run it (possibly against Target after redirect)
+	ActRedirect                          // run it, but against the redirected lab Target
+	ActRequireApproval                   // hold for explicit human approval
+	ActRefuse                            // deny (out of scope, or mutating-on-live with no lab)
+	ActNotAssessable                     // a prereq / attendance was unmet
+)
+
+// Decision is the gate output. Target is the effective target after any
+// redirect; Reason explains any non-Allow verdict.
+type Decision struct {
+	Action GateAction
+	Target string
+	Reason string
+}
+
+// Decide is the single policy gate shared by all 18 disciplines. Order matters:
+// prerequisites first (can it even run), then scope (is the target allowed),
+// then effect-vs-policy (live-vs-lab), then mode (attendance/approval).
+func Decide(c *Capability, target string, ec EngagementCtx) Decision {
+	// 1. Prerequisites — an unmet, checkable prereq means the test cannot run.
+	for _, pr := range c.Prereqs {
+		if pr.Check == nil {
+			continue
+		}
+		if ok, reason := pr.Check(ec); !ok {
+			if reason == "" {
+				reason = string(pr.Kind) + " prerequisite unmet: " + pr.Detail
+			}
+			return Decision{Action: ActNotAssessable, Target: target, Reason: reason}
+		}
+	}
+
+	// 2. Scope — only meaningful for capabilities that touch a live target.
+	if c.Mode != Passive && c.TargetInput != "" && ec.InScope != nil {
+		if !ec.InScope(target) {
+			return Decision{Action: ActRefuse, Target: target, Reason: "target not in authorised scope: " + target}
+		}
+	}
+
+	// 3. Effect vs engagement policy — the live-vs-lab rule.
+	if c.Effect >= Mutating && c.TargetInput != "" {
+		if ec.Policy.IsReadOnlyOnly(target) {
+			if sub, ok := ec.Policy.Substitute(target); ok {
+				return Decision{Action: ActRedirect, Target: sub, Reason: "live target is read-only-only; redirected mutating action to lab substitute " + sub}
+			}
+			return Decision{Action: ActRefuse, Target: target, Reason: "mutating/intrusive action refused: " + HostOf(target) + " is read-only-only and no lab substitute is configured"}
+		}
+		if !ec.approved(c.ID, target) {
+			return Decision{Action: ActRequireApproval, Target: target, Reason: c.Effect.String() + " action requires explicit approval"}
+		}
+	}
+
+	// 4. Mode — attendance and approval postures.
+	switch c.Mode {
+	case Attended:
+		if !ec.HumanPresent {
+			return Decision{Action: ActNotAssessable, Target: target, Reason: "attended-only capability: no operator present"}
+		}
+	case Approval:
+		if !ec.approved(c.ID, target) {
+			return Decision{Action: ActRequireApproval, Target: target, Reason: "approval-mode capability requires explicit approval"}
+		}
+	}
+
+	return Decision{Action: ActAllow, Target: target}
+}
+
+// HostOf extracts the bare host from a target that may be a URL, host:port, or
+// bare host. It is used for policy lookups so ":port" and scheme variations of
+// one live host share a single policy entry.
+func HostOf(target string) string {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return ""
+	}
+	if strings.Contains(t, "://") {
+		if u, err := url.Parse(t); err == nil && u.Hostname() != "" {
+			return u.Hostname()
+		}
+	}
+	if h, _, err := net.SplitHostPort(t); err == nil {
+		return h
+	}
+	return t
+}
+
+// AuthorityOf returns the host:port authority of a target when a port is
+// present, otherwise the bare host. URL schemes and paths are stripped.
+func AuthorityOf(target string) string {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return ""
+	}
+	if strings.Contains(t, "://") {
+		if u, err := url.Parse(t); err == nil && u.Host != "" {
+			return u.Host // host or host:port, no scheme/path
+		}
+	}
+	if _, _, err := net.SplitHostPort(t); err == nil {
+		return t
+	}
+	return t
+}
