@@ -20,6 +20,7 @@ func TestSingleDisciplineMethodologyGuards(t *testing.T) {
 		{"single non-web B → B", &Agent{specialists: []string{"B"}}, true, "B"},
 		{"single non-web b (lowercase) → B", &Agent{specialists: []string{"b"}}, true, "B"},
 		{"single non-web C → C", &Agent{specialists: []string{"c"}}, true, "C"},
+		{"single non-web N → N", &Agent{specialists: []string{"N"}}, true, "N"},
 		{"delegated child → web", &Agent{specialists: []string{"C"}, delegatedAgentID: "child"}, false, ""},
 		{"discovery → web", &Agent{specialists: []string{"C"}, discoveryMode: true}, false, ""},
 	}
@@ -43,7 +44,7 @@ func TestClampTaskPhase(t *testing.T) {
 		}
 	}
 	// Each discipline engagement clamps into that discipline's contiguous block.
-	for _, discipline := range []string{"B", "C"} {
+	for _, discipline := range []string{"B", "C", "N"} {
 		a := &Agent{specialists: []string{discipline}}
 		ph := methodology.Methodologies[discipline].Phases
 		first, last := ph[0].ID, ph[len(ph)-1].ID
@@ -56,7 +57,7 @@ func TestClampTaskPhase(t *testing.T) {
 }
 
 func TestDisciplineChecklist(t *testing.T) {
-	for _, discipline := range []string{"B", "C"} {
+	for _, discipline := range []string{"B", "C", "N"} {
 		m := methodology.Methodologies[discipline]
 		body := disciplineChecklist(m)
 		if !strings.Contains(body, m.Name) {

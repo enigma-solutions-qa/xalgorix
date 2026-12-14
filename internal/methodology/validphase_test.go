@@ -19,7 +19,7 @@ func TestValidPhaseAcceptsDisciplinePhases(t *testing.T) {
 	}
 	// Each wired non-web discipline: its phases are valid and self-allowed, and
 	// a web phase is never allowed inside that discipline's selection.
-	for _, discipline := range []string{"B", "C"} {
+	for _, discipline := range []string{"B", "C", "N"} {
 		ids := PhaseIDsFor([]string{discipline})
 		if len(ids) == 0 {
 			t.Fatalf("%s methodology has no phases", discipline)
