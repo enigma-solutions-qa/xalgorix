@@ -1280,6 +1280,14 @@ func executeCommandWithContextID(contextID string, args map[string]string) (tool
 	if reason := processGuardReason(command, processIsolationAvailable()); reason != "" {
 		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Command rejected: %s. Scan commands may only act on processes this scan started. To stop one of your own background processes, kill it by PID or with pkill -f <its command line>.", reason)}, nil
 	}
+	// Task 2B: when XALGORIX_AGENT_SHELL=restricted, the raw shell fallback may
+	// only invoke allow-listed registry tools and may not use command/process
+	// substitution, eval, or an interpreter run inline. The typed capability
+	// layer is the sanctioned path; this keeps terminal_execute from being an
+	// arbitrary shell. No-op when the env var is unset.
+	if reason := restrictedShellReason(command); reason != "" {
+		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Restricted shell mode: %s. Use a capability or invoke an allow-listed tool directly.", reason)}, nil
+	}
 
 	// Pre-check: install missing tools BEFORE running the command.
 	// Use the same expanded PATH as runShell so we find tools in ~/.cargo/bin, ~/go/bin, etc.
