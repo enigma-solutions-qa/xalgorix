@@ -914,6 +914,7 @@ var dashboardRoutes = []string{
 	"/api/status",
 	"/api/findings/summary",
 	"/api/findings",
+	"/api/findings/",
 	"/api/legacy-import/status",
 	"/api/scans",
 	"/api/scans/",
@@ -1388,6 +1389,10 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/findings/summary", s.handleFindingsSummary)
 	mux.HandleFunc("/api/findings", s.handleFindingsList)
+	// Read-only exploit-candidate lookup: GET /api/findings/{id}/exploit-candidates
+	// (DESIGN_SPEC §7.8). The exact routes above win for their own paths; this
+	// subtree handler serves only the /exploit-candidates suffix.
+	mux.HandleFunc("/api/findings/", s.handleFindingExploitCandidates)
 	mux.HandleFunc("/api/legacy-import/status", s.handleLegacyImportStatus)
 	mux.HandleFunc("/api/scans", s.handleListScans)
 	mux.HandleFunc("/api/scans/", func(w http.ResponseWriter, r *http.Request) {
