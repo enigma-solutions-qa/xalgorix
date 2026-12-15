@@ -332,8 +332,18 @@ Commit `8ed43700`. Both profiles map to `dfir_re`; each gets a dedicated discipl
 
 Per owner direction ("lean I+P, lighter going forward"): **2 caps each**, thin normalizers, no redundant scope-recon cap. I: `id_adcs_assess` (credential-gated read-only) + `id_kerberoast` (intrusive + credential + attended + approval, crack pivot). P: `db_auth_assess` (credential-gated read-only, no destructive queries) + `db_default_creds` (intrusive + attended + approval, access pivot). Both reuse the `CredentialPresent` seam. 6 unit tests green. Real-tool runs `[open]`.
 
-### Typed-capability coverage so far (15 of 19 disciplines)
-Go catalog: **A, B, C, D, E, H, I, J, K, L, N, O, P, R** + cross-cutting **exploitation**. Remaining on the old `terminal_execute` shell: **F, M, Q, S**. (Profile `G` has a capability block but no Go catalog entry — owner reconcile.) Going forward: minimal caps per discipline.
+## Fan-out COMPLETE — F, M, Q, S, lean — DONE (`c8395af3`)
+
+Last four, 2 caps each, thin normalizers; each enforces its safety rule structurally:
+- **F (mobile)**: `mob_apk_static` (read-only manifest/permission review) + `mob_dynamic` (attended + device-gated → not_assessable without a device).
+- **M (social)**: `soc_email_auth` (read-only SPF/DKIM/DMARC) + `soc_phishing_sim` (intrusive + attended + approval; `social` marked `exploitation: attended` → **never auto-delivers**).
+- **Q (ics_ot)**: `ics_passive_id` (offline passive) + `ics_modbus_read` (attended + device-gated, **READ-ONLY** — no write/command cap exists at all).
+- **S (redteam)**: `rt_inventory` (read-only planning) + `rt_c2` (intrusive + attended + approval, **never auto-launched**). Red team is an engagement, not a discipline, so caps are hosted cross-cuttingly under a `redteam` policy discipline (like `exploitation`); the S profile is unchanged.
+
+5 unit tests green. Real-tool runs `[open]`.
+
+### Typed-capability coverage — COMPLETE (19 of 19 disciplines)
+Go catalog: **A, B, C, D, E, F, H, I, J, K, L, M, N, O, P, Q, R** + **S** (via cross-cutting `redteam`) + cross-cutting **exploitation**. The capability-interface redesign now spans every discipline A–S. Three opt-in structural gate seams: `HardwarePresent` (C/D/F/Q), `CredentialPresent` (E/I/P), `IsOwnModel` (O). One owner item: profile `G` has a capability block but no Go catalog entry — reconcile.
 
 Three structural gate seams now exist, all opt-in and additive: `HardwarePresent` (C, D), `CredentialPresent` (E), `IsOwnModel` (O) — each turns an unmet precondition into `not_assessable`, never a silent pass.
 
