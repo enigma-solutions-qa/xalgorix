@@ -130,6 +130,7 @@ engagement_policy:
     exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
     identity:      { engagements: [recon, assess, exploit], exploitation: attended }
     appsec:        { engagements: [analyze] }
+    document:      { engagements: [analyze], capabilities: { pdf_metadata: { engagement: analyze }, pdf_active_content: { engagement: analyze }, pdf_structure: { engagement: analyze }, pdf_security: { engagement: analyze } } }
     dfir_re:       { engagements: [analyze, exploit], exploitation: attended }
     social:        { engagements: [recon, assess, emulate] }
     ai:            { engagements: [scan, assess, exploit], exploitation: attended }
@@ -377,8 +378,8 @@ profiles:
   - id: H
     name: PDF and Document Security
     slug: document-security
-    disciplines: [dfir_re]
-    status: gap
+    disciplines: [dfir_re, document]
+    status: partial
     default_mode: passive
     role: >
       Document security analyst. Inspect PDF/document structure, metadata, embedded
@@ -398,6 +399,14 @@ profiles:
     gaps: "Discipline ABSENT from catalog."
     new_skills_needed:
       - document-security/analyzing-pdf-and-document-structure
+    # Typed capability layer (schema v2). BENIGN read-only/passive artifact
+    # analysers implemented in internal/capability (document.go); each owns argv
+    # and normalizes tool output. No weaponised generation; artifact-only.
+    capabilities:
+      - { id: document.pdf_metadata,       tool: doc_pdf_metadata,       effect: read-only, mode: passive, prereqs: [target] }
+      - { id: document.pdf_active_content, tool: doc_pdf_active_content, effect: read-only, mode: passive, prereqs: [target] }
+      - { id: document.pdf_structure,      tool: doc_pdf_structure,      effect: read-only, mode: passive, prereqs: [target] }
+      - { id: document.pdf_security,       tool: doc_pdf_security,       effect: read-only, mode: passive, prereqs: [target] }
 
   - id: I
     name: Identity, IAM and Active Directory Security

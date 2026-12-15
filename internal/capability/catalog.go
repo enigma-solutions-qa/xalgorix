@@ -8,8 +8,9 @@ package capability
 // All returns every implemented capability, in registration order.
 func All() []*Capability {
 	var caps []*Capability
-	caps = append(caps, NetworkCapabilities()...)      // B
-	caps = append(caps, ExploitLookupCapabilities()...) // F (read-only exploit lookup)
+	caps = append(caps, NetworkCapabilities()...)       // B
+	caps = append(caps, DocumentCapabilities()...)      // H (PDF & Document, benign-only)
+	caps = append(caps, ExploitLookupCapabilities()...) // exploitation (read-only exploit lookup)
 	return caps
 }
 
