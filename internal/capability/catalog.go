@@ -8,6 +8,7 @@ package capability
 // All returns every implemented capability, in registration order.
 func All() []*Capability {
 	var caps []*Capability
+	caps = append(caps, WebCapabilities()...)           // A
 	caps = append(caps, NetworkCapabilities()...)       // B
 	caps = append(caps, BluetoothCapabilities()...)     // D (Bluetooth & BLE, attended/approval)
 	caps = append(caps, DocumentCapabilities()...)      // H (PDF & Document, benign-only)

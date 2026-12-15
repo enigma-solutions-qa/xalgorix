@@ -179,6 +179,17 @@ type Evidence struct {
 	Detail string
 }
 
+// Pivot is an OFFERED next capability a finding makes available — the advancing
+// step the pivots addendum describes. It is data on the finding, never an
+// action: nothing in this package runs a pivot. The agent/UI surfaces it as an
+// offer on the finding card, and the operator (or the gate, on a later explicit
+// call) decides. CapabilityID names the capability that could advance this
+// finding; Reason says why it is relevant.
+type Pivot struct {
+	CapabilityID string `json:"capability_id"`
+	Reason       string `json:"reason"`
+}
+
 // Finding is the normalized unit every capability emits — the same shape the
 // reporting engine already consumes. Raw tool output is referenced via Artifacts,
 // never inlined into the model's context.
@@ -192,6 +203,8 @@ type Finding struct {
 	Artifacts    []string   `json:"artifacts,omitempty"`
 	Confidence   string     `json:"confidence,omitempty"` // tool-asserted|validated|needs-review
 	Status       Status     `json:"status"`
+	// Pivots are advancing capabilities this finding OFFERS (never auto-fires).
+	Pivots       []Pivot    `json:"pivots,omitempty"`
 }
 
 // Capability is a typed, declarative wrapper around one tool invocation.

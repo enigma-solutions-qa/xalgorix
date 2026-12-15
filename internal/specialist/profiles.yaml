@@ -101,7 +101,15 @@ engagement_policy:
     post_exploit: { summary: "actions after a foothold", attended: true }
     emulate:      { summary: "adversary emulation (ATT&CK / C2); never automated", attended: true }
   disciplines:
-    web:           { engagements: [recon, scan, exploit], exploitation: attended }
+    web:
+      engagements: [recon, scan, exploit]
+      exploitation: attended
+      capabilities:
+        tech_fingerprint:  { engagement: recon }
+        content_discovery: { engagement: recon }
+        nuclei_scan:       { engagement: scan }
+        sqli_probe:        { engagement: exploit }
+        xss_probe:         { engagement: exploit }
     api:           { engagements: [recon, scan, exploit], exploitation: attended }
     network:
       engagements: [recon, scan, exploit]   # exploit = responder/bettercap/ettercap MITM, attended
@@ -180,6 +188,16 @@ profiles:
     local_test_target: "http://host.docker.internal:3100 (juice-shop), :3101 (dvwa)"
     gaps: "None material. Profile = selection wrapper over existing skills."
     new_skills_needed: []
+    # Typed capability layer (schema v2). Recon caps are read-only/active; the
+    # SQLi/XSS probes are mutating + approval-gated and are REDIRECTED to the lab
+    # substitute on a read-only-only live target (Demo Store :3010 -> juice-shop
+    # :3100). A confirmed probe finding OFFERS an exploitation pivot, never fires it.
+    capabilities:
+      - { id: web.tech_fingerprint,  tool: web_tech_fingerprint,  effect: read-only, mode: active }
+      - { id: web.content_discovery, tool: web_content_discovery, effect: read-only, mode: active }
+      - { id: web.nuclei_scan,       tool: web_nuclei_scan,       effect: read-only, mode: active }
+      - { id: web.sqli_probe,        tool: web_sqli_probe,        effect: mutating,  mode: approval }
+      - { id: web.xss_probe,         tool: web_xss_probe,         effect: mutating,  mode: approval }
 
   - id: B
     name: Network Security
