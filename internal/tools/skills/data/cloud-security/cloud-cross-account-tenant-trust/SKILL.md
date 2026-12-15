@@ -103,7 +103,7 @@ trust candidate (policy/registration/federation observed)
 - Conditions that genuinely block your context (org-id mismatch)
 - Expired federation configurations
 
-## Xalgorix Tool Strategy
+## Enigma Security Tool Strategy
 - `terminal_execute` with aws/az/gcloud for policy reads and assumption calls
 - PMapper/CloudFox optional for graph hypothesis generation — every edge verified manually
 - Ledger: trust edges with source, edge type, conditions, target, verified state

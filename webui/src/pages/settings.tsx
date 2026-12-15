@@ -264,7 +264,7 @@ export default function SettingsPage() {
   // Local runtimes (Ollama, LM Studio) default to a loopback endpoint that
   // a container cannot reach, so their base URL must be editable the same
   // way a custom provider's is. Without this the operator has no way to
-  // point Xalgorix at a non-default host/port (e.g. llama.cpp on
+  // point Enigma Security at a non-default host/port (e.g. llama.cpp on
   // 172.17.0.1:8080).
   const isCustomProvider = selectedProvider?.id === "custom";
   const isLocalRuntime = (selectedProvider?.authMethods ?? []).includes("none");
@@ -1873,7 +1873,7 @@ function BackupMigrationCard({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "xalgorix-settings-backup.json";
+      a.download = "enigma-security-settings-backup.json";
       document.body.appendChild(a);
       a.click();
       a.remove();

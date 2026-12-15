@@ -41,6 +41,13 @@ type scanListItem struct {
 	SubScanCompleted int    `json:"sub_scan_completed,omitempty"`
 	SubScanRunning   int    `json:"sub_scan_running,omitempty"`
 	SubScanRemaining int    `json:"sub_scan_remaining,omitempty"`
+	// Specialists is the A–R discipline ids this engagement ran, already parsed
+	// into the cached ScanRecord, so surfacing it costs no extra disk read.
+	Specialists []string `json:"specialists,omitempty"`
+	// WirelessMethodology marks a Wi-Fi/Bluetooth-discipline scan so the list
+	// view can label its methodology as wireless (W1-W7) without reimplementing
+	// the slug match. Set even when no radio adapter was attached.
+	WirelessMethodology bool `json:"wireless_methodology,omitempty"`
 }
 
 // scanListCacheTTL bounds how long a built scan list is reused. Building the
@@ -101,6 +108,8 @@ func (s *Server) cachedScanList() []scanListItem {
 			SubScanCompleted: rec.SubScanCompleted,
 			SubScanRunning:   rec.SubScanRunning,
 			SubScanRemaining: rec.SubScanRemaining,
+			Specialists:      rec.Specialists,
+			WirelessMethodology: scanRunsWirelessMethodology(rec.Specialists, rec.WirelessInterface),
 		})
 	}
 	// Sort newest first.

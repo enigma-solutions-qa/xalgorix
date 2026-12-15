@@ -115,6 +115,10 @@ export default function ScansPage() {
             {t("scans.subtitle")}
           </p>
         </div>
+        <Button onClick={() => setNewOpen(true)} className="sm:shrink-0">
+          <Plus className="mr-1 h-4 w-4" />
+          {t("nav.newScan")}
+        </Button>
       </header>
 
       <Card>
@@ -306,6 +310,21 @@ function ScanTable({
                           )}
                           <span>·</span>
                           <span>{s.sub_scan_remaining ?? 0} remaining</span>
+                        </div>
+                      )}
+                      {!!s.specialists?.length && (
+                        <div
+                          className="mt-1 flex flex-wrap gap-1"
+                          title={`Specialists: ${s.specialists.join(", ")}`}
+                        >
+                          {s.specialists.map((id) => (
+                            <span
+                              key={id}
+                              className="mono rounded-sm border border-border bg-muted/40 px-1 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              {id}
+                            </span>
+                          ))}
                         </div>
                       )}
                     </Link>

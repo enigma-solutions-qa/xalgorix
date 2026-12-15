@@ -20,6 +20,10 @@ import type {
   ScanSchedule,
   SettingsBackup,
   SettingsImportResult,
+  SpecialistCatalog,
+  SpecialistClassifyResult,
+  WirelessInventory,
+  ToolsCatalog,
   StatusResponse,
   VersionInfo,
   WSEvent,
@@ -426,6 +430,89 @@ export const api = {
         profile ? `?profile=${encodeURIComponent(profile)}` : ""
       }`,
     ),
+
+  // ---------------------------------------------------------------
+  // A–R specialist catalog (read-only; GET /api/specialists[/classify]).
+  // Both guard on response SHAPE, not just HTTP 200: an un-deployed endpoint
+  // falls through to the SPA catch-all and returns 200 + index.html, which
+  // http() hands back as a string. The catalog fetch must fail cleanly (the
+  // card renders an error/empty state); classify degrades to no-preview.
+  // ---------------------------------------------------------------
+  specialists: async (): Promise<SpecialistCatalog> => {
+    const data = await http<unknown>("/api/specialists");
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as SpecialistCatalog).profiles)
+    ) {
+      throw new HttpError({
+        status: 0,
+        statusText: "Unexpected response",
+        body: "GET /api/specialists did not return catalog JSON (endpoint missing or server out of date).",
+        data: null,
+      });
+    }
+    return data as SpecialistCatalog;
+  },
+  // Supported toolbox + installed/missing (read-only; GET /api/tools). Shape-
+  // guarded like specialists(): an un-deployed endpoint returns 200 + index.html
+  // which must fail loudly rather than parse as a catalog.
+  tools: async (): Promise<ToolsCatalog> => {
+    const data = await http<unknown>("/api/tools");
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as ToolsCatalog).tools)
+    ) {
+      throw new HttpError({
+        status: 0,
+        statusText: "Unexpected response",
+        body: "GET /api/tools did not return tool-catalog JSON (endpoint missing or server out of date).",
+        data: null,
+      });
+    }
+    return data as ToolsCatalog;
+  },
+  // Radio-adapter inventory for the Wi-Fi/Bluetooth specialist (read-only; GET
+  // /api/wireless/adapters). Degrades to an honest "no radio access" shape when
+  // the endpoint is missing/old, so the picker shows the empty state rather
+  // than erroring.
+  wirelessAdapters: async (): Promise<WirelessInventory> => {
+    const data = await http<unknown>("/api/wireless/adapters");
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as WirelessInventory).wifi)
+    ) {
+      return { radio_access: false, wifi: [], bluetooth: [] };
+    }
+    const inv = data as WirelessInventory;
+    return {
+      radio_access: Boolean(inv.radio_access),
+      reason: inv.reason,
+      wifi: Array.isArray(inv.wifi) ? inv.wifi : [],
+      bluetooth: Array.isArray(inv.bluetooth) ? inv.bluetooth : [],
+    };
+  },
+  classifySpecialists: async (
+    instruction: string,
+    target: string,
+  ): Promise<SpecialistClassifyResult> => {
+    const sp = new URLSearchParams();
+    if (instruction.trim()) sp.set("instruction", instruction.trim());
+    if (target.trim()) sp.set("target", target.trim());
+    const data = await http<unknown>(
+      `/api/specialists/classify?${sp.toString()}`,
+    );
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !Array.isArray((data as SpecialistClassifyResult).ids)
+    ) {
+      return { ids: [] };
+    }
+    return data as SpecialistClassifyResult;
+  },
 
   // ---------------------------------------------------------------
   // Multi-provider key store + model router (LiteLLM-style).

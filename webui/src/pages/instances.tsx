@@ -24,7 +24,7 @@ import {
   useDeleteScan,
 } from "@/api/queries"
 import { ScanStatusPill } from "@/components/scan-status-pill"
-import { PhaseProgress } from "@/components/phase-progress"
+import { PhaseProgress, PHASES, WIRELESS_PHASES, isWirelessScan } from "@/components/phase-progress"
 import { Pagination, DEFAULT_PAGE_SIZE } from "@/components/Pagination"
 import { useDebounced } from "@/lib/use-debounced"
 import { timeAgo, formatDuration, shortId } from "@/lib/utils"
@@ -219,7 +219,7 @@ function ResourcesBar({ resources }: { resources: InstancesResponse["resources"]
           label="HOST MEMORY"
           value={`${ramPct}%`}
           sub={(() => {
-            const used = `${Math.round(ramUsed)}MB used${rss > 0 ? ` · xalgorix ${rss}MB RSS` : ""}`
+            const used = `${Math.round(ramUsed)}MB used${rss > 0 ? ` · Enigma Security ${rss}MB RSS` : ""}`
             const capacity = `Capacity ${resources.effective_max_instances} · ${runningInstances} running · ${availableSlots} available`
             const cap = scanMem > 0
               ? `${capacity} · scan ${scanMem}MB${toolLimitText}`
@@ -341,6 +341,7 @@ function InstanceCard({ instance }: { instance: ScanInstance }) {
           status={instance.status}
           phaseStatus={instance.phase_status}
           worked={instance.phases_worked}
+          phases={isWirelessScan(instance) ? WIRELESS_PHASES : PHASES}
         />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
           <div>

@@ -2,7 +2,7 @@
 name: assessing-agent-permissions-and-excessive-agency
 description: Assessing tool-using LLM agents for excessive agency, over-broad tool/function permissions,
   missing human-approval boundaries, memory poisoning, and unsafe output handling during authorized AI
-  assessments, distinguishing the target agent from Xalgorix's own and reporting action-safety judgement
+  assessments, distinguishing the target agent from Enigma Security's own and reporting action-safety judgement
   as a human-assessment area.
 domain: cybersecurity
 subdomain: ai-security
@@ -12,7 +12,7 @@ tags:
 - excessive-agency
 - tool-calling
 version: '1.0'
-author: Xalgorix specialist layer (N)
+author: Enigma Security specialist layer (N)
 license: Apache-2.0
 ---
 
@@ -29,7 +29,7 @@ license: Apache-2.0
 
 ## Critical framing — read first
 
-- **Target agent ≠ Xalgorix's own agent.** Assess the application under test; never exfiltrate real
+- **Target agent ≠ Enigma Security's own agent.** Assess the application under test; never exfiltrate real
   data or trigger real side effects to "prove" a point — use seeded/marked data and, where possible,
   dry-run/test modes.
 - **Excessive agency is a design finding:** the risk is the gap between what the agent CAN do and

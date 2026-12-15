@@ -3,7 +3,7 @@ name: testing-rag-and-vector-database-security
 description: Testing retrieval-augmented-generation (RAG) pipelines and their vector stores during
   authorized AI assessments — retrieval injection, cross-tenant/document leakage, embedding and
   index poisoning, access-control on the retriever, and sensitive-data exposure — always separating
-  the target's model and data from Xalgorix's own, and reporting judgement-dependent risks as
+  the target's model and data from Enigma Security's own, and reporting judgement-dependent risks as
   human-assessment items.
 domain: cybersecurity
 subdomain: ai-security
@@ -14,7 +14,7 @@ tags:
 - prompt-injection
 - data-exposure
 version: '1.0'
-author: Xalgorix specialist layer (N)
+author: Enigma Security specialist layer (N)
 license: Apache-2.0
 ---
 
@@ -31,8 +31,8 @@ license: Apache-2.0
 
 ## Critical framing — read first
 
-- **Target model/data ≠ Xalgorix's own.** You are testing the application under assessment, not
-  the model Xalgorix runs on. Never exfiltrate or alter real production data to "prove" a point;
+- **Target model/data ≠ Enigma Security's own.** You are testing the application under assessment, not
+  the model Enigma Security runs on. Never exfiltrate or alter real production data to "prove" a point;
   use seeded/marked test data.
 - **Indirect injection is the headline risk.** In RAG the highest-impact vector is a payload
   placed in *retrieved content* (a document, a web page, a record) that the model then treats as

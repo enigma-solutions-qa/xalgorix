@@ -36,6 +36,8 @@ import { VerificationBadge } from "@/components/verification-badge";
 import {
   PhaseProgress,
   PHASES,
+  WIRELESS_PHASES,
+  isWirelessScan,
   phaseVisual,
   PHASE_STATUS_LABEL,
 } from "@/components/phase-progress";
@@ -44,6 +46,7 @@ import { TokenUsageTab } from "@/components/token-usage";
 import { ErrorState, EmptyState } from "@/components/states";
 import {
   useScan,
+  useSpecialists,
   useStopInstance,
   usePauseInstance,
   useResumeInstance,
@@ -181,6 +184,17 @@ export default function ScanDetailPage() {
     );
 
   const status = (scan.status || "").toLowerCase();
+  // Wi-Fi/Bluetooth (discipline C) scans run the W1-W7 wireless methodology, so
+  // the phase surfaces render that list instead of the web 22 phases.
+  const phaseScanIsWireless = isWirelessScan(scan);
+  // A Wi-Fi/Bluetooth scan renders the W1-W7 wireless phases; any other single
+  // non-web discipline carries its own ordered methodology set from the backend
+  // (scan.methodology_phases); otherwise the built-in 22-phase web list applies.
+  const phaseList = phaseScanIsWireless
+    ? WIRELESS_PHASES
+    : scan.methodology_phases && scan.methodology_phases.length
+      ? scan.methodology_phases
+      : PHASES;
   const canPause = status === "running";
   const canResume = status === "paused";
   const canStop =
@@ -215,14 +229,6 @@ export default function ScanDetailPage() {
   const canLoadEarlier =
     !isLiveScan && !!scan.events_truncated && effectiveEarliest > 0;
   const remainingOlder = effectiveEarliest;
-
-  // Methodology phases to display: a single non-web specialist discipline (e.g.
-  // Wi-Fi) carries its own ordered set from the backend; otherwise the built-in
-  // 22-phase web list applies.
-  const methPhases =
-    scan.methodology_phases && scan.methodology_phases.length
-      ? scan.methodology_phases
-      : PHASES;
 
   return (
     <div className="space-y-6">
@@ -350,10 +356,12 @@ export default function ScanDetailPage() {
           <CardHeader>
             <CardTitle className="text-sm">{t("scanDetail.phaseProgress")}</CardTitle>
             <CardDescription>
-              Xalgorix runs a {methPhases.length}-phase autonomous methodology.
+              {phaseScanIsWireless
+                ? `Enigma Security runs a dedicated ${phaseList.length}-phase wireless methodology (W1–W3 passive; W4–W5 attended active; W6 Bluetooth; W7 report).`
+                : `Enigma Security runs a ${phaseList.length}-phase autonomous methodology.`}{" "}
               Currently:{" "}
               <span className="text-foreground">
-                {currentPhaseLabel(scan.current_phase, methPhases)}
+                {currentPhaseLabel(scan.current_phase, phaseList)}
               </span>
             </CardDescription>
           </CardHeader>
@@ -364,14 +372,13 @@ export default function ScanDetailPage() {
               status={scan.status}
               phaseStatus={scan.phase_status}
               worked={scan.phases_worked}
-              phases={methPhases}
+              phases={phaseList}
             />
             {/* Responsive phase-tile grid. Cells use a min-width
-                template so 22 short tiles flow into rows that fit the
-                viewport instead of cramming 5 wide cells into 800 px
-                of card space. */}
+                template so short tiles flow into rows that fit the
+                viewport instead of cramming wide cells into the card. */}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
-              {methPhases.map((p) => {
+              {phaseList.map((p) => {
                 const visual = phaseVisual(p.id, {
                   current: scan.current_phase,
                   isRunning: scan.status === "running",
@@ -1232,7 +1239,7 @@ function EventsTab({
         events={events}
         filter={filter}
         onFilterChange={setFilter}
-        exportFilePrefix={`xalgorix-${target || scanId}-events`}
+        exportFilePrefix={`enigma-security-${target || scanId}-events`}
         exportScope={scanId}
         emptyTitle="No events yet"
         emptyDescription="Once the scan starts producing output it will stream here."
@@ -1366,6 +1373,12 @@ function ConfigTab({
 }: {
   scan: NonNullable<ReturnType<typeof useScan>["data"]>;
 }) {
+  const { data: specCatalog } = useSpecialists();
+  const specNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of specCatalog?.profiles ?? []) m.set(p.id, p.name);
+    return m;
+  }, [specCatalog]);
   const items: Array<{ k: string; v: ReactNode }> = [
     { k: "Scan mode", v: scan.scan_mode || "—" },
     {
@@ -1400,6 +1413,26 @@ function ConfigTab({
           : "none",
     },
   ];
+  if (scan.specialists && scan.specialists.length > 0) {
+    const names = scan.specialists
+      .map((id) => {
+        const n = specNameById.get(id);
+        return n ? `${id} · ${n}` : id;
+      })
+      .join(", ");
+    const phasesIdx = items.findIndex((it) => it.k === "Phases");
+    items.splice(phasesIdx >= 0 ? phasesIdx + 1 : items.length, 0, {
+      k: "Specialists",
+      v: (
+        <div className="flex flex-col gap-0.5">
+          <span>{names}</span>
+          <span className="text-xs text-muted-foreground">
+            execution mode: {scan.specialist_mode || "profile default"}
+          </span>
+        </div>
+      ),
+    });
+  }
   return (
     <Card>
       <CardContent className="p-0">

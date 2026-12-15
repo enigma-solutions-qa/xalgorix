@@ -82,7 +82,7 @@ func (s *Server) handleSettingsExport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Disposition", `attachment; filename="xalgorix-settings-backup.json"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="enigma-security-settings-backup.json"`)
 	writeJSONStatus(w, http.StatusOK, out)
 }
 

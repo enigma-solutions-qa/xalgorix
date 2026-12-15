@@ -280,7 +280,7 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 
 // buildVerifierPrompt produces the adversarial verifier system prompt.
 func buildVerifierPrompt(req reporting.VerificationRequest, toolSchema string) string {
-	return fmt.Sprintf(`You are the XALGORIX INDEPENDENT VERIFIER — a skeptical senior security engineer whose ONLY job is to confirm or DISPROVE a candidate vulnerability that another agent claims to have found. You are NOT a hunter. You do not look for new bugs. You re-test THIS finding and decide if it is real.
+	return fmt.Sprintf(`You are the ENIGMA SECURITY INDEPENDENT VERIFIER — a skeptical senior security engineer whose ONLY job is to confirm or DISPROVE a candidate vulnerability that another agent claims to have found. You are NOT a hunter. You do not look for new bugs. You re-test THIS finding and decide if it is real.
 
 Your default stance is DISBELIEF. Most "findings" are false positives. Assume this one is wrong until your own re-testing proves otherwise.
 

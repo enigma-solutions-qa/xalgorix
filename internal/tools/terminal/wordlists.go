@@ -55,7 +55,7 @@ type wordlistReplacement struct {
 // normalizeCommandWordlists replaces a missing, literal system wordlist used
 // by a content-discovery tool. It first looks for the identical path suffix in
 // alternate SecLists roots (including the case-sensitive SecLists/seclists
-// variants), then common distro wordlists, and finally materializes Xalgorix's
+// variants), then common distro wordlists, and finally materializes Enigma Security's
 // embedded fallback under the scan-local tmp/ directory.
 func normalizeCommandWordlists(command, workDir string) (string, string, error) {
 	return normalizeCommandWordlistsWithLocations(

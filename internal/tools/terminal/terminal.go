@@ -1274,7 +1274,7 @@ func executeCommandWithContextID(contextID string, args map[string]string) (tool
 
 	// Block destructive commands
 	if reason := isBlockedCommand(command); reason != "" {
-		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Destructive command rejected: %s. Xalgorix is read-only — it tests for vulnerabilities without causing damage.", reason)}, nil
+		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Destructive command rejected: %s. Enigma Security is read-only — it tests for vulnerabilities without causing damage.", reason)}, nil
 	}
 	// Block commands aimed at processes or services outside this scan.
 	if reason := processGuardReason(command, processIsolationAvailable()); reason != "" {
@@ -1604,6 +1604,15 @@ cd() {
 
 func runShellInternal(contextID string, command string) (string, int) {
 	contextID = normalizeContextID(contextID)
+
+	// Wi-Fi/Bluetooth specialist: a radio command for a scan with an
+	// operator-chosen adapter runs on the wireless sidecar (the only host with
+	// the radio), not locally. Done before any local workspace/rate/HTTP
+	// rewrites, which do not apply to radio tools.
+	if out, code, handled := maybeRunWireless(contextID, command); handled {
+		return out, code
+	}
+
 	// Ensure venv exists
 	ensureVenv()
 

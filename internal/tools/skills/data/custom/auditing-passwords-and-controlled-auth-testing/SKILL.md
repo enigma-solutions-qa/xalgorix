@@ -11,7 +11,7 @@ tags:
 - hash-cracking
 - credential-testing
 version: '1.0'
-author: Xalgorix specialist layer (F)
+author: Enigma Security specialist layer (F)
 license: Apache-2.0
 ---
 

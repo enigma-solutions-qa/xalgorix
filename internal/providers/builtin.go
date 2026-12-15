@@ -491,7 +491,7 @@ func LookupBuiltin(id string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// ClientIDForEntry returns the OAuth client ID Xalgorix should use
+// ClientIDForEntry returns the OAuth client ID Enigma Security should use
 // for the given entry. Operators can override the compiled-in
 // default with the env var XALGORIX_<UPPER_ID>_OAUTH_CLIENT_ID
 // (e.g. XALGORIX_GOOGLE_OAUTH_CLIENT_ID for the "google" slug).

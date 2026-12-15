@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Xalgorix installer — one-line install of the latest release binary.
+# Enigma Security installer — one-line install of the latest release binary.
 #
 #   curl -sSL https://raw.githubusercontent.com/xalgorix/xalgorix/main/install.sh | bash
 #
@@ -31,7 +31,7 @@ OS="$(uname -s)"
 case "$OS" in
   Linux) OS="linux" ;;
   Darwin) OS="darwin" ;;
-  *) die "Unsupported OS '$OS'. Xalgorix ships Linux and macOS binaries; build from source for other platforms (see README)." ;;
+  *) die "Unsupported OS '$OS'. Enigma Security ships Linux and macOS binaries; build from source for other platforms (see README)." ;;
 esac
 
 ARCH="$(uname -m)"

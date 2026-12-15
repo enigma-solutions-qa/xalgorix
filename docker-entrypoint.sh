@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Container entrypoint for the Xalgorix image.
+# Container entrypoint for the Enigma Security image.
 #
 # The image binds 0.0.0.0 (so the published port works), but the engine refuses
 # to bind a non-loopback address without dashboard auth. Rather than fail a
@@ -40,7 +40,7 @@ if [ "$is_loopback" = false ] && [ "$has_auth" = false ]; then
   export XALGORIX_USERNAME="${XALGORIX_USERNAME:-admin}"
   export XALGORIX_PASSWORD="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 20)"
   echo "============================================================"
-  echo "  Xalgorix — no dashboard auth was provided."
+  echo "  Enigma Security — no dashboard auth was provided."
   echo "  Generated one-time credentials so the container can start:"
   echo ""
   echo "      username: ${XALGORIX_USERNAME}"

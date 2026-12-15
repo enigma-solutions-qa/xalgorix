@@ -7,11 +7,60 @@ import { cn } from "@/lib/utils";
 // reports and the phase-filter instructions.
 import methodologyPhases from "@/methodology-phases.json";
 
-// Xalgorix 22-phase methodology. The backend reports `current_phase`,
+// Enigma Security 22-phase methodology. The backend reports `current_phase`,
 // `phase_status` (authoritative per-phase disposition) and `phases` as
 // 1-based ids into this list, and the New Scan form lets the operator opt
 // into any subset.
 export const PHASES: { id: number; name: string }[] = methodologyPhases;
+
+// The Wi-Fi/Bluetooth discipline (C) runs a dedicated 7-phase wireless
+// methodology instead of the web 22. Kept in sync with
+// internal/methodology/wireless.go (WirelessPhases). W1-W3 passive posture;
+// W4-W5 attended active validation; W6 Bluetooth; W7 reporting.
+export const WIRELESS_PHASES: { id: number; name: string }[] = [
+  { id: 1, name: "RF Environment Discovery" },
+  { id: 2, name: "Wi-Fi Security Posture" },
+  { id: 3, name: "Client & Exposure Analysis" },
+  { id: 4, name: "Active Validation (attended)" },
+  { id: 5, name: "Credential Recovery (attended)" },
+  { id: 6, name: "Bluetooth Assessment" },
+  { id: 7, name: "Reporting" },
+];
+
+// isWirelessScan decides whether a scan ran the wireless methodology (the W1-W7
+// phase strip) rather than the web 22 phases.
+//
+// The authoritative signal is the server-computed `wireless_methodology` flag:
+// the backend keys it off the SELECTED Wi-Fi/Bluetooth discipline (matched by
+// slug, so it is split- and re-letter-agnostic) OR an attached radio adapter, so
+// it is true even with no adapter. The UI only receives discipline ids (A–S),
+// not slugs, so it cannot reproduce that match itself — it must trust the flag.
+//
+// The `wireless_interface` fallback keeps older payloads (served before the flag
+// existed) working for adapter-backed scans.
+export function isWirelessScan(scan: {
+  wireless_methodology?: boolean;
+  wireless_interface?: string;
+  specialists?: string[];
+}): boolean {
+  if (scan.wireless_methodology) return true;
+  if (scan.wireless_interface) return true;
+  return false;
+}
+
+// phaseLabel returns a human phase label for a scan, wireless-aware. The W
+// prefix and the 1-7 numbering come from WIRELESS_PHASES; web scans keep the
+// "Phase N" numbering into the 22-phase list.
+export function phaseLabel(
+  phaseId: number | undefined,
+  wireless: boolean,
+): string {
+  if (!phaseId) return wireless ? "Not started" : "Pending";
+  const list = wireless ? WIRELESS_PHASES : PHASES;
+  const p = list.find((x) => x.id === phaseId);
+  if (!p) return wireless ? `W${phaseId}` : `Phase ${phaseId}`;
+  return wireless ? `W${p.id}: ${p.name}` : `Phase ${p.id}: ${p.name}`;
+}
 
 // Phase dispositions as reported by the backend `phase_status` map. These
 // are DERIVED from engine evidence (completed plan tasks, hypothesis
@@ -100,8 +149,8 @@ export function PhaseProgress({
   status,
   phaseStatus,
   worked,
-  className,
   phases,
+  className,
 }: {
   current?: number;
   selected?: number[];
@@ -110,7 +159,8 @@ export function PhaseProgress({
   worked?: number[];
   className?: string;
   // Render set. Defaults to the canonical web PHASES; a single-discipline scan
-  // passes its own methodology phases so the bar reflects that discipline.
+  // (incl. a wireless W1-W7 scan) passes its own methodology phases so the bar
+  // reflects that discipline.
   phases?: { id: number; name: string }[];
 }) {
   const list = phases && phases.length ? phases : PHASES;

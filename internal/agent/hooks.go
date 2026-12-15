@@ -3521,7 +3521,7 @@ Your NEXT response must contain exactly one native tool call (arguments as a JSO
 
 Your previous response was discarded because it contained provider control tokens or malformed tool syntax and could not execute. Do not repeat it, do not emit [[, and do not output prose-only planning.
 
-Your NEXT response must contain exactly one executable Xalgorix XML call, for example:
+Your NEXT response must contain exactly one executable Enigma Security XML call, for example:
 <function=terminal_execute>
 <parameter=command>curl -sk https://TARGET/path</parameter>
 </function>`, malformedReason)}

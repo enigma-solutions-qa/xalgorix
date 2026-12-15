@@ -14,7 +14,7 @@ tags:
 - can-bus
 - firmware
 version: '1.0'
-author: Xalgorix specialist layer (P)
+author: Enigma Security specialist layer (P)
 license: Apache-2.0
 ---
 

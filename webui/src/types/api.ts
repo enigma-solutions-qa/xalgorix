@@ -79,6 +79,13 @@ export interface ScanInstance extends AssessmentOutcome {
   phases?: number[];
   recon_mode?: "active" | "passive";
   scan_intensity?: "active" | "passive";
+  specialists?: string[];
+  specialist_mode?: string;
+  wireless_interface?: string;
+  // Server-computed: true when the Wi-Fi/Bluetooth discipline was selected (or a
+  // radio adapter attached), so the UI renders the W1-W7 phase strip even with
+  // no adapter. Authoritative over wireless_interface for isWirelessScan().
+  wireless_methodology?: boolean;
   company_name?: string;
   logo_path?: string;
   vulns?: VulnSummary[];
@@ -131,6 +138,19 @@ export interface ScanRecord extends AssessmentOutcome {
   telegram_configured?: boolean;
   recon_mode?: "active" | "passive";
   scan_intensity?: "active" | "passive";
+  // A–R specialist selection recorded on the scan request, surfaced in the
+  // Config tab. specialists[] empty = auto-classify; specialist_mode "" = each
+  // profile's own default execution mode.
+  specialists?: string[];
+  specialist_mode?: string;
+  // wireless_interface names the radio adapter a Wi-Fi/Bluetooth (discipline C)
+  // scan ran against. Its presence marks the scan as wireless so the phase
+  // surfaces render the W1-W7 wireless methodology.
+  wireless_interface?: string;
+  // Server-computed: true when the Wi-Fi/Bluetooth discipline was selected (or a
+  // radio adapter attached), so the W1-W7 methodology renders even with no
+  // adapter. Authoritative over wireless_interface for isWirelessScan().
+  wireless_methodology?: boolean;
   events: WSEvent[];
   // GET /api/scans/{id} returns only the most recent events inline. When the
   // scan's log is longer, events_truncated is true and events_total is the
@@ -185,6 +205,10 @@ export interface ScanListItem {
   sub_scan_completed?: number;
   sub_scan_running?: number;
   sub_scan_remaining?: number;
+  /** A–R discipline ids this engagement ran (present when specialists were selected). */
+  specialists?: string[];
+  /** Server-computed: true for a Wi-Fi/Bluetooth-discipline scan (W1-W7 methodology), set even with no radio adapter. */
+  wireless_methodology?: boolean;
 }
 
 /** Generic server-side pagination envelope: { items, total, page, size }. */
@@ -260,6 +284,23 @@ export interface VersionInfo {
   };
 }
 
+/** One supported tool with its container availability (GET /api/tools). */
+export interface ToolInfo {
+  name: string;
+  installed: boolean;
+  path?: string;
+  disciplines: string[]; // specialist ids (A–R) that list this tool
+}
+
+/** The supported toolbox envelope from GET /api/tools. */
+export interface ToolsCatalog {
+  generated_at: string;
+  total: number;
+  installed: number;
+  missing: number;
+  tools: ToolInfo[];
+}
+
 export interface AuthStatus {
   auth_enabled: boolean;
   authenticated: boolean;
@@ -317,6 +358,93 @@ export interface ScanRequest {
   // /api/scan and is honored only for authenticated operators
   // (Requirement 11.1, 11.5).
   provider_profile?: string;
+  // A–R specialist disciplines for this scan (ids "A".."R" or slugs). When
+  // non-empty the backend validates + uses them (manual/multi); when empty it
+  // auto-classifies instruction+target. specialist_mode is the execution mode
+  // applied to all selected profiles — only "passive" is a hard backend floor,
+  // the others are agent-guided; empty = each profile's own default. Mirrors
+  // ScanRequest.Specialists/SpecialistMode, already wired into scan execution.
+  specialists?: string[];
+  specialist_mode?: SpecialistExecutionMode | "";
+  // Radio adapter (e.g. "wlan0") the Wi-Fi/Bluetooth specialist assesses. When
+  // set, the agent's radio tools run on the wireless sidecar bound to this
+  // interface. Mirrors ScanRequest.WirelessInterface.
+  wireless_interface?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Wi-Fi/Bluetooth specialist radio-adapter inventory (GET /api/wireless/adapters)
+//
+// Mirrors internal/wireless.Inventory. radio_access is false (with a reason)
+// when no adapter is visible to the scanner — the picker shows that honestly
+// instead of a broken, empty menu.
+
+export interface WirelessAdapter {
+  name: string; // wlan0, wlx00c0cabe238f, hci0
+  kind: "wifi" | "bluetooth";
+  driver?: string;
+  mac?: string;
+  state?: string; // operstate: up/down/unknown
+  phy?: string; // phy0 (wifi only)
+  bus?: string; // usb | pci (wifi only)
+  monitor_capable: boolean;
+  current_mode?: string; // managed | monitor
+}
+
+export interface WirelessInventory {
+  radio_access: boolean;
+  reason?: string;
+  wifi: WirelessAdapter[];
+  bluetooth: WirelessAdapter[];
+}
+
+// ---------------------------------------------------------------------------
+// A–R specialist profile catalog types (GET /api/specialists[/classify])
+//
+// Mirror the JSON served by internal/web/specialist_api.go — a stable view of
+// the embedded internal/specialist catalog already used by scans.
+// ---------------------------------------------------------------------------
+
+// SpecialistExecutionMode is an operator-selectable execution posture. Only
+// "passive" is a hard backend floor (agent.WithSpecialists forces passive scan
+// intensity); "active"/"approval"/"attended" are surfaced in the agent prompt
+// but NOT guard-enforced — present them as agent-guided, not hard controls.
+export type SpecialistExecutionMode = "passive" | "active" | "approval" | "attended";
+
+export interface SpecialistExecutionModeOption {
+  id: SpecialistExecutionMode;
+  enforced: boolean;
+}
+
+export interface SpecialistProfile {
+  id: string; // canonical "A".."R"
+  name: string;
+  slug: string;
+  status: "strong" | "partial" | "gap";
+  default_mode: string;
+  role: string;
+  objectives: string[];
+  skill_categories: string[];
+  key_skills: string[];
+  relevant_tools: string[];
+  execution_modes: string[];
+  mandatory_restrictions: string;
+  local_test_target: string;
+  gaps: string;
+  new_skills_needed: string[];
+}
+
+export interface SpecialistCatalog {
+  version: string;
+  updated: string;
+  execution_modes: SpecialistExecutionModeOption[];
+  profiles: SpecialistProfile[];
+}
+
+// GET /api/specialists/classify?instruction=&target= — the ids the deterministic
+// classifier would select, in canonical A–R order (matches scan-time selection).
+export interface SpecialistClassifyResult {
+  ids: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -588,6 +716,9 @@ export interface ScanSchedule {
   // Mirrors ScanRequest.provider_profile; persisted on the schedule
   // and re-applied on each trigger.
   provider_profile?: string;
+  // A–R specialist selection persisted on the schedule (mirrors ScanRequest).
+  specialists?: string[];
+  specialist_mode?: SpecialistExecutionMode | "";
 }
 
 // Response shape of GET /api/findings/summary. Polled every 10s by the

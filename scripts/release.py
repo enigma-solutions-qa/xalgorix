@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, publish, and verify a public Xalgorix release.
+"""Build, publish, and verify a public Enigma Security release.
 
 A safe, reproducible release pipeline. Unlike a branch-side "tag then release"
 flow, this script NEVER creates a tag or a GitHub Release until the exact
@@ -338,7 +338,7 @@ class Release:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Safe, reproducible Xalgorix release pipeline.")
+    parser = argparse.ArgumentParser(description="Safe, reproducible Enigma Security release pipeline.")
     parser.add_argument("phase", choices=("prepare", "build", "publish", "verify"))
     parser.add_argument("--version", required=True, help="release version, e.g. 4.6.154")
     parser.add_argument("--revision", help="commit to release (default: current origin/main tip; must be on main)")

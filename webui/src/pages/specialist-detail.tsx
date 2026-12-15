@@ -1,0 +1,633 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Bluetooth,
+  ChevronLeft,
+  Crosshair,
+  Loader2,
+  Play,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Target,
+  Wifi,
+  Wrench,
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import {
+  useSpecialists,
+  useStartScan,
+  useTools,
+  useWirelessAdapters,
+} from "@/api/queries";
+import type {
+  SpecialistExecutionMode,
+  WirelessAdapter,
+  WirelessInventory,
+} from "@/types/api";
+import type { UseQueryResult } from "@tanstack/react-query";
+
+// The Wi-Fi/Bluetooth discipline is identified by its stable slug (not the A–R
+// id, which is display ordering) so the adapter picker survives re-lettering.
+const WIRELESS_SLUG = "wifi-bluetooth-security";
+
+// The wireless assessment methodology (W1-W3 passive posture) is live: a
+// discipline-C scan runs a deterministic RF posture assessment via the sidecar,
+// not the web 22-phase pipeline. Active validation (W4-W5) remains attended.
+const WIRELESS_METHODOLOGY_READY = true;
+
+// Specialist assessment screen (one per A–R discipline, route /specialists/:id).
+// Everything shown is real catalog data (GET /api/specialists) cross-referenced
+// with the installed tools (GET /api/tools). "Run assessment" starts a scan
+// scoped to this discipline — the backend applies the discipline's tool
+// guidance + scope/safety — and lands on the normal scan detail view where
+// findings and evidence accrue. No tool is run directly from the browser; the
+// autonomous agent executes the discipline's tools, as the engine already does.
+
+const MODES: SpecialistExecutionMode[] = [
+  "passive",
+  "active",
+  "approval",
+  "attended",
+];
+
+function statusVariant(s: string): "success" | "warning" | "muted" {
+  if (s === "strong") return "success";
+  if (s === "partial") return "warning";
+  return "muted";
+}
+
+// A passive posture keeps the engine passive; any other posture runs active and
+// the backend applies the discipline's approval/attended gating on top.
+function intensityFor(mode: string): "passive" | "active" {
+  return mode === "passive" ? "passive" : "active";
+}
+
+export default function SpecialistDetailPage() {
+  const { id = "" } = useParams();
+  const wantId = id.toUpperCase();
+  const nav = useNavigate();
+  const { data, isLoading } = useSpecialists();
+  const { data: toolsCat } = useTools();
+  const startScan = useStartScan();
+
+  const [target, setTarget] = useState("");
+  const [mode, setMode] = useState("");
+  const [instruction, setInstruction] = useState("");
+  const [wirelessIface, setWirelessIface] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const profile = useMemo(
+    () => (data?.profiles ?? []).find((p) => p.id === wantId),
+    [data, wantId],
+  );
+  const isWireless = profile?.slug === WIRELESS_SLUG;
+  const adaptersQ = useWirelessAdapters(Boolean(isWireless));
+  const wifiAdapters = adaptersQ.data?.wifi ?? [];
+  // Default to the first monitor-capable adapter (or the first visible one) so
+  // the operator usually just clicks Run; they can still change it.
+  useEffect(() => {
+    if (!isWireless || wirelessIface || wifiAdapters.length === 0) return;
+    const best =
+      wifiAdapters.find((a) => a.monitor_capable) ?? wifiAdapters[0];
+    if (best) setWirelessIface(best.name);
+  }, [isWireless, wirelessIface, wifiAdapters]);
+  const installed = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of toolsCat?.tools ?? []) if (t.installed) s.add(t.name);
+    return s;
+  }, [toolsCat]);
+  const suggestedTarget = useMemo(() => {
+    const m = profile?.local_test_target?.match(/https?:\/\/[^\s,)]+/);
+    return m ? m[0] : "";
+  }, [profile]);
+  const effectiveMode: SpecialistExecutionMode | "" = useMemo(() => {
+    const raw = mode || profile?.default_mode || "";
+    return (MODES as string[]).includes(raw)
+      ? (raw as SpecialistExecutionMode)
+      : "";
+  }, [mode, profile]);
+
+  async function run() {
+    if (!profile) return;
+    const tgt = target.trim();
+    if (isWireless) {
+      if (!wirelessIface) {
+        setError("Choose a wireless adapter to assess with.");
+        return;
+      }
+    } else if (!tgt) {
+      setError("Enter a target to assess.");
+      return;
+    }
+    setError(null);
+    try {
+      // Wireless discovery has no URL target: the subject is the local RF
+      // environment reached through the chosen adapter. Send a clear sentinel so
+      // the non-empty-targets contract holds; the operator's optional text (an
+      // SSID/BSSID/area note) is used when given.
+      const targets = isWireless
+        ? [tgt || "wireless-rf-environment"]
+        : [tgt];
+      const res = await startScan.mutateAsync({
+        targets,
+        specialists: [profile.id],
+        specialist_mode: effectiveMode || undefined,
+        scan_intensity: intensityFor(effectiveMode),
+        recon_mode: intensityFor(effectiveMode),
+        instruction: instruction.trim() || undefined,
+        wireless_interface: isWireless ? wirelessIface : undefined,
+      });
+      const sid =
+        (res as { instance_id?: string }).instance_id ||
+        (res as { id?: string }).id;
+      nav(sid ? `/scans/${sid}` : "/scans");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to start assessment",
+      );
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="py-16 text-center text-sm text-muted-foreground">
+        Loading the specialist…
+      </div>
+    );
+  }
+  if (!profile) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => nav("/specialists")}
+          className="text-muted-foreground"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" /> All specialists
+        </Button>
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            Unknown specialist{wantId ? ` “${wantId}”` : ""}. Pick a discipline
+            from the catalog.
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const tools = profile.relevant_tools ?? [];
+  const installedTools = tools.filter((t) => installed.has(t));
+  const missingTools = tools.filter((t) => !installed.has(t));
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => nav("/specialists")}
+          className="text-muted-foreground"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" /> All specialists
+        </Button>
+        <div className="mt-2 flex items-start gap-3">
+          <span className="mono flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/15 text-base font-semibold text-primary">
+            {profile.id}
+          </span>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-balance">
+              {profile.name}
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <Badge variant={statusVariant(profile.status)}>
+                {profile.status}
+              </Badge>
+              {profile.execution_modes.map((m) => (
+                <span
+                  key={m}
+                  title={
+                    m === "passive"
+                      ? "Backend-enforced floor"
+                      : "Agent-guided posture (not hard-enforced)"
+                  }
+                  className={cn(
+                    "rounded-sm border px-1 py-0.5 text-[10px]",
+                    m === "passive"
+                      ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {m}
+                  {m === "passive" ? " ⚓" : ""}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 text-sm text-muted-foreground text-pretty">
+          {profile.role}
+        </p>
+      </div>
+
+      {/* Scoped launcher */}
+      <Card className="border-primary/40 bg-primary/[0.04]">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Play className="h-4 w-4" /> Run this assessment
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {isWireless && (
+            <WirelessAdapterPicker
+              query={adaptersQ}
+              selected={wirelessIface}
+              onSelect={setWirelessIface}
+            />
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="target" className="flex items-center gap-2">
+              <Target className="h-3.5 w-3.5 text-muted-foreground" />{" "}
+              {isWireless ? (
+                <>
+                  Scope note{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional — an SSID/BSSID or area to focus on)
+                  </span>
+                </>
+              ) : (
+                "Target"
+              )}
+            </Label>
+            <Input
+              id="target"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              placeholder={
+                isWireless
+                  ? "e.g. CorpWiFi, or AA:BB:CC:DD:EE:FF — leave blank to discover all"
+                  : suggestedTarget || "example.com or https://app.example.com"
+              }
+              className="mono text-xs"
+            />
+            {!isWireless && suggestedTarget && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1"
+                onClick={() => setTarget(suggestedTarget)}
+              >
+                <Crosshair className="h-3.5 w-3.5" /> Use {suggestedTarget}
+              </Button>
+            )}
+          </div>
+
+          {profile.execution_modes.length > 1 && (
+            <div className="space-y-2">
+              <Label>Posture</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {profile.execution_modes.map((m) => {
+                  const active = effectiveMode === m;
+                  return (
+                    <button
+                      type="button"
+                      key={m}
+                      onClick={() => setMode(m)}
+                      className={cn(
+                        "rounded-md border px-2.5 py-1.5 text-xs capitalize transition-colors",
+                        active
+                          ? "border-primary/70 bg-primary/10 text-foreground"
+                          : "border-border text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <Label htmlFor="assess-instruction">
+              Extra instruction{" "}
+              <span className="font-normal text-muted-foreground">
+                (optional)
+              </span>
+            </Label>
+            <Textarea
+              id="assess-instruction"
+              rows={2}
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder="Narrow the focus, name endpoints to prioritise, etc."
+            />
+          </div>
+
+          {isWireless && !WIRELESS_METHODOLOGY_READY && (
+            <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">
+                Wireless assessment methodology is in progress.
+              </span>{" "}
+              Adapter detection and the radio sidecar are live and testable
+              above, but launching is disabled until discipline C has its own
+              wireless flow (so it can’t run the web-app methodology by mistake).
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={run}
+              disabled={
+                (isWireless
+                  ? !wirelessIface || !WIRELESS_METHODOLOGY_READY
+                  : !target.trim()) ||
+                startScan.isPending
+              }
+            >
+              {startScan.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              Run assessment
+            </Button>
+            <Link
+              to={`/scans/new?specialists=${profile.id}${
+                profile.default_mode
+                  ? `&specialist_mode=${encodeURIComponent(profile.default_mode)}`
+                  : ""
+              }`}
+            >
+              <Button variant="ghost" size="sm" className="gap-1">
+                <Settings2 className="h-3.5 w-3.5" /> Full scan options
+              </Button>
+            </Link>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Starts a scan scoped to this discipline and opens its live view. The
+            agent runs the discipline&apos;s tools; scope and safety stay
+            enforced by the backend.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Tools this assessment runs */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Wrench className="h-4 w-4" /> Tools this assessment runs
+            <span className="ml-1 text-[11px] font-normal text-muted-foreground">
+              {installedTools.length}/{tools.length} installed here
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-[11px] text-muted-foreground text-pretty">
+            The agent prefers these tool families for this discipline and
+            verifies each in the tool registry before use.
+          </p>
+          {installedTools.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-foreground">
+                Installed
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {installedTools.map((t) => (
+                  <span
+                    key={t}
+                    className="mono rounded-sm border border-emerald-500/40 px-1 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400"
+                  >
+                    ✓ {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {missingTools.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-foreground">
+                Not installed here
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {missingTools.map((t) => (
+                  <span
+                    key={t}
+                    className="mono rounded-sm border border-border px-1 py-0.5 text-[10px] text-muted-foreground/60"
+                  >
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {tools.length === 0 && (
+            <p className="text-[11px] text-muted-foreground">
+              No specific tools listed — this discipline relies on the agent&apos;s
+              general capabilities.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Objectives */}
+      {profile.objectives.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Objectives</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+              {profile.objectives.map((o, i) => (
+                <li key={i}>{o}</li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Scope & restrictions */}
+      {(profile.mandatory_restrictions || profile.local_test_target) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldCheck className="h-4 w-4" /> Scope &amp; safety
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {profile.mandatory_restrictions && (
+              <p className="text-muted-foreground">
+                {profile.mandatory_restrictions}
+              </p>
+            )}
+            {profile.local_test_target && (
+              <div>
+                <span className="font-medium text-foreground">
+                  Suggested lab target:{" "}
+                </span>
+                <span className="mono text-muted-foreground">
+                  {profile.local_test_target}
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Gaps (partial/gap disciplines) */}
+      {profile.status !== "strong" && profile.gaps && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Known gaps</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground text-pretty">
+              {profile.gaps}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// WirelessAdapterPicker lets the operator choose the radio the assessment runs
+// against. It lists only adapters the scanner can actually see (via the wireless
+// sidecar), and when none are visible it says so honestly — matching the
+// discipline's rule never to imply a radio test ran when no hardware was there.
+function WirelessAdapterPicker({
+  query,
+  selected,
+  onSelect,
+}: {
+  query: UseQueryResult<WirelessInventory>;
+  selected: string;
+  onSelect: (iface: string) => void;
+}) {
+  const inv = query.data;
+  const wifi = inv?.wifi ?? [];
+  const bluetooth = inv?.bluetooth ?? [];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label className="flex items-center gap-2">
+          <Wifi className="h-3.5 w-3.5 text-muted-foreground" /> Wireless adapter
+        </Label>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1 text-xs text-muted-foreground"
+          onClick={() => query.refetch()}
+          disabled={query.isFetching}
+        >
+          <RefreshCw
+            className={cn("h-3.5 w-3.5", query.isFetching && "animate-spin")}
+          />
+          Rescan
+        </Button>
+      </div>
+
+      {query.isLoading ? (
+        <div className="flex items-center gap-2 rounded-md border border-border px-3 py-3 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Looking for adapters…
+        </div>
+      ) : wifi.length === 0 ? (
+        <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">
+            No wireless adapter is visible to the scanner.
+          </p>
+          <p className="mt-1 text-pretty">
+            {inv?.reason ||
+              "Wireless assessment runs in the wireless sidecar, which needs host radio access. Start it (or plug in a supported adapter), then Rescan."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {wifi.map((a) => (
+            <AdapterRow
+              key={a.name}
+              adapter={a}
+              active={selected === a.name}
+              onSelect={() => onSelect(a.name)}
+            />
+          ))}
+        </div>
+      )}
+
+      {bluetooth.length > 0 && (
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <Bluetooth className="h-3 w-3" /> Bluetooth:{" "}
+          {bluetooth.map((b) => b.name).join(", ")} (used automatically for
+          Bluetooth checks)
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AdapterRow({
+  adapter,
+  active,
+  onSelect,
+}: {
+  adapter: WirelessAdapter;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left transition-colors",
+        active
+          ? "border-primary/70 bg-primary/10"
+          : "border-border hover:border-primary/40",
+      )}
+    >
+      <span className="flex items-center gap-2">
+        <span
+          className={cn(
+            "h-2 w-2 shrink-0 rounded-full",
+            active ? "bg-primary" : "bg-muted-foreground/40",
+          )}
+        />
+        <span className="mono text-xs text-foreground">{adapter.name}</span>
+        {(adapter.driver || adapter.bus) && (
+          <span className="text-[11px] text-muted-foreground">
+            {[adapter.bus, adapter.driver].filter(Boolean).join(" · ")}
+          </span>
+        )}
+      </span>
+      <span className="flex items-center gap-1.5">
+        {adapter.current_mode && (
+          <Badge variant="muted" className="text-[10px]">
+            {adapter.current_mode}
+          </Badge>
+        )}
+        <Badge
+          variant={adapter.monitor_capable ? "success" : "muted"}
+          className="text-[10px]"
+        >
+          {adapter.monitor_capable ? "monitor ✓" : "no monitor"}
+        </Badge>
+      </span>
+    </button>
+  );
+}

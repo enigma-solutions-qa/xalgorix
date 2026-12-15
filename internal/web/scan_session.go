@@ -204,6 +204,12 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	sctx.Tokens.LoadPersisted()
 	scanctx.Activate(sctx)
 	sess.sctx = sctx
+	// Wi-Fi/Bluetooth specialist: record the operator-chosen radio adapter so
+	// the terminal tool routes radio commands to the wireless sidecar bound to
+	// this interface (see internal/tools/terminal/wireless.go).
+	if sess.wirelessIface != "" {
+		sctx.SetWirelessIface(sess.wirelessIface)
+	}
 	log.Printf("[scanctx] Activated context %s for target %s (dir=%s)", sctx.ID, sess.target, sess.scanDir)
 
 	// Panic-safe persistence: register the child→parent reporting mapping so
@@ -278,7 +284,7 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	if specIDs, specMode := resolveScanSpecialists(sess.specialists, sess.specialistMode, sess.instruction, sess.target); len(specIDs) > 0 {
 		agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
 	}
-	agnt := agent.NewAgent(sess.cfg, "XalgorixAgent", events, scopeguard.Config{
+	agnt := agent.NewAgent(sess.cfg, "EnigmaSecurityAgent", events, scopeguard.Config{
 		BindAddr:           s.cfg.BindAddr,
 		Port:               s.port,
 		AllowLoopbackPorts: sess.allowLoopbackPorts,
@@ -353,19 +359,35 @@ func (s *Server) executeScanSession(sess *scanSession) {
 		}
 	}()
 
-	// 6. Build instruction with severity filter
-	instruction := sess.instruction
-	if len(sess.severityFilter) > 0 {
-		instruction = buildSeverityPrefix(sess.severityFilter) + "\n\n" + instruction
-	}
+	// 6/7. Run the assessment. The Wi-Fi/Bluetooth discipline runs a deterministic
+	// wireless posture assessment (methodology W1-W7) instead of the autonomous
+	// web agent loop — the engine's 22-phase methodology is web-only and would
+	// web-pentest a placeholder target. This is driven by the SELECTED discipline,
+	// not by a live radio adapter: a wireless scan with no adapter still runs the
+	// wireless methodology (W1-W3 report "not assessable — no radio", W4-W6 require
+	// an adapter) rather than silently degrading to web phases. Every other
+	// discipline runs the agent.
+	if scanRunsWirelessMethodology(sess.specialists, sess.wirelessIface) {
+		s.runWirelessAssessment(sess)
+		// The deterministic assessor replaces the agent loop; null the never-run
+		// agent so the shared finalize treats this as a full, complete assessment
+		// (not an incomplete agent run) and cleanup skips agent teardown/merges.
+		sess.agent = nil
+	} else {
+		// 6. Build instruction with severity filter
+		instruction := sess.instruction
+		if len(sess.severityFilter) > 0 {
+			instruction = buildSeverityPrefix(sess.severityFilter) + "\n\n" + instruction
+		}
 
-	// 7. Run agent (blocks until finished or stopped). Recheck the parent after
-	// record setup; a stop racing this point either makes this check fail or
-	// observes the registered agent and sets its stopped flag before Run works.
-	if status, _ := s.instanceRunStatus(sess.instanceID); sess.instanceID != "" && status != "running" {
-		agnt.Stop()
+		// 7. Run agent (blocks until finished or stopped). Recheck the parent after
+		// record setup; a stop racing this point either makes this check fail or
+		// observes the registered agent and sets its stopped flag before Run works.
+		if status, _ := s.instanceRunStatus(sess.instanceID); sess.instanceID != "" && status != "running" {
+			agnt.Stop()
+		}
+		agnt.Run([]string{sess.target}, instruction)
 	}
-	agnt.Run([]string{sess.target}, instruction)
 
 	// 8. Close events channel and wait for event processor to drain
 	close(events)
@@ -537,7 +559,11 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			}
 			// The report being generated IS phase-22 work: record it on the phase
 			// ledger so a completed scan never shows "Final report" as pending.
-			if sess.record != nil && phaseAllowed(sess.phases, 22) {
+			// A wireless scan runs the W1-W7 methodology (W7 = reporting), not the
+			// web 22 phases — its phase state is owned by runWirelessAssessment, so
+			// never overwrite it with web phase 22. This holds whether or not a
+			// radio adapter was attached: the discipline, not the adapter, decides.
+			if sess.record != nil && !scanRunsWirelessMethodology(sess.specialists, sess.wirelessIface) && phaseAllowed(sess.phases, 22) {
 				sess.record.markPhaseWorked(22)
 				if sess.record.CurrentPhase < 22 {
 					sess.record.CurrentPhase = 22
@@ -546,7 +572,9 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			}
 			if sess.instanceID != "" {
 				reportEvt := WSEvent{Type: "report_ready", Content: fmt.Sprintf("/api/report/%s", sess.id)}
-				if phaseAllowed(sess.phases, 22) {
+				if scanRunsWirelessMethodology(sess.specialists, sess.wirelessIface) {
+					reportEvt.CurrentPhase = 7 // W7 Reporting
+				} else if phaseAllowed(sess.phases, 22) {
 					reportEvt.CurrentPhase = 22
 				}
 				s.broadcastToInstance(sess.instanceID, reportEvt)

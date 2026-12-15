@@ -12,7 +12,7 @@ tags:
 - malware-triage
 - metadata
 version: '1.0'
-author: Xalgorix specialist layer (G)
+author: Enigma Security specialist layer (G)
 license: Apache-2.0
 ---
 

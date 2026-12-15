@@ -171,23 +171,25 @@ func toReportingScan(scan *ScanRecord) *pdfreport.Scan {
 		}
 	}
 	return &pdfreport.Scan{
-		ID:           scan.ID,
-		Name:         scan.Name,
-		Target:       scan.Target,
-		StartedAt:    scan.StartedAt,
-		FinishedAt:   scan.FinishedAt,
-		Status:       scan.Status,
-		CompanyName:  scan.CompanyName,
-		LogoPath:     scan.LogoPath,
-		Phases:       scan.Phases,
-		PhasesWorked: scan.PhasesWorked,
-		PhaseStatus:  scan.PhaseStatus,
-		PhaseReasons: scan.PhaseReasons,
-		Iterations:   scan.Iterations,
-		ToolCalls:    scan.ToolCalls,
-		TotalTokens:  scan.TotalTokens,
-		Vulns:        vulns,
-		Events:       events,
+		ID:                scan.ID,
+		Name:              scan.Name,
+		Target:            scan.Target,
+		StartedAt:         scan.StartedAt,
+		FinishedAt:        scan.FinishedAt,
+		Status:            scan.Status,
+		CompanyName:       scan.CompanyName,
+		LogoPath:          scan.LogoPath,
+		Phases:            scan.Phases,
+		PhasesWorked:      scan.PhasesWorked,
+		PhaseStatus:       scan.PhaseStatus,
+		PhaseReasons:        scan.PhaseReasons,
+		WirelessInterface:   scan.WirelessInterface,
+		WirelessMethodology: scanRunsWirelessMethodology(scan.Specialists, scan.WirelessInterface),
+		Iterations:          scan.Iterations,
+		ToolCalls:         scan.ToolCalls,
+		TotalTokens:       scan.TotalTokens,
+		Vulns:             vulns,
+		Events:            events,
 	}
 }
 
@@ -1315,15 +1317,25 @@ func finalizeScanRecordForResponse(rec *ScanRecord) {
 	// Resolve the per-discipline methodology for display when the scan selected
 	// a single non-web specialist; empty for a web/default scan.
 	rec.MethodologyPhases = methodologyPhasesForScan(rec.Specialists, rec.Phases)
-	// On completion the scan lands on its methodology's FINAL phase: web 22, or
-	// the discipline's last phase (e.g. C's Final Report at 208). Keyed off the
-	// resolved methodology so a wireless scan is not forced to the web id 22.
-	finalPhase := methodology.PhaseCount
-	if n := len(rec.MethodologyPhases); n > 0 {
-		finalPhase = rec.MethodologyPhases[n-1].ID
-	}
-	if isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, finalPhase) {
-		rec.CurrentPhase = finalPhase
+	// Expose the server-computed wireless-methodology disposition so the UI
+	// (which only has A–S discipline ids, not slugs) can render the W1-W7 phase
+	// strip without reimplementing the slug match. Driven by the selected
+	// discipline, so it is set even when no radio adapter was attached.
+	rec.WirelessMethodology = scanRunsWirelessMethodology(rec.Specialists, rec.WirelessInterface)
+	// On completion the scan lands on its methodology's FINAL phase. A
+	// Wi-Fi/Bluetooth scan runs the separate W1-W7 methodology whose terminal
+	// phase W7 (reporting) is set by the assessor, so it is never overridden
+	// here. Otherwise land on the resolved methodology's last phase: web 22
+	// (methodology.PhaseCount when MethodologyPhases is empty) or the
+	// discipline's last phase (e.g. C's Final Report at 208).
+	if !rec.WirelessMethodology {
+		finalPhase := methodology.PhaseCount
+		if n := len(rec.MethodologyPhases); n > 0 {
+			finalPhase = rec.MethodologyPhases[n-1].ID
+		}
+		if isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, finalPhase) {
+			rec.CurrentPhase = finalPhase
+		}
 	}
 	redactScanRecordWebhook(rec)
 }
@@ -1558,6 +1570,7 @@ func (s *Server) rebuildInstancesFromDisk() {
 			ScanIntensity:      entry.rec.ScanIntensity,
 			Specialists:        entry.rec.Specialists,
 			SpecialistMode:     entry.rec.SpecialistMode,
+			WirelessMethodology: scanRunsWirelessMethodology(entry.rec.Specialists, entry.rec.WirelessInterface),
 			CompanyName:        entry.rec.CompanyName,
 			LogoPath:           entry.rec.LogoPath,
 			DiscordWebhook:     entry.rec.DiscordWebhook,

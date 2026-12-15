@@ -67,7 +67,7 @@ func TestGeminiRequestSendsSafetySettings(t *testing.T) {
 }
 
 // TestGeminiRequestOmitsSafetySettingsForDefault proves the opt-out path: when
-// the operator sets XALGORIX_GEMINI_SAFETY=default (or leaves it empty), Xalgorix
+// the operator sets XALGORIX_GEMINI_SAFETY=default (or leaves it empty), Enigma Security
 // sends NO safetySettings and Gemini applies its own server-side defaults —
 // preserving the pre-change behavior byte-for-byte.
 func TestGeminiRequestOmitsSafetySettingsForDefault(t *testing.T) {

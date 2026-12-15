@@ -12,7 +12,7 @@ tags:
 - disassembly
 - firmware
 version: '1.0'
-author: Xalgorix specialist layer (K)
+author: Enigma Security specialist layer (K)
 license: Apache-2.0
 ---
 

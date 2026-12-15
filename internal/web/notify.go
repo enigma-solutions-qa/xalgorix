@@ -448,8 +448,7 @@ func (s *Server) sendDiscordWithFileTo(webhook string, color int, title, descrip
 
 	// Add payload JSON
 	embedPayload := map[string]any{
-		"username":   "Xalgorix",
-		"avatar_url": "https://raw.githubusercontent.com/xalgord/xalgord/main/assets/logo.png",
+		"username":   "Enigma Security",
 		"embeds": []map[string]any{
 			{
 				"title":       title,
@@ -457,7 +456,7 @@ func (s *Server) sendDiscordWithFileTo(webhook string, color int, title, descrip
 				"color":       color,
 				"timestamp":   time.Now().Format(time.RFC3339),
 				"footer": map[string]string{
-					"text": "Xalgorix — Autonomous AI Pentesting Engine",
+					"text": "Enigma Security — Autonomous AI Pentesting Engine",
 				},
 			},
 		},
@@ -511,8 +510,7 @@ func (s *Server) sendSimpleEmbedTo(webhook string, color int, title, description
 		return
 	}
 	payload := map[string]any{
-		"username":   "Xalgorix",
-		"avatar_url": "https://raw.githubusercontent.com/xalgord/xalgord/main/assets/logo.png",
+		"username":   "Enigma Security",
 		"embeds": []map[string]any{
 			{
 				"title":       title,
@@ -520,7 +518,7 @@ func (s *Server) sendSimpleEmbedTo(webhook string, color int, title, description
 				"color":       color,
 				"timestamp":   time.Now().Format(time.RFC3339),
 				"footer": map[string]string{
-					"text": "Xalgorix — Autonomous AI Pentesting Engine",
+					"text": "Enigma Security — Autonomous AI Pentesting Engine",
 				},
 			},
 		},

@@ -28,6 +28,12 @@ export const qk = {
   // invalidate both keys when relevant.
   authProfiles: ["auth", "profiles"] as const,
   providers: ["providers"] as const,
+  // A–R specialist catalog (compiled-in; cached forever) + classify preview.
+  specialists: ["specialists"] as const,
+  specialistClassify: (instruction: string, target: string) =>
+    ["specialists", "classify", instruction, target] as const,
+  tools: ["tools"] as const,
+  wirelessAdapters: ["wireless-adapters"] as const,
   // Shared between /findings and /overview so the totals widget
   // reads a single cache entry across both pages.
   findingsSummary: ["findings", "summary"] as const,
@@ -56,6 +62,62 @@ export function useVersion() {
     queryKey: qk.version,
     queryFn: api.version,
     staleTime: Infinity,
+  });
+}
+
+// The embedded A–R specialist catalog (GET /api/specialists). Compiled into the
+// binary, so it never changes between deploys — cache it forever. retry:false so
+// a missing endpoint (older server) surfaces its error immediately.
+export function useSpecialists() {
+  return useQuery({
+    queryKey: qk.specialists,
+    queryFn: api.specialists,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+// Supported toolbox + installed/missing status (GET /api/tools). Short staleTime
+// since availability can change if tools are installed; retry:false so a missing
+// endpoint degrades to no data instead of an error loop.
+export function useTools() {
+  return useQuery({
+    queryKey: qk.tools,
+    queryFn: api.tools,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+// Radio-adapter inventory for the Wi-Fi/Bluetooth specialist picker. enabled is
+// caller-gated (only the wireless discipline needs it). Short staleTime so a
+// just-plugged-in adapter appears on revisit without a hard reload.
+export function useWirelessAdapters(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.wirelessAdapters,
+    queryFn: api.wirelessAdapters,
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+// Deterministic auto-classification preview (GET /api/specialists/classify),
+// keyed on the (already-debounced) instruction+target the caller passes and
+// disabled until there is some request text. retry:false plus the client's
+// degrade-to-empty guard mean a missing endpoint shows no preview, not an error.
+export function useSpecialistClassify(
+  instruction: string,
+  target: string,
+  enabled = true,
+) {
+  const hasText = (instruction.trim() + target.trim()).length > 0;
+  return useQuery({
+    queryKey: qk.specialistClassify(instruction.trim(), target.trim()),
+    queryFn: () => api.classifySpecialists(instruction, target),
+    enabled: enabled && hasText,
+    staleTime: Infinity,
+    retry: false,
   });
 }
 

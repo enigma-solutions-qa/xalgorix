@@ -55,7 +55,7 @@ func runSetup(in io.Reader, out io.Writer) (bool, error) {
 	}
 	p := &setupPrompter{in: in, buf: bufio.NewReader(in), out: out}
 
-	if err := p.println("\nWelcome to Xalgorix setup"); err != nil {
+	if err := p.println("\nWelcome to Enigma Security setup"); err != nil {
 		return false, err
 	}
 	if err := p.println("Configure an LLM in a few steps. You can change advanced options later in Settings."); err != nil {

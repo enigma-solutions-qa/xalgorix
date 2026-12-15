@@ -15,6 +15,11 @@ import SettingsPage from "@/pages/settings"
 import LoginPage from "@/pages/login"
 import NotFoundPage from "@/pages/not-found"
 import SchedulesPage from "@/pages/schedules"
+import AssistantPage from "@/pages/assistant"
+import SpecialistsPage from "@/pages/specialists"
+import SpecialistDetailPage from "@/pages/specialist-detail"
+import ToolExplorerPage from "@/pages/tools"
+import EvidencePage from "@/pages/evidence"
 
 function Root({ children }: { children: ReactNode }) {
   return <AuthBootstrap>{children}</AuthBootstrap>
@@ -44,6 +49,11 @@ const routes: RouteObject[] = [
       { path: "scans/new", element: <NewScanPage /> },
       { path: "scans/:scanId", element: <ScanDetailPage /> },
       { path: "schedules", element: <SchedulesPage /> },
+      { path: "assistant", element: <AssistantPage /> },
+      { path: "specialists", element: <SpecialistsPage /> },
+      { path: "specialists/:id", element: <SpecialistDetailPage /> },
+      { path: "tools", element: <ToolExplorerPage /> },
+      { path: "evidence", element: <EvidencePage /> },
       { path: "findings", element: <FindingsPage /> },
       { path: "reports", element: <ReportsPage /> },
       { path: "integrations", element: <IntegrationsPage /> },

@@ -36,6 +36,10 @@ import {
   useProviders,
 } from "@/api/queries";
 import { cn, menuContentClass, menuItemClass } from "@/lib/utils";
+import {
+  SpecialistSelect,
+  type SpecialistSelection,
+} from "@/components/specialist-select";
 import type { ScanSchedule } from "@/types/api";
 import {
   Clock,
@@ -144,6 +148,10 @@ export default function SchedulesPage() {
   const [reconMode, setReconMode] = useState<ActivityMode>("active");
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
+  const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>({
+    specialists: [],
+    specialist_mode: "",
+  });
   const [model, setModel] = useState("");
   // Optional "<provider>:<profileId>" key naming a stored AuthProfile
   // (provider-catalog-and-oauth, R11.1, R14.4). Empty string means
@@ -216,6 +224,7 @@ export default function SchedulesPage() {
     setDiscordWebhook("");
     setSeverityFilter([]);
     setProviderProfile("");
+    setSpecialistSel({ specialists: [], specialist_mode: "" });
     setFormError(null);
     setDialogOpen(true);
   }
@@ -243,6 +252,10 @@ export default function SchedulesPage() {
     setDiscordWebhook(sch.discord_webhook || "");
     setSeverityFilter(sch.severity_filter || []);
     setProviderProfile(sch.provider_profile || "");
+    setSpecialistSel({
+      specialists: sch.specialists ?? [],
+      specialist_mode: sch.specialist_mode ?? "",
+    });
     setFormError(null);
     setDialogOpen(true);
   }
@@ -335,6 +348,10 @@ export default function SchedulesPage() {
       recon_mode: reconMode,
       scan_intensity: scanIntensity,
       instruction: instruction.trim() || undefined,
+      specialists: specialistSel.specialists.length
+        ? specialistSel.specialists
+        : undefined,
+      specialist_mode: specialistSel.specialist_mode || undefined,
       model: model || undefined,
       provider_profile: providerProfile || undefined,
       company_name: companyName.trim() || undefined,
@@ -736,6 +753,16 @@ export default function SchedulesPage() {
                 placeholder="e.g. Skip noisy subdomain enumeration, focus on api testing"
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Specialists (A–R)</Label>
+              <SpecialistSelect
+                value={specialistSel}
+                onChange={setSpecialistSel}
+                instruction={instruction}
+                target={targetsText}
               />
             </div>
 

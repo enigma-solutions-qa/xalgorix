@@ -1,4 +1,4 @@
-// Package web provides the Xalgorix web UI server.
+// Package web provides the Enigma Security web UI server.
 package web
 
 import (
@@ -431,8 +431,14 @@ type ScanRequest struct {
 	// backend passive floor (see internal/specialist and agent.WithSpecialists).
 	Specialists    []string `json:"specialists,omitempty"`
 	SpecialistMode string   `json:"specialist_mode,omitempty"`
-	CompanyName    string   `json:"company_name"` // report branding: company name
-	LogoPath       string   `json:"logo_path"`    // report branding: logo file path
+	// WirelessInterface names the radio adapter (e.g. "wlan0", "wlx00c0...") the
+	// Wi-Fi/Bluetooth specialist (discipline C) assesses. When set, the agent's
+	// radio tool commands (aircrack-ng, wifite, kismet, …) are routed to the
+	// wireless sidecar — the only place with host radio access — and bound to
+	// this interface. Empty for every non-wireless discipline.
+	WirelessInterface string `json:"wireless_interface,omitempty"`
+	CompanyName       string `json:"company_name"` // report branding: company name
+	LogoPath          string `json:"logo_path"`    // report branding: logo file path
 	// TargetAuth carries per-scan authenticated-scanning material so the
 	// agent can exercise post-login attack surface. Format mirrors
 	// XALGORIX_TARGET_AUTH (see httpclient/sessionauth.go): a header/cookie
@@ -684,6 +690,18 @@ type ScanRecord struct {
 	ScanIntensity            string    `json:"scan_intensity,omitempty"`             // active or passive testing/scanning
 	Specialists              []string  `json:"specialists,omitempty"`
 	SpecialistMode           string    `json:"specialist_mode,omitempty"`
+	// WirelessInterface names the radio adapter a Wi-Fi/Bluetooth scan ran
+	// against. Its presence forces the wireless methodology, but no longer gates
+	// it: the selected discipline does (see WirelessMethodology).
+	WirelessInterface        string    `json:"wireless_interface,omitempty"`
+	// WirelessMethodology is the server-computed disposition (set at response
+	// finalization) telling the UI to render the W1-W7 wireless methodology
+	// instead of the web 22 phases. It is true when the Wi-Fi/Bluetooth
+	// discipline was selected OR a radio adapter was attached — so it is set even
+	// with no adapter, which WirelessInterface alone cannot express. The UI holds
+	// only discipline ids, not slugs, so this boolean keeps the slug match on the
+	// server.
+	WirelessMethodology      bool      `json:"wireless_methodology,omitempty"`
 	Events                   []WSEvent `json:"events"`
 	EventsJournal            bool      `json:"events_journal,omitempty"`
 	// EventsTotal / EventsTruncated are RESPONSE-ONLY hints for the scan-detail
@@ -808,6 +826,11 @@ type ScanInstance struct {
 	ScanIntensity       string                  `json:"scan_intensity,omitempty"`  // active or passive testing/scanning
 	Specialists         []string                `json:"specialists,omitempty"`
 	SpecialistMode      string                  `json:"specialist_mode,omitempty"`
+	// WirelessMethodology mirrors ScanRecord.WirelessMethodology for the live
+	// instances view: true when the Wi-Fi/Bluetooth discipline was selected (or a
+	// radio adapter attached), so the UI renders the W1-W7 phase strip for a
+	// running wireless scan even with no adapter.
+	WirelessMethodology bool                    `json:"wireless_methodology,omitempty"`
 	CompanyName         string                  `json:"company_name,omitempty"` // report branding: company name
 	LogoPath            string                  `json:"logo_path,omitempty"`    // report branding: logo path
 	DiscordWebhook      string                  `json:"-"`                      // discord webhook (not exposed to API)
@@ -951,6 +974,15 @@ var dashboardRoutes = []string{
 
 	// Provider catalog (read-only) + auth profile routes.
 	"/api/providers",
+
+	// A–R specialist catalog (read-only).
+	"/api/specialists",
+	"/api/specialists/classify",
+	"/api/tools",
+
+	// Wi-Fi/Bluetooth specialist: radio-adapter inventory (read-only).
+	"/api/wireless/adapters",
+
 	"/api/auth/profiles",
 	"/api/auth/profiles/api-key",
 	"/api/auth/profiles/oauth/start",
@@ -1496,6 +1528,14 @@ func (s *Server) Start() error {
 		}
 		s.handleDiscoverProviderModels(w, r)
 	})
+
+	// A–R specialist catalog (read-only). Explicit patterns so ServeMux
+	// longest-match routes them ahead of the "/" SPA catch-all.
+	mux.HandleFunc("/api/specialists", s.handleListSpecialists)
+	mux.HandleFunc("/api/specialists/classify", s.handleClassifySpecialists)
+	mux.HandleFunc("/api/tools", s.handleListTools)
+	mux.HandleFunc("/api/wireless/adapters", s.handleWirelessAdapters)
+
 	mux.HandleFunc("/api/auth/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1572,9 +1612,9 @@ func (s *Server) Start() error {
 	}
 	addr := fmt.Sprintf("%s:%d", bindAddr, s.port)
 	if isLoopback {
-		log.Printf("Xalgorix Web UI → http://%s:%d (loopback only)", bindAddr, s.port)
+		log.Printf("Enigma Security Web UI → http://%s:%d (loopback only)", bindAddr, s.port)
 	} else {
-		log.Printf("Xalgorix Web UI → http://%s:%d (NETWORK-EXPOSED)", bindAddr, s.port)
+		log.Printf("Enigma Security Web UI → http://%s:%d (NETWORK-EXPOSED)", bindAddr, s.port)
 	}
 	log.Printf("Scan data → %s", s.dataDir)
 	log.Printf("Rate limiting: %d requests/%ds per IP", s.cfg.RateLimitRequests, s.cfg.RateLimitWindow)
@@ -1665,10 +1705,10 @@ func (s *Server) Start() error {
 		// "terminated"/"interrupt" rather than a numeric fallback for any
 		// os.Signal implementation that doesn't satisfy fmt.Stringer.
 		if s.discordWebhook != "" {
-			s.sendDiscord(0xff6b6b, "🔄 Xalgorix Restarting", fmt.Sprintf("Service received %s signal. Saving state and restarting.\nInterrupted scans will auto-resume.", sig.String()))
+			s.sendDiscord(0xff6b6b, "🔄 Enigma Security Restarting", fmt.Sprintf("Service received %s signal. Saving state and restarting.\nInterrupted scans will auto-resume.", sig.String()))
 		}
 		if s.telegramConfigured() {
-			s.sendTelegram(0xff6b6b, "🔄 Xalgorix Restarting", fmt.Sprintf("Service received %s signal. Saving state and restarting.\nInterrupted scans will auto-resume.", sig.String()))
+			s.sendTelegram(0xff6b6b, "🔄 Enigma Security Restarting", fmt.Sprintf("Service received %s signal. Saving state and restarting.\nInterrupted scans will auto-resume.", sig.String()))
 		}
 
 		// Give scans a moment to save their queue state
@@ -1719,12 +1759,12 @@ func (s *Server) scheduleGracefulRestart() bool {
 	}
 	log.Printf("[RESTART] Graceful restart requested — will restart once all scans finish")
 	if s.discordWebhook != "" {
-		s.sendDiscord(0x4dabf7, "🕓 Xalgorix Restart Scheduled",
-			"A restart was requested. Xalgorix will restart automatically once all running scans finish and no tools are active.")
+		s.sendDiscord(0x4dabf7, "🕓 Enigma Security Restart Scheduled",
+			"A restart was requested. Enigma Security will restart automatically once all running scans finish and no tools are active.")
 	}
 	if s.telegramConfigured() {
-		s.sendTelegram(0x4dabf7, "🕓 Xalgorix Restart Scheduled",
-			"A restart was requested. Xalgorix will restart automatically once all running scans finish and no tools are active.")
+		s.sendTelegram(0x4dabf7, "🕓 Enigma Security Restart Scheduled",
+			"A restart was requested. Enigma Security will restart automatically once all running scans finish and no tools are active.")
 	}
 	go s.restartWhenIdleWatcher(s.httpServer)
 	return true
@@ -1790,10 +1830,10 @@ func (s *Server) restartWhenIdleWatcher(httpServer *http.Server) {
 func (s *Server) restartNow(httpServer *http.Server) {
 	log.Printf("[RESTART] Scanner idle — restarting now")
 	if s.discordWebhook != "" {
-		s.sendDiscord(0x4dabf7, "🔄 Xalgorix Restarting", "Scanner is idle. Restarting now; interrupted work (if any) auto-resumes.")
+		s.sendDiscord(0x4dabf7, "🔄 Enigma Security Restarting", "Scanner is idle. Restarting now; interrupted work (if any) auto-resumes.")
 	}
 	if s.telegramConfigured() {
-		s.sendTelegram(0x4dabf7, "🔄 Xalgorix Restarting", "Scanner is idle. Restarting now; interrupted work (if any) auto-resumes.")
+		s.sendTelegram(0x4dabf7, "🔄 Enigma Security Restarting", "Scanner is idle. Restarting now; interrupted work (if any) auto-resumes.")
 	}
 
 	// Belt-and-suspenders: reap any stray tool processes before we go.
@@ -2007,6 +2047,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			ScanIntensity:  req.ScanIntensity,
 			Specialists:    req.Specialists,
 			SpecialistMode: req.SpecialistMode,
+			WirelessMethodology: scanRunsWirelessMethodology(req.Specialists, req.WirelessInterface),
 			CurrentPhase:   firstSelectedPhase(req.Phases),
 			CompanyName:    req.CompanyName,
 			LogoPath:       req.LogoPath,
@@ -2230,12 +2271,12 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	if restartForceRequested(r) {
 		log.Printf("[RESTART] /api/restart FORCE requested (idle=%v) — restarting immediately, interrupting any in-flight work", idle)
 		if s.discordWebhook != "" {
-			s.sendDiscord(0xff6b6b, "🔁 Xalgorix Force Restart",
-				"An immediate restart was requested. Xalgorix is restarting now; in-flight processes are interrupted and resumable queues will recover after startup.")
+			s.sendDiscord(0xff6b6b, "🔁 Enigma Security Force Restart",
+				"An immediate restart was requested. Enigma Security is restarting now; in-flight processes are interrupted and resumable queues will recover after startup.")
 		}
 		if s.telegramConfigured() {
-			s.sendTelegram(0xff6b6b, "🔁 Xalgorix Force Restart",
-				"An immediate restart was requested. Xalgorix is restarting now; in-flight processes are interrupted and resumable queues will recover after startup.")
+			s.sendTelegram(0xff6b6b, "🔁 Enigma Security Force Restart",
+				"An immediate restart was requested. Enigma Security is restarting now; in-flight processes are interrupted and resumable queues will recover after startup.")
 		}
 		// Prevent an already-scheduled idle watcher from also firing.
 		s.restartWhenIdle.Store(true)
@@ -2621,6 +2662,7 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 			ScanIntensity:       inst.ScanIntensity,
 			Specialists:         inst.Specialists,
 			SpecialistMode:      inst.SpecialistMode,
+			WirelessMethodology: inst.WirelessMethodology,
 			CompanyName:         inst.CompanyName,
 			LogoPath:            inst.LogoPath,
 			CurrentPhase:        inst.CurrentPhase,
@@ -3261,6 +3303,7 @@ type scanSession struct {
 	scanIntensity       string               // active or passive testing/scanning
 	specialists         []string             // selected A–R specialist ids (empty = auto-classify from instruction)
 	specialistMode      string               // execution-mode override for the specialists (e.g. "passive" floor)
+	wirelessIface       string               // radio adapter for the Wi-Fi/Bluetooth specialist; routes radio tools to the wireless sidecar
 	targetAuth          string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
 	targetAuthB         string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
 	targetLogin         *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)
@@ -3547,7 +3590,7 @@ func (s *Server) handleDownloadReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"xalgorix_report_%s.pdf\"", scanID))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"enigma_security_report_%s.pdf\"", scanID))
 	http.ServeFile(w, r, reportPath)
 }
 
@@ -3675,7 +3718,7 @@ func (s *Server) handleAgentMailSettings(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-// handleVersion returns the current Xalgorix version
+// handleVersion returns the current Enigma Security version
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -3695,10 +3738,10 @@ func (s *Server) handleStopNotify(w http.ResponseWriter, r *http.Request) {
 
 	// Send Discord notification if webhook is configured
 	if s.discordWebhook != "" {
-		s.sendDiscord(0xff6b6b, "🛑 Xalgorix Stopped", "The Xalgorix service has been stopped by the user.")
+		s.sendDiscord(0xff6b6b, "🛑 Enigma Security Stopped", "The Enigma Security service has been stopped by the user.")
 	}
 	if s.telegramConfigured() {
-		s.sendTelegram(0xff6b6b, "🛑 Xalgorix Stopped", "The Xalgorix service has been stopped by the user.")
+		s.sendTelegram(0xff6b6b, "🛑 Enigma Security Stopped", "The Enigma Security service has been stopped by the user.")
 	}
 
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "notified"})

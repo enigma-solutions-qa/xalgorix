@@ -399,6 +399,16 @@ func (c *Catalog) PromptSection(profiles []*Profile, mode string) string {
 		if len(p.RelevantTools) > 0 {
 			fmt.Fprintf(&b, "**Relevant tool families (verify each via the tool registry before use):** %s\n\n", strings.Join(p.RelevantTools, ", "))
 		}
+		if strings.EqualFold(p.Slug, "wifi-bluetooth-security") {
+			b.WriteString("**Radio hardware & adapter:** The operator picks the Wi-Fi/Bluetooth adapter " +
+				"in the launcher; radio tool commands (aircrack-ng, airodump-ng, wifite, reaver, kismet, " +
+				"hcitool, bluetoothctl, …) run on the wireless sidecar bound to that adapter and are " +
+				"prefixed `[WIRELESS] Ran on sidecar adapter <iface>` in their output. The env var " +
+				"$XALGORIX_WIRELESS_IFACE holds the chosen interface. If a radio command instead returns " +
+				"`[WIRELESS] No wireless sidecar…` or `…Could not reach the wireless sidecar`, the tool DID " +
+				"NOT run: report that the hardware-dependent check could not be performed — never state or " +
+				"imply a wireless result that no radio produced.\n\n")
+		}
 		if len(p.ExistingSkillCategories) > 0 {
 			fmt.Fprintf(&b, "**Prefer these skill categories** (via search_skills/read_skill when a live observation calls for one): %s\n\n", strings.Join(p.ExistingSkillCategories, ", "))
 		}

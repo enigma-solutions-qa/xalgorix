@@ -173,6 +173,7 @@ func (s *Server) registerMultiScan(req ScanRequest, instanceIDs ...string) (*mul
 		ScanIntensity:        req.ScanIntensity,
 		Specialists:          req.Specialists,
 		SpecialistMode:       req.SpecialistMode,
+		WirelessMethodology:  scanRunsWirelessMethodology(req.Specialists, req.WirelessInterface),
 		CurrentPhase:         firstSelectedPhase(req.Phases),
 		CompanyName:          req.CompanyName,
 		LogoPath:             req.LogoPath,
@@ -401,7 +402,12 @@ func (s *Server) runRegisteredMultiScan(run *multiScanRun, scanCfg *config.Confi
 				queueDoneEvt = WSEvent{Type: "stopped", Content: "Scan queue stopped"}
 			}
 		default:
-			if phaseAllowed(req.Phases, 22) {
+			if scanRunsWirelessMethodology(req.Specialists, req.WirelessInterface) {
+				// Wi-Fi/Bluetooth scans run the W1-W7 methodology; their terminal
+				// phase is W7 (reporting), never web phase 22. Keyed off the
+				// selected discipline, so it holds with no radio adapter attached.
+				queueDoneEvt.CurrentPhase = 7
+			} else if phaseAllowed(req.Phases, 22) {
 				queueDoneEvt.CurrentPhase = 22
 			}
 		}
@@ -1013,6 +1019,7 @@ func (s *Server) runSingleTarget(ctx context.Context, scanCfg *config.Config, re
 		scanIntensity:      req.ScanIntensity,
 		specialists:        req.Specialists,
 		specialistMode:     req.SpecialistMode,
+		wirelessIface:      req.WirelessInterface,
 		targetAuth:         req.TargetAuth,
 		targetAuthB:        req.TargetAuthSecondary,
 		targetLogin:        req.TargetLogin,
@@ -1091,6 +1098,7 @@ func (s *Server) runDASTTarget(ctx context.Context, scanCfg *config.Config, req 
 		scanIntensity:      req.ScanIntensity,
 		specialists:        req.Specialists,
 		specialistMode:     req.SpecialistMode,
+		wirelessIface:      req.WirelessInterface,
 		targetAuth:         req.TargetAuth,
 		targetAuthB:        req.TargetAuthSecondary,
 		targetLogin:        req.TargetLogin,
@@ -1257,6 +1265,7 @@ func (s *Server) runWildcardTarget(ctx context.Context, scanCfg *config.Config, 
 			scanIntensity:      req.ScanIntensity,
 			specialists:        req.Specialists,
 			specialistMode:     req.SpecialistMode,
+			wirelessIface:      req.WirelessInterface,
 			targetAuth:         req.TargetAuth,
 			targetAuthB:        req.TargetAuthSecondary,
 			targetLogin:        req.TargetLogin,
@@ -1655,6 +1664,7 @@ func (s *Server) runWildcardTarget(ctx context.Context, scanCfg *config.Config, 
 				scanIntensity:        req.ScanIntensity,
 				specialists:          req.Specialists,
 				specialistMode:       req.SpecialistMode,
+				wirelessIface:        req.WirelessInterface,
 				targetAuth:           req.TargetAuth,
 				targetAuthB:          req.TargetAuthSecondary,
 				targetLogin:          req.TargetLogin,

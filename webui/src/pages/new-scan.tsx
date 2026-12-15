@@ -1,8 +1,9 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n";
 import {
   ChevronLeft,
+  Crosshair,
   FileText,
   ImageIcon,
   Loader2,
@@ -29,9 +30,13 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { PHASES } from "@/components/phase-progress";
 import { api } from "@/api/client";
-import { useAuthProfiles, useLLMSettings, useProviders, useStartScan } from "@/api/queries";
+import { useAuthProfiles, useLLMSettings, useProviders, useSpecialists, useStartScan } from "@/api/queries";
 import { cn } from "@/lib/utils";
-import type { LoginConfig } from "@/types/api";
+import {
+  SpecialistSelect,
+  type SpecialistSelection,
+} from "@/components/specialist-select";
+import type { LoginConfig, SpecialistProfile } from "@/types/api";
 
 // loginConfig builds a credential-login payload from the form fields, or
 // undefined when the login URL / username / password are not all supplied.
@@ -88,12 +93,48 @@ export default function NewScanPage() {
   const startScan = useStartScan();
   const llmQuery = useLLMSettings();
 
+  const [searchParams] = useSearchParams();
   const [targetsText, setTargetsText] = useState("");
   const [name, setName] = useState("");
   const [scanMode, setScanMode] = useState("single");
   const [reconMode, setReconMode] = useState<ActivityMode>("active");
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
+  // Optional deep-link preselect from the Specialist Assessments page, e.g.
+  // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–R
+  // and the mode to the known postures; absent/invalid params fall back to the
+  // empty default, so direct visits behave exactly as before.
+  const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>(() => {
+    const ids = (searchParams.get("specialists") ?? "")
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => /^[A-R]$/.test(s));
+    const modeRaw = (searchParams.get("specialist_mode") ?? "").toLowerCase();
+    const mode = ["passive", "active", "approval", "attended"].includes(modeRaw)
+      ? (modeRaw as SpecialistSelection["specialist_mode"])
+      : "";
+    return { specialists: Array.from(new Set(ids)), specialist_mode: mode };
+  });
+  // When launched from a Specialist Assessments card (/scans/new?specialists=…),
+  // surface the chosen discipline(s) up front using the real catalog so the page
+  // reads as a scoped assessment, not a generic web scan. Pure UI — the backend
+  // still enforces scope/safety from the submitted specialists[] + mode.
+  const specialistsQuery = useSpecialists();
+  const scopedProfiles = useMemo<SpecialistProfile[]>(() => {
+    const byId = new Map(
+      (specialistsQuery.data?.profiles ?? []).map((p) => [p.id, p] as const),
+    );
+    return specialistSel.specialists
+      .map((id) => byId.get(id))
+      .filter((p): p is SpecialistProfile => Boolean(p));
+  }, [specialistsQuery.data, specialistSel.specialists]);
+  const suggestedTarget = useMemo(() => {
+    for (const p of scopedProfiles) {
+      const m = p.local_test_target?.match(/https?:\/\/[^\s,)]+/);
+      if (m) return m[0];
+    }
+    return "";
+  }, [scopedProfiles]);
   const [selectedPhases, setSelectedPhases] = useState<number[]>([]);
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [model, setModel] = useState("");
@@ -230,6 +271,10 @@ export default function NewScanPage() {
         name: name.trim() || undefined,
         scan_mode: scanMode,
         instruction: instruction.trim() || undefined,
+        specialists: specialistSel.specialists.length
+          ? specialistSel.specialists
+          : undefined,
+        specialist_mode: specialistSel.specialist_mode || undefined,
         phases: selectedPhases.length ? selectedPhases : undefined,
         recon_mode: reconMode,
         scan_intensity: scanIntensity,
@@ -273,13 +318,95 @@ export default function NewScanPage() {
           <ChevronLeft className="h-3.5 w-3.5" /> {t("newScan.back")}
         </Button>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-balance">
-          {t("newScan.heading")}
+          {scopedProfiles.length
+            ? `Specialist Assessment — ${scopedProfiles
+                .map((p) => p.name)
+                .join(", ")}`
+            : t("newScan.heading")}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground text-pretty">
-          Configure target, scope, and methodology phases. Xalgorix orchestrates
-          recon and active probes, then synthesizes findings with the agent.
+          {scopedProfiles.length
+            ? "Launch a scoped assessment for the discipline below. These options configure the engagement; the agent's scope and safety restrictions stay enforced by the backend."
+            : "Configure target, scope, and methodology phases. Enigma Security orchestrates recon and active probes, then synthesizes findings with the agent."}
         </p>
       </div>
+
+      {scopedProfiles.length > 0 && (
+        <Card className="border-primary/40 bg-primary/[0.04]">
+          <CardContent className="space-y-4 p-4">
+            {scopedProfiles.map((p) => (
+              <div key={p.id} className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mono flex h-7 w-7 shrink-0 items-center justify-center rounded bg-primary/15 text-sm font-semibold text-primary">
+                    {p.id}
+                  </span>
+                  <span className="text-sm font-semibold">{p.name}</span>
+                  {p.execution_modes.map((m) => (
+                    <span
+                      key={m}
+                      title={
+                        m === "passive"
+                          ? "Backend-enforced floor"
+                          : "Agent-guided posture (not hard-enforced)"
+                      }
+                      className={cn(
+                        "rounded-sm border px-1 py-0.5 text-[10px]",
+                        m === "passive"
+                          ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                          : "border-border text-muted-foreground",
+                      )}
+                    >
+                      {m}
+                      {m === "passive" ? " ⚓" : ""}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">{p.role}</p>
+                {p.objectives.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground">
+                    {p.objectives.slice(0, 3).map((o, i) => (
+                      <li key={i}>{o}</li>
+                    ))}
+                  </ul>
+                )}
+                {p.mandatory_restrictions && (
+                  <p className="text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground">Scope:</span>{" "}
+                    {p.mandatory_restrictions}
+                  </p>
+                )}
+                {p.local_test_target && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-medium text-foreground">
+                      Suggested lab target:
+                    </span>
+                    <span className="mono text-muted-foreground">
+                      {p.local_test_target}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+            {suggestedTarget && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1"
+                  onClick={() => setTargetsText(suggestedTarget)}
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                  Use {suggestedTarget}
+                </Button>
+                <span className="text-[11px] text-muted-foreground">
+                  fills the target field with this discipline&apos;s local lab
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <form onSubmit={onSubmit} className="space-y-5">
         <Card>
@@ -337,12 +464,12 @@ export default function NewScanPage() {
               <span className="font-medium text-foreground">HAR capture</span>, or{" "}
               <span className="font-medium text-foreground">Postman collection</span>,{" "}
               <span className="font-medium text-foreground">Burp export</span>, or an{" "}
-              <span className="font-medium text-foreground">Android APK</span>. Xalgorix
+              <span className="font-medium text-foreground">Android APK</span>. Enigma Security
               seeds the scan with the target&apos;s real endpoints and parameters (and any captured
               session), so it tests the actual attack surface instead of relying on crawling. This
               is the single biggest boost to black-box coverage. You can attach{" "}
               <span className="font-medium text-foreground">multiple files at once</span> — e.g. a
-              Postman collection plus its environment — and Xalgorix resolves{" "}
+              Postman collection plus its environment — and Enigma Security resolves{" "}
               <code className="text-foreground">{"{{variables}}"}</code> and auth across them.
             </p>
             <div className="flex items-center gap-3">
@@ -863,6 +990,29 @@ export default function NewScanPage() {
                 through. Manage profiles under Settings → Providers.
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <ShieldCheck className="h-4 w-4" />
+              Specialists (A–R)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-[11px] text-muted-foreground">
+              Pick the penetration-testing discipline(s) that guide the agent, or
+              let it auto-detect from your instruction. Selection shapes the
+              agent's system prompt and preferred skills — scope and safety stay
+              enforced by the backend.
+            </p>
+            <SpecialistSelect
+              value={specialistSel}
+              onChange={setSpecialistSel}
+              instruction={instruction}
+              target={targetsText}
+            />
           </CardContent>
         </Card>
 

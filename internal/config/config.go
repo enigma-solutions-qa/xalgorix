@@ -1,4 +1,4 @@
-// Package config provides configuration management for Xalgorix.
+// Package config provides configuration management for Enigma Security.
 // All configuration is loaded from environment variables with XALGORIX_ prefix.
 package config
 
@@ -17,7 +17,7 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/scanheaders"
 )
 
-// Config holds all Xalgorix configuration.
+// Config holds all Enigma Security configuration.
 type Config struct {
 	// LLM settings
 	LLM                 string   // XALGORIX_LLM — provider-native model ID (for example, "gpt-5.6" or "zai-org/glm-4.5")
@@ -56,7 +56,7 @@ type Config struct {
 	// GeminiSafetyThreshold sets the HarmBlockThreshold applied to every
 	// adjustable safety category (harassment, hate speech, sexually explicit,
 	// dangerous content) on the NATIVE Gemini API path
-	// (generativelanguage.googleapis.com). Xalgorix is an authorized
+	// (generativelanguage.googleapis.com). Enigma Security is an authorized
 	// security-testing tool: Gemini's default filter classifies legitimate
 	// exploit payloads and offensive-security methodology as
 	// HARM_CATEGORY_DANGEROUS_CONTENT and blocks the response, which surfaces
@@ -380,7 +380,7 @@ type Config struct {
 
 	// ScanHeaders are operator-supplied custom HTTP headers ("Name: value")
 	// injected into all TARGET-facing scan traffic to identify an authorized
-	// Xalgorix run: the agent's HTTP client and, in each tool's own header
+	// Enigma Security run: the agent's HTTP client and, in each tool's own header
 	// syntax, the httpx, nuclei, curl and wget commands it runs. Built-in
 	// equivalent of Nuclei's -H/-header. Bug-bounty programs often require
 	// such a header (e.g. "X-Bug-Bounty: user"); it also lets a target's
@@ -881,7 +881,7 @@ func resolveDataDir(home string) (string, error) {
 
 // maybeEmitMigrationWarning emits a single WARN-level [MIGRATION] log line
 // when the binary is launched from a directory that looks like the legacy
-// $CWD-rooted Xalgorix workspace layout (notes.json, _schedules/,
+// $CWD-rooted Enigma Security workspace layout (notes.json, _schedules/,
 // vulnerabilities.json, or YYYY-MM-DD/scan-* output dirs) and the user has
 // not pinned the workspace via XALGORIX_DATA_DIR or XALGORIX_WORKSPACE.
 //
@@ -1130,7 +1130,7 @@ func defaultReadDenyList(home string) []string {
 	}
 }
 
-// scannerCredentialPaths lists the files where Xalgorix keeps its own
+// scannerCredentialPaths lists the files where Enigma Security keeps its own
 // credentials: the dotenv files load() reads at startup (dashboard
 // password, API tokens, provider keys), the provider key store and auth
 // profile store at the Data_Dir root, and the CLI credential files the

@@ -1,4 +1,4 @@
-// content.js — Xalgorix Page Agent content script.
+// content.js — Enigma Security Page Agent content script.
 // Injected into every page. Bundles discovery + controller capabilities.
 // Responds to commands from background.js via chrome.runtime.onMessage.
 //

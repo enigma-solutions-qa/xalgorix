@@ -12,7 +12,7 @@ tags:
 - spf-dkim-dmarc
 - phishing-readiness
 version: '1.0'
-author: Xalgorix specialist layer (L)
+author: Enigma Security specialist layer (L)
 license: Apache-2.0
 ---
 

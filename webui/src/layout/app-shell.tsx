@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
+import { GlobalStatusBar } from "@/components/status-bar";
 import { ConnectionBanner } from "@/components/connection-status";
 import { LegacyImportBanner } from "@/components/legacy-import-banner";
 import { CommandPalette } from "@/components/command-palette";
@@ -79,6 +80,7 @@ export function AppShell() {
           menuOpen={sidebarOpen}
           menuControls={MOBILE_NAV_ID}
         />
+        <GlobalStatusBar />
         <ConnectionBanner />
         <LegacyImportBanner />
         <main className="min-h-0 flex-1 overflow-y-auto">

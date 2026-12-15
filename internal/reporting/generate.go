@@ -158,7 +158,7 @@ type tableCol struct {
 //
 // Visual design: rounded, hairline-bordered cards on a dark canvas, a
 // small outline-icon language, and a page chrome (breadcrumb + footer)
-// repeated on every page. This mirrors the Xalgorix product's own report
+// repeated on every page. This mirrors the Enigma Security product's own report
 // mockups rather than being an original layout — see the design review
 // thread that produced it for the reference pages. The palette (colors,
 // severity coding) is unchanged from ThemePalette; only how it is applied
@@ -418,7 +418,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		pdf.SetX(marginX)
 		pdf.SetFont("Helvetica", "B", 7.5)
 		setColor(accent)
-		pdf.CellFormat(20, 5, "XALGORIX", "", 0, "L", false, 0, "")
+		pdf.CellFormat(40, 5, "ENIGMA SECURITY", "", 0, "L", false, 0, "")
 		pdf.SetFont("Helvetica", "", 7)
 		setColor(gray)
 		pdf.CellFormat(140, 5, "  |  AUTONOMOUS AI-POWERED SECURITY ASSESSMENT", "", 0, "L", false, 0, "")
@@ -696,7 +696,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	pdf.SetXY(marginX, 16)
 	pdf.SetFont("Helvetica", "B", 20)
 	setColor(white)
-	pdf.CellFormat(150, 8, "Xalgorix", "", 1, "L", false, 0, "")
+	pdf.CellFormat(150, 8, "Enigma Security", "", 1, "L", false, 0, "")
 	pdf.SetX(marginX)
 	pdf.SetFont("Helvetica", "", 8.5)
 	setColor(gray)
@@ -798,7 +798,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	pdf.Ln(6)
 	pdf.SetFont("Helvetica", "B", 9)
 	setColor(accent)
-	pdf.CellFormat(20, 5, "XALGORIX", "", 0, "L", false, 0, "")
+	pdf.CellFormat(40, 5, "ENIGMA SECURITY", "", 0, "L", false, 0, "")
 	pdf.SetFont("Helvetica", "", 8)
 	setColor(gray)
 	pdf.CellFormat(160, 5, "  |  AUTONOMOUS AI-POWERED SECURITY ASSESSMENT", "", 1, "L", false, 0, "")
@@ -949,15 +949,32 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	newPage()
 	pageHeader("Testing Methodology", "Testing Methodology", accent)
 
+	wireless := scan.WirelessMethodology || scan.WirelessInterface != ""
+
 	pdf.SetFont("Helvetica", "", 9)
 	setColor(white)
 	pdf.SetX(marginX)
-	pdf.MultiCell(cardW, 4.5, "Xalgorix follows a comprehensive 22-phase penetration testing methodology "+
-		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent "+
-		"with tool access to terminal, browser, and specialized security utilities.", "", "L", false)
+	blurb := "Enigma Security follows a comprehensive 22-phase penetration testing methodology " +
+		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent " +
+		"with tool access to terminal, browser, and specialized security utilities."
+	if wireless {
+		blurb = "Enigma Security assesses Wi-Fi/Bluetooth with a dedicated 7-phase wireless methodology. " +
+			"W1-W3 are a passive, read-only posture pass (RF discovery; encryption/authentication posture; " +
+			"deauth/exposure analysis). W4-W5 are attended active validation, run only on explicit per-BSSID " +
+			"operator approval. W6 covers Bluetooth; W7 is reporting."
+		if iface := strings.TrimSpace(scan.WirelessInterface); iface != "" {
+			blurb += " Radio commands run on the operator-selected adapter (" + iface + ") via an isolated wireless sidecar."
+		} else {
+			blurb += " No radio adapter was attached for this assessment, so the passive RF phases are reported as not assessable and the active RF phases as requiring an adapter."
+		}
+	}
+	pdf.MultiCell(cardW, 4.5, blurb, "", "L", false)
 	pdf.Ln(5)
 
 	rows := MethodologyRows(scan)
+	if wireless {
+		rows = WirelessMethodologyRows(scan)
+	}
 	statusColor := func(status string) ([3]int, [3]int) {
 		// marker color, text color
 		switch status {
@@ -985,6 +1002,9 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		pdf.CellFormat(4, 5, "|", "", 0, "L", false, 0, "")
 		setColor(textCol)
 		label := fmt.Sprintf("Phase %d: %s", p.Num, p.Name)
+		if wireless {
+			label = fmt.Sprintf("W%d: %s", p.Num, p.Name)
+		}
 		if p.Reason != "" {
 			label += " — " + p.Reason
 		}
@@ -1448,13 +1468,13 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	newPage()
 	pageHeader("Disclaimer", "Legal", red)
 
-	disclaimer := `This penetration test was conducted by Xalgorix, an autonomous AI-powered security assessment tool. The findings in this report are based on automated testing and manual verification where possible.
+	disclaimer := `This penetration test was conducted by Enigma Security, an autonomous AI-powered security assessment tool. The findings in this report are based on automated testing and manual verification where possible.
 
 IMPORTANT NOTICES:
 
 * Scope: This assessment was limited to the target systems explicitly listed in this report. Any systems or services outside the defined scope were not tested.
 
-* False Positives: While Xalgorix attempts to verify findings before reporting, some findings may require manual validation. We recommend validating all critical and high-severity findings before taking remediation actions.
+* False Positives: While Enigma Security attempts to verify findings before reporting, some findings may require manual validation. We recommend validating all critical and high-severity findings before taking remediation actions.
 
 * Limitations: Automated testing cannot discover all vulnerabilities. Manual testing, code review, and other complementary security activities are recommended for comprehensive security coverage.
 
@@ -1464,8 +1484,7 @@ IMPORTANT NOTICES:
 
 * Remediation: For any vulnerabilities found, follow industry best practices for remediation. Consult with security professionals for complex vulnerabilities.
 
-Generated by Xalgorix - Autonomous AI Pentesting Engine
-https://github.com/xalgorix/xalgorix`
+Generated by Enigma Security - Autonomous AI Pentesting Engine`
 
 	pdf.SetFont("Helvetica", "", 10)
 	setColor(white)

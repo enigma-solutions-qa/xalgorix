@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# redeploy.sh — Rebuild (or pull) the Xalgorix image and recreate the dashboard
+# redeploy.sh — Rebuild (or pull) the Enigma Security image and recreate the dashboard
 # container IN PLACE, without losing your login or your data.
 #
 # Why this exists

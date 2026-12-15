@@ -64,6 +64,7 @@ func (s *Server) freshScanRecordForSession(sess *scanSession, startedAt string) 
 		LogoPath:                 sess.logoPath,
 		Phases:                   append([]int(nil), sess.phases...),
 		CurrentPhase:             firstSelectedPhase(sess.phases),
+		WirelessInterface:        sess.wirelessIface,
 		WorkStarted:              true,
 	}
 }

@@ -10,7 +10,7 @@ import "fmt"
 // the dashboard's own listener is still protected by the scope guard.
 func localScopeRule(allowLocal bool) string {
 	if allowLocal {
-		return "**LOCAL TARGETS ARE IN SCOPE (self-hosted mode):** This installation is configured to test locally-hosted apps. If the target above is a loopback/localhost/private/link-local address, it IS your intended target — test it fully. The one thing you must never touch is the Xalgorix dashboard's own listener."
+		return "**LOCAL TARGETS ARE IN SCOPE (self-hosted mode):** This installation is configured to test locally-hosted apps. If the target above is a loopback/localhost/private/link-local address, it IS your intended target — test it fully. The one thing you must never touch is the Enigma Security dashboard's own listener."
 	}
 	return "**⛔ STRICTLY FORBIDDEN — NEVER scan these (they are the local server, NOT the target):**\n" +
 		"- 127.0.0.1, localhost, 0.0.0.0, ::1 (loopback addresses)\n" +
