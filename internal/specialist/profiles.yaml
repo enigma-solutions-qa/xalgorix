@@ -251,6 +251,7 @@ profiles:
   - id: D
     name: Bluetooth and BLE Security
     slug: bluetooth-security
+    disciplines: [bluetooth]
     status: gap
     default_mode: attended
     role: >
