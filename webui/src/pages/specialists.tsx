@@ -195,7 +195,8 @@ function SpecialistCard({
                   title={
                     p.caps_wired
                       ? "A typed capability layer is wired for this discipline"
-                      : "No typed capabilities wired yet (free-form tooling only)"
+                      : p.caps_note ||
+                        "No typed capabilities wired yet (free-form tooling only)"
                   }
                 >
                   {p.caps_wired ? "typed caps: yes" : "typed caps: no"}

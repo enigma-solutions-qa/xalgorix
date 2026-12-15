@@ -426,6 +426,9 @@ export interface SpecialistProfile {
   // this discipline. Independent of status — a "thin" discipline can be wired;
   // only O (AI/LLM) is caps_wired=false today.
   caps_wired: boolean;
+  // caps_note: present when caps_wired is false — explains why (engagement-hosted,
+  // e.g. Red Team, or not yet implemented). Keeps "typed caps: no" from misreading.
+  caps_note?: string;
   default_mode: string;
   role: string;
   objectives: string[];

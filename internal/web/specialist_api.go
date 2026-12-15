@@ -27,7 +27,11 @@ type specialistProfileDTO struct {
 	// registered for this discipline, derived from the capability registry so it
 	// cannot drift from the catalog. Distinct from Status: a "thin" discipline
 	// (K/Q/R) still has caps wired; only O (AI/LLM) is caps_wired=false today.
-	CapsWired             bool     `json:"caps_wired"`
+	CapsWired bool `json:"caps_wired"`
+	// CapsNote explains a caps_wired=false so "typed caps: no" never reads as
+	// "broken/empty": either the caps are reached via the discipline's engagement
+	// (e.g. S / Red Team), or none is implemented yet. Empty when CapsWired.
+	CapsNote              string   `json:"caps_note,omitempty"`
 	DefaultMode           string   `json:"default_mode"`
 	Role                  string   `json:"role"`
 	Objectives            []string `json:"objectives"`
@@ -75,6 +79,20 @@ func specialistExecutionModeList() []executionModeDTO {
 	return out
 }
 
+// specialistCapsNote explains why a discipline shows caps_wired=false: either its
+// typed caps are hosted on its engagement rather than its profile (e.g. S / Red
+// Team — an emulate engagement whose rt_inventory/rt_c2 live under the redteam
+// policy discipline, see internal/capability/redteam.go), or none is implemented
+// yet. Honest so "typed caps: no" never reads as "the discipline is broken/empty".
+func specialistCapsNote(id string) string {
+	for _, c := range capability.All() {
+		if c.Category == id {
+			return "typed caps exist for this discipline but are reached via its engagement, not surfaced on the profile"
+		}
+	}
+	return "no typed capability implemented yet"
+}
+
 func buildSpecialistCatalogDTO(cat *specialist.Catalog) specialistCatalogDTO {
 	out := specialistCatalogDTO{
 		Version:        cat.Version,
@@ -94,12 +112,17 @@ func buildSpecialistCatalogDTO(cat *specialist.Catalog) specialistCatalogDTO {
 				break
 			}
 		}
+		capsNote := ""
+		if !capsWired {
+			capsNote = specialistCapsNote(p.ID)
+		}
 		out.Profiles = append(out.Profiles, specialistProfileDTO{
 			ID:                    p.ID,
 			Name:                  p.Name,
 			Slug:                  p.Slug,
 			Status:                p.Status,
 			CapsWired:             capsWired,
+			CapsNote:              capsNote,
 			DefaultMode:           p.DefaultMode,
 			Role:                  collapseWS(p.Role),
 			Objectives:            p.Objectives,

@@ -2,8 +2,10 @@ package capability
 
 // catalog.go indexes the implemented capabilities so the wiring layer can map a
 // profile's declared capability refs (profiles.yaml) to their implementations.
-// Only Category B (network) is implemented in the pilot; other disciplines are
-// added here as they land per the migration plan.
+// All disciplines A–S are implemented here (the capability files registered in
+// All() below). A specialist profile surfaces a subset of these via its
+// `capabilities:` refs; some (e.g. Red Team / S) are reached via an engagement
+// rather than a profile, so they are registered but not profile-surfaced.
 
 // All returns every implemented capability, in registration order.
 func All() []*Capability {
