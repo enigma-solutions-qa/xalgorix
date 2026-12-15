@@ -347,6 +347,28 @@ func (a *Agent) shouldBlockForShellCutover(toolName string, toolArgs map[string]
 	switch strings.ToLower(strings.TrimSpace(toolName)) {
 	case "terminal_execute", "batch_exec":
 		return true, "the free-form shell is disabled for this specialist engagement (capability cutover); use the typed capabilities surfaced for this discipline (e.g. net_host_discovery, net_port_scan, net_dns_enum, net_tls_assess) instead of terminal_execute"
+	case "python_action":
+		// python_action is dual-use: the engagement legitimately needs it for
+		// LOCAL data processing (parsing artifacts, reshaping JSON), so it is NOT
+		// schema-hidden. But under the cutover it must not become a back door to
+		// the free-form shell or an untyped network reach into the target. Refuse
+		// only when the code pulls in a subprocess/shell or a network client; pure
+		// open()/pathlib/json.load scripts still run. This keeps the cutover's
+		// invariant true — the typed capabilities are the only reach INTO the
+		// target — without breaking local parsing. (browser_action/page_agent
+		// drive a browser and cannot run shell commands; they are gated by the
+		// out-of-scope guard, not here. See DESIGN_SPEC §9.)
+		code := strings.ToLower(toolArgs["code"] + " " + toolArgs["script"])
+		shellOrNetMarkers := []string{
+			"subprocess", "os.system", "popen(", "os.exec", "pty.spawn",
+			"commands.getoutput", "requests", "urllib", "http.client",
+			"httpx", "socket", "asyncio.open_connection",
+		}
+		for _, m := range shellOrNetMarkers {
+			if strings.Contains(code, m) {
+				return true, "python_action may not spawn a subprocess/shell or open a network connection under this specialist engagement (capability cutover); use the typed capabilities surfaced for this discipline, or a data-only python_action (open/pathlib/json) for local parsing"
+			}
+		}
 	}
 	return false, ""
 }

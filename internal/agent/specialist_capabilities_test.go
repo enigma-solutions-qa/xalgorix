@@ -72,6 +72,30 @@ func TestRegisterSpecialistCapabilitiesHideShell(t *testing.T) {
 	if blocked, _ := aOn.shouldBlockForShellCutover("net_port_scan", nil); blocked {
 		t.Errorf("cutover ON: typed capability net_port_scan must NOT be refused")
 	}
+	// python_action is the other code-exec channel: under the cutover it must be
+	// refused when it reaches for a subprocess/shell or the network, but must stay
+	// allowed for local data processing (otherwise the cutover would break legit
+	// artifact parsing). Guards the "typed capabilities are the ONLY reach into the
+	// target" invariant (DESIGN_SPEC §9).
+	for _, bad := range []map[string]string{
+		{"code": "import subprocess; subprocess.run(['nmap','-sV','10.0.0.1'])"},
+		{"code": "import os; os.system('nikto -h http://target')"},
+		{"code": "import requests; requests.get('http://target/admin')"},
+		{"code": "import socket; socket.create_connection(('target',445))"},
+		{"script": "import urllib.request; urllib.request.urlopen('http://target')"},
+	} {
+		if blocked, _ := aOn.shouldBlockForShellCutover("python_action", bad); !blocked {
+			t.Errorf("cutover ON: python_action reaching subprocess/shell/network must be refused: %v", bad)
+		}
+	}
+	for _, ok := range []map[string]string{
+		{"code": "import json; d=json.load(open('/data/scan.json')); print(len(d))"},
+		{"code": "import pathlib; print(sorted(pathlib.Path('/data').glob('*.txt')))"},
+	} {
+		if blocked, _ := aOn.shouldBlockForShellCutover("python_action", ok); blocked {
+			t.Errorf("cutover ON: data-only python_action must stay allowed: %v", ok)
+		}
+	}
 	if _, ok := regOn.Get("terminal_execute"); !ok {
 		t.Errorf("cutover ON: terminal_execute must stay registered/executable, only schema-hidden")
 	}
@@ -97,6 +121,9 @@ func TestRegisterSpecialistCapabilitiesHideShell(t *testing.T) {
 	}
 	if blocked, _ := aOff.shouldBlockForShellCutover("terminal_execute", nil); blocked {
 		t.Errorf("shadow mode: terminal_execute must NOT be refused")
+	}
+	if blocked, _ := aOff.shouldBlockForShellCutover("python_action", map[string]string{"code": "import subprocess; subprocess.run(['nmap'])"}); blocked {
+		t.Errorf("shadow mode: python_action must NOT be refused when the cutover is disarmed")
 	}
 }
 
