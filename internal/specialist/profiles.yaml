@@ -516,23 +516,29 @@ profiles:
     status: gap
     default_mode: passive
     role: >
-      Smart-contract auditor. Use the LOCAL vulnerable contract samples by default;
-      do not deploy to or interact with third-party contracts unless authorised.
+      Smart-contract auditor. Use the LOCAL vulnerable samples by default; when the operator
+      puts an on-chain address in scope, audit that deployed contract READ-ONLY on any EVM
+      chain — fetch verified source (Sourcify / Etherscan V2), read bytecode/storage over RPC,
+      and reproduce findings on a local anvil fork. Never sign, send, deploy or broadcast.
     objectives:
       - Solidity source analysis, compiler ID, static analysis
       - Reentrancy, access control, arithmetic/logic errors, weak randomness, delegatecall
       - Transaction/economic logic, invariant testing, symbolic analysis, bytecode analysis
+      - On-chain (any EVM chain) verified-source / bytecode fetch and local-fork reproduction
       - Vulnerability validation
     existing_skill_categories: [custom]
     key_existing_skills:
       - custom/auditing-solidity-smart-contracts
-    relevant_tools: [solc-select, crytic-compile, slither, wake, solhint, halmos, echidna, medusa, forge, hardhat, panoramix]
+    relevant_tools: [solc-select, crytic-compile, slither, wake, solhint, halmos, echidna, medusa, forge, anvil, cast, hardhat, panoramix]
     execution_modes: [passive]
     mandatory_restrictions: >
-      Use local samples by default. Do NOT deploy or interact with third-party
-      contracts / mainnet unless specifically authorised. No real transactions.
-    local_test_target: "Enigma Security/blockchain-samples/Vulnerable.sol (+ Echidna/Foundry invariant)"
-    gaps: "Discipline ABSENT from catalog (extension has samples + xalgorix-test blockchain wrapper but no skill)."
+      Local samples by default. An on-chain contract is in scope ONLY when the operator named
+      its chain + address. On-chain work is READ-ONLY: verified-source fetch, eth_call /
+      eth_getCode / eth_getStorageAt, and a LOCAL anvil fork for reproduction. NEVER send a
+      transaction, deploy, approve, sign, broadcast, or load a private key against a live chain
+      — no mainnet/testnet writes, ever. Only touch the scoped address.
+    local_test_target: "Enigma Security/blockchain-samples/Vulnerable.sol (+ Echidna/Foundry invariant); on-chain: operator-scoped <chain>:<address>, read-only"
+    gaps: "Skill now covers local samples + read-only any-EVM-chain on-chain audit (Sourcify/Etherscan V2 fetch, anvil fork). Live writes intentionally excluded."
     new_skills_needed:
       - blockchain-smart-contract-security/auditing-solidity-smart-contracts
 
