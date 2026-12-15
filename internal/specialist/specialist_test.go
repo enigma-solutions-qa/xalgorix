@@ -194,8 +194,8 @@ func TestPolicyKeyedOnDisciplineNotLetter(t *testing.T) {
 			t.Errorf("tool %q is listed under both wifi and bluetooth", w)
 		}
 	}
-	r, _ := cat.Lookup("R")
-	if len(r.Disciplines) != 0 || r.Engagement != "emulate" || !pol.Engagements["emulate"].Attended {
+	s, _ := cat.Lookup("S")
+	if len(s.Disciplines) != 0 || s.Engagement != "emulate" || !pol.Engagements["emulate"].Attended {
 		t.Errorf("red team must be the attended engagement 'emulate', not a discipline")
 	}
 	b, _ := cat.Lookup("B")
