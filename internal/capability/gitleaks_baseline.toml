@@ -1,0 +1,65 @@
+# xalgorix baseline gitleaks ruleset.
+#
+# The gitleaks build shipped in the image reports NO findings with its default
+# (embedded) config — an explicit --config is required for it to detect anything.
+# The secret_gitleaks capability passes THIS file via --config so detection does
+# not depend on the build's embedded defaults. Keep it high-signal: well-known
+# provider token shapes plus a conservative generic assignment rule.
+#
+# Format: gitleaks v8 config. Each rule needs id + description + regex.
+title = "xalgorix baseline secrets"
+
+[[rules]]
+id = "aws-access-key-id"
+description = "AWS Access Key ID"
+regex = '''\b(A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b'''
+
+[[rules]]
+id = "aws-secret-access-key"
+description = "AWS Secret Access Key (assignment)"
+regex = '''(?i)aws_?(secret)?_?(access)?_?key\s*[:=]\s*['"]?[A-Za-z0-9/+=]{40}['"]?'''
+
+[[rules]]
+id = "github-pat"
+description = "GitHub Personal Access Token"
+regex = '''\bghp_[0-9A-Za-z]{36}\b'''
+
+[[rules]]
+id = "github-fine-grained-pat"
+description = "GitHub Fine-Grained PAT"
+regex = '''\bgithub_pat_[0-9A-Za-z_]{82}\b'''
+
+[[rules]]
+id = "gitlab-pat"
+description = "GitLab Personal Access Token"
+regex = '''\bglpat-[0-9A-Za-z\-_]{20}\b'''
+
+[[rules]]
+id = "slack-token"
+description = "Slack Token"
+regex = '''\bxox[baprs]-[0-9A-Za-z-]{10,48}\b'''
+
+[[rules]]
+id = "google-api-key"
+description = "Google API Key"
+regex = '''\bAIza[0-9A-Za-z\-_]{35}\b'''
+
+[[rules]]
+id = "stripe-secret-key"
+description = "Stripe Secret Key"
+regex = '''\b(sk|rk)_(live|test)_[0-9A-Za-z]{24,}\b'''
+
+[[rules]]
+id = "private-key"
+description = "Private Key block"
+regex = '''-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----'''
+
+[[rules]]
+id = "jwt"
+description = "JSON Web Token"
+regex = '''\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b'''
+
+[[rules]]
+id = "generic-secret-assignment"
+description = "Generic secret/API-key/password assignment"
+regex = '''(?i)\b(api[_-]?key|secret|token|passwd|password)\b\s*[:=]\s*['"][0-9A-Za-z\-_./+=]{12,}['"]'''

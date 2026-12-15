@@ -33,11 +33,24 @@ func AppSecCapabilities() []*Capability {
 		{
 			ID: "appsec.secret_scan", ToolName: "secret_gitleaks", Discipline: "appsec", Category: "J",
 			Title:       "Secret detection",
-			Description: "Detect committed secrets/credentials (gitleaks). Read-only; reports rule/file/line only, never the secret value.",
+			Description: "Detect secrets/credentials in a source tree (gitleaks). Read-only; reports rule/file/line only, never the secret value.",
 			Inputs:      srcPathInput(), TargetInput: "", Effect: ReadOnly, Mode: Passive,
 			Prereqs: []Prereq{{Kind: PrereqTarget, Detail: "accessible source is required"}},
 			Adapter: func(in map[string]string) ([]string, error) {
-				return []string{"gitleaks", "detect", "--source", in["path"], "--report-format", "json", "--report-path", "/dev/stdout", "--no-banner"}, nil
+				// `dir` (not the deprecated `detect`) scans the working tree, so a
+				// non-git source dir is scanned too. `--config` supplies our baseline
+				// ruleset because the image's gitleaks build reports nothing with its
+				// embedded defaults. `--exit-code 0` so a found secret is read from the
+				// JSON report, not inferred from the process exit code.
+				cfg, err := gitleaksConfigPath()
+				if err != nil {
+					return nil, err
+				}
+				// `--report-path -` (dash) is gitleaks' documented stdout sink; the
+				// older `/dev/stdout` form silently yields EMPTY stdout in this build
+				// (the report is written but never reaches the pipe), which read as
+				// "clean" — the false negative being fixed here.
+				return []string{"gitleaks", "dir", in["path"], "--config", cfg, "--report-format", "json", "--report-path", "-", "--no-banner", "--exit-code", "0"}, nil
 			},
 			Normalize: normalizeGitleaks,
 		},

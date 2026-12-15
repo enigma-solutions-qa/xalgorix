@@ -52,7 +52,14 @@ func RevengCapabilities() []*Capability {
 			Inputs:      binPathInput("Path to the binary to extract strings from"), TargetInput: "", Effect: ReadOnly, Mode: Passive,
 			Prereqs: binPathPrereq(),
 			Adapter: func(in map[string]string) ([]string, error) {
-				return []string{"floss", "--no-static", in["path"]}, nil
+				// `-q` (quiet) keeps floss's progress chatter off stdout; no
+				// `--no static` — embedded IOCs (URLs/IPs/API names) live in the
+				// STATIC strings normalizeStringIntel scans, so all string types
+				// are emitted (static + stack + tight + decoded). The earlier
+				// `--no-static` was both an invalid flag (floss wants `--no static`)
+				// and counterproductive, so floss errored and the cap read empty
+				// output as "clean" — a false negative.
+				return []string{"floss", "-q", in["path"]}, nil
 			},
 			Normalize: normalizeStringIntel,
 		},
