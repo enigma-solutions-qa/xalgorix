@@ -9,6 +9,7 @@ package capability
 func All() []*Capability {
 	var caps []*Capability
 	caps = append(caps, NetworkCapabilities()...)       // B
+	caps = append(caps, BluetoothCapabilities()...)     // D (Bluetooth & BLE, attended/approval)
 	caps = append(caps, DocumentCapabilities()...)      // H (PDF & Document, benign-only)
 	caps = append(caps, ExploitLookupCapabilities()...) // exploitation (read-only exploit lookup)
 	return caps

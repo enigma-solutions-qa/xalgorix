@@ -123,6 +123,10 @@ engagement_policy:
       attended: true
       exploitation: attended
       tools: [bluetoothctl, hcitool, btmgmt, btscanner, bluelog, bluesnarfer, spooftooph, redfang, crackle, ubertooth-util]
+      capabilities:
+        hci_scan:       { engagement: recon }
+        gatt_enum:      { engagement: scan }
+        pairing_assess: { engagement: exploit }
     cloud:         { engagements: [recon, assess, exploit], exploitation: attended }
     container:     { engagements: [scan, assess, analyze] }
     mobile:        { engagements: [analyze, assess] }
@@ -253,7 +257,7 @@ profiles:
     name: Bluetooth and BLE Security
     slug: bluetooth-security
     disciplines: [bluetooth]
-    status: gap
+    status: partial
     default_mode: attended
     role: >
       Bluetooth / BLE security assessor. Discover and assess Bluetooth Classic and
@@ -277,6 +281,14 @@ profiles:
     gaps: "Split from Wi-Fi (2026-12-14); dedicated Bluetooth/BLE methodology ABSENT."
     new_skills_needed:
       - bluetooth-security/assessing-bluetooth-and-ble-security
+    # Typed capability layer (schema v2). Hardware-dependent, ATTENDED-ONLY.
+    # Implemented in internal/capability (bluetooth.go). Discovery/enumeration are
+    # read-only/attended; the pairing/encryption assessment is intrusive and
+    # approval-gated. A missing adapter -> not_assessable; none auto-fires.
+    capabilities:
+      - { id: bluetooth.hci_scan,       tool: bt_hci_scan,       effect: read-only, mode: attended, prereqs: [hardware] }
+      - { id: bluetooth.gatt_enum,      tool: bt_gatt_enum,      effect: read-only, mode: attended, prereqs: [hardware, device] }
+      - { id: bluetooth.pairing_assess, tool: bt_pairing_assess, effect: intrusive, mode: approval, prereqs: [hardware, device] }
 
   - id: E
     name: Cloud, Kubernetes and Container Security

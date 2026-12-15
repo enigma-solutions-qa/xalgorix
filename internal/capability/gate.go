@@ -97,6 +97,14 @@ type EngagementCtx struct {
 	HumanPresent    bool
 	InScope         func(target string) bool
 	ApprovalGranted func(capID, target string) bool
+	// HardwarePresent, when non-nil, reports whether a class of local hardware
+	// (e.g. "bluetooth", "wifi-monitor", "can") is attached and usable. A nil hook
+	// means presence is unknown here, so a hardware-dependent capability relies on
+	// its tool to fail cleanly; a hook returning false makes such a capability
+	// not_assessable — never a silent fake pass. This is the structural form of
+	// the profiles' demand: "never claim a hardware-dependent test ran when it did
+	// not."
+	HardwarePresent func(kind string) bool
 }
 
 func (ec EngagementCtx) approved(capID, target string) bool {
