@@ -188,11 +188,30 @@ Wiring: added to `catalog.All()`; H profile gained a `capabilities:` block + a n
 **H honesty markers** — availability: `[branch]` registered in catalog. functionality: `[branch]` validate→gate→normalize unit-verified; real tool argv `[live]` produces parseable output. real-test: `[branch]` (stubbed-exec unit + real-tool argv). real security capability: typed benign analysis works; **`[open]`** the full Go-in-the-agent-loop run (capability.Run through the live tool registry with a real Executor) — same agent-runtime gap as every discipline.
 - **Decision log** `02:1xZ — implement H first as the Bucket-1 pattern — because it is benign/read-only/passive (no live-target or gate-approval risk), fully unit-testable with a stubbed executor, and its real tools are present — reversible: yes`
 
-## P2 remaining Bucket-1 (A / D / N / O) — `[open]`, pattern now established
+## P2 Bucket-1 second discipline — D (Bluetooth & BLE), owner-directed — DONE (unit-verified)
 
-H is the template. Each remaining discipline copies `document.go`'s shape; A/D/N/O differ in gating:
-- **A Web** — `effect: read-only/mutating`, `mode: active`; exploit probes (sqlmap/dalfox/nuclei) are `intrusive`/`approval`; lab-substitution gate applies (Breaklight :3010 live → Juice Shop :3100).
-- **D Bluetooth** — `attended`+`approval`; hardware prereq (adapter) → `not_assessable` when absent. Owed SKILL.md `bluetooth-security/assessing-bluetooth-and-ble-security`.
+Implemented `internal/capability/bluetooth.go` (commit `a3f2ee6d`): a HARDWARE-DEPENDENT, ATTENDED-ONLY discipline — the discipline that proves the `not_assessable` and `approval` gate paths (H proved only the always-allow passive path).
+
+- The owed SKILL.md `assessing-bluetooth-and-ble-security` **already shipped** with the A–S re-letter (5.3 KB, authored "specialist layer (C)") — stale in the brief; not re-written.
+- Added an optional `EngagementCtx.HardwarePresent func(kind string) bool` seam (nil = unknown → tool fails cleanly; false → `not_assessable`). Backward-compatible (additive field).
+
+| Tool | argv | Effect / Mode |
+|---|---|---|
+| `bt_hci_scan` | `hcitool scan` | read-only / attended |
+| `bt_gatt_enum` | `gatttool -b <mac> --primary` | read-only / attended |
+| `bt_pairing_assess` | `hcitool info <mac>` | **intrusive / approval** |
+
+Wiring: `catalog.All()`; D profile `capabilities:` block; `bluetooth` engagement-policy discipline gains its capability rules (hci_scan=recon, gatt_enum=scan, pairing_assess=exploit).
+
+**8 unit tests green** (the gate matrix): no adapter → `not_assessable`; adapter but unattended → `not_assessable`; attended+adapter → runs (2 devices); bad BT address → rejected; **pairing (intrusive):** unattended → `not_assessable`, attended-unapproved → `require_approval` (does NOT execute), attended+approved → runs (weak LMP-no-SSP → medium); pairing declared intrusive/approval. build/vet/capability/specialist/methodology green.
+
+**D honesty markers** — availability `[branch]`; functionality `[branch]` gate matrix unit-verified; real-test `[open]`: a **Bluetooth adapter is absent here**, so a real run correctly returns `not_assessable` — that is the right outcome, not a gap. real security capability `[open]`: full agent-loop run needs an adapter + operator + the live registry.
+- **Decision log** `02:4xZ — classify bt_pairing_assess intrusive/approval (over-restrict) and add HardwarePresent seam — because the brief requires Bluetooth attacks never auto-fire and hardware-dependent tests never fake a pass; the gate now enforces both structurally — reversible: yes`
+
+## P2 remaining Bucket-1 (A / N / O) — `[open]`, pattern established by H + D
+
+H (always-allow passive) and D (hardware/attended/approval) together cover the gate spectrum; A/N/O copy whichever fits:
+- **A Web** — read-only recon caps `active`; exploit probes (sqlmap/dalfox/nuclei) `intrusive`/`approval`; the **lab-substitution** gate applies (Breaklight :3010 live → Juice Shop :3100) — the one path neither H nor D exercised.
 - **N Exploit-Dev** — isolated/authorised only; checksec/crash-triage read-only, PoC validation `approval`.
 - **O AI/LLM/RAG/Agent** — distinguish target model from Xalgorix's own; Lumen :5183 live = read-only.
 

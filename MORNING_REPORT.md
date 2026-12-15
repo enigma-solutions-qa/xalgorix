@@ -14,8 +14,9 @@ Then, on your "land + start P2" go-ahead, I **landed the A–S re-letter** into 
 
 ### Continuation update (land + P2)
 - **A–S landed** `overnight/integration` → 19 disciplines (C=Wi-Fi `201..`, **D=Bluetooth `1801..`**, H=PDF&Document `601..`, **R=Blockchain**, S=Red Team). `wifi-bt-split` cherry-picked clean, build/vet/core-tests green before ff. Shared `feat/wifi-bt-split` ref unchanged.
-- **H implemented** `internal/capability/document.go` — `doc_pdf_metadata` (exiftool), `doc_pdf_active_content` (pdfid), `doc_pdf_structure` (qpdf --check), `doc_pdf_security` (qpdf --show-encryption). Read-only/passive artifact analysers (no live-host reach), benign-only. Registered in `catalog.All()`; H profile + a new `document` engagement-policy discipline. **9 unit tests green**; real-tool argv verified in `xalgorix-extended`. Commits `2bd19574` (H) on top of the A–S land.
-- **Still `[open]`:** Bucket-1 A/D/N/O (H is now the copy-me template; per-discipline gating notes in `OVERNIGHT_LOG.md`), the Go-in-the-agent-loop run (needs the live tool registry + a capable model), reporting rebase, live swap.
+- **H implemented** (`2bd19574`) `internal/capability/document.go` — four read-only/passive PDF analysers (no live-host reach), benign-only. **9 unit tests green**; real-tool argv verified in `xalgorix-extended`. Proves the always-allow passive gate path.
+- **D implemented** (`a3f2ee6d`) `internal/capability/bluetooth.go` — `bt_hci_scan`/`bt_gatt_enum` (read-only/attended), `bt_pairing_assess` (**intrusive/approval**). Added an optional `EngagementCtx.HardwarePresent` seam so a missing adapter → `not_assessable`. **8 unit tests green** proving the full gate matrix (no-adapter/unattended → not_assessable; intrusive unapproved → require_approval, never executes; approved → runs). The owed SKILL.md already shipped with the A–S re-letter. No BT adapter here, so a real run correctly returns `not_assessable` (right outcome, not a gap).
+- **Still `[open]`:** Bucket-1 **A/N/O** (H+D now span the gate spectrum as copy-me templates; A adds the lab-substitution path; notes in `OVERNIGHT_LOG.md`), the Go-in-the-agent-loop run (needs the live tool registry + a capable model), reporting rebase, live swap.
 
 Everything else requiring cross-branch integration, a lab-image rebuild, or a capable LLM is handed to you below with exact commands.
 
