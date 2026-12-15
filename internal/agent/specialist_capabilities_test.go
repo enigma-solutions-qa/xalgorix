@@ -101,8 +101,12 @@ func TestRegisterSpecialistCapabilitiesHideShell(t *testing.T) {
 }
 
 // TestRegisterSpecialistCapabilitiesNoop verifies the method is inert when no
-// specialist is selected, and for a selected discipline that has no implemented
-// capabilities yet (e.g. H) — so non-pilot scans are unchanged.
+// specialist is selected, and for a selected profile that has no typed
+// capabilities (profile S, Red Team — an engagement, not a discipline, with an
+// empty capability set by design) — so non-capability scans are unchanged.
+// NOTE: this previously pointed at H, but after the capability fan-out H
+// (Document) has implemented doc_pdf_* capabilities; S is now the canonical
+// no-capability profile.
 func TestRegisterSpecialistCapabilitiesNoop(t *testing.T) {
 	reg := tools.NewRegistry()
 	(&Agent{}).registerSpecialistCapabilities(reg) // no specialists, nil scanCtx
@@ -111,9 +115,9 @@ func TestRegisterSpecialistCapabilitiesNoop(t *testing.T) {
 	}
 
 	reg2 := tools.NewRegistry()
-	a := &Agent{specialists: []string{"H"}, scanCtx: &scanctx.ScanContext{ID: "verif-h"}}
+	a := &Agent{specialists: []string{"S"}, scanCtx: &scanctx.ScanContext{ID: "verif-s"}}
 	a.registerSpecialistCapabilities(reg2)
 	if n := len(reg2.List()); n != 0 {
-		t.Fatalf("discipline H (no implemented caps) registered %d tools: %v", n, reg2.List())
+		t.Fatalf("profile S (no typed capabilities) registered %d tools: %v", n, reg2.List())
 	}
 }
