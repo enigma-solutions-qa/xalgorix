@@ -181,9 +181,10 @@ func toReportingScan(scan *ScanRecord) *pdfreport.Scan {
 		Phases:            scan.Phases,
 		PhasesWorked:      scan.PhasesWorked,
 		PhaseStatus:       scan.PhaseStatus,
-		PhaseReasons:      scan.PhaseReasons,
-		WirelessInterface: scan.WirelessInterface,
-		Iterations:        scan.Iterations,
+		PhaseReasons:        scan.PhaseReasons,
+		WirelessInterface:   scan.WirelessInterface,
+		WirelessMethodology: scanRunsWirelessMethodology(scan.Specialists, scan.WirelessInterface),
+		Iterations:          scan.Iterations,
 		ToolCalls:         scan.ToolCalls,
 		TotalTokens:       scan.TotalTokens,
 		Vulns:             vulns,
@@ -1312,9 +1313,14 @@ func finalizeScanRecordForResponse(rec *ScanRecord) {
 		}
 	}
 	applyRecordedFindingUpgrades(rec)
-	// A wireless (discipline C) scan runs the W1-W7 methodology; its terminal
-	// phase is W7 (reporting), set by the assessor — never web phase 22.
-	if rec.WirelessInterface == "" && isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, 22) {
+	// Expose the server-computed wireless-methodology disposition so the UI
+	// (which only has A–S discipline ids, not slugs) can render the W1-W7 phase
+	// strip without reimplementing the slug match. Driven by the selected
+	// discipline, so it is set even when no radio adapter was attached.
+	rec.WirelessMethodology = scanRunsWirelessMethodology(rec.Specialists, rec.WirelessInterface)
+	// A Wi-Fi/Bluetooth scan runs the W1-W7 methodology; its terminal phase is
+	// W7 (reporting), set by the assessor — never web phase 22.
+	if !rec.WirelessMethodology && isCompletedScanStatus(rec.Status) && phaseAllowed(rec.Phases, 22) {
 		rec.CurrentPhase = 22
 	}
 	redactScanRecordWebhook(rec)
@@ -1509,6 +1515,7 @@ func (s *Server) rebuildInstancesFromDisk() {
 			ScanIntensity:      entry.rec.ScanIntensity,
 			Specialists:        entry.rec.Specialists,
 			SpecialistMode:     entry.rec.SpecialistMode,
+			WirelessMethodology: scanRunsWirelessMethodology(entry.rec.Specialists, entry.rec.WirelessInterface),
 			CompanyName:        entry.rec.CompanyName,
 			LogoPath:           entry.rec.LogoPath,
 			DiscordWebhook:     entry.rec.DiscordWebhook,

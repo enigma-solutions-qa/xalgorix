@@ -358,12 +358,15 @@ func (s *Server) executeScanSession(sess *scanSession) {
 		}
 	}()
 
-	// 6/7. Run the assessment. The Wi-Fi/Bluetooth discipline (the operator picked
-	// a radio adapter) runs a deterministic passive wireless posture assessment
-	// (methodology W1-W3) instead of the autonomous web agent loop — the engine's
-	// 22-phase methodology is web-only and would web-pentest a placeholder target.
-	// Every other discipline runs the agent.
-	if sess.wirelessIface != "" {
+	// 6/7. Run the assessment. The Wi-Fi/Bluetooth discipline runs a deterministic
+	// wireless posture assessment (methodology W1-W7) instead of the autonomous
+	// web agent loop — the engine's 22-phase methodology is web-only and would
+	// web-pentest a placeholder target. This is driven by the SELECTED discipline,
+	// not by a live radio adapter: a wireless scan with no adapter still runs the
+	// wireless methodology (W1-W3 report "not assessable — no radio", W4-W6 require
+	// an adapter) rather than silently degrading to web phases. Every other
+	// discipline runs the agent.
+	if scanRunsWirelessMethodology(sess.specialists, sess.wirelessIface) {
 		s.runWirelessAssessment(sess)
 		// The deterministic assessor replaces the agent loop; null the never-run
 		// agent so the shared finalize treats this as a full, complete assessment
@@ -557,8 +560,9 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			// ledger so a completed scan never shows "Final report" as pending.
 			// A wireless scan runs the W1-W7 methodology (W7 = reporting), not the
 			// web 22 phases — its phase state is owned by runWirelessAssessment, so
-			// never overwrite it with web phase 22.
-			if sess.record != nil && sess.wirelessIface == "" && phaseAllowed(sess.phases, 22) {
+			// never overwrite it with web phase 22. This holds whether or not a
+			// radio adapter was attached: the discipline, not the adapter, decides.
+			if sess.record != nil && !scanRunsWirelessMethodology(sess.specialists, sess.wirelessIface) && phaseAllowed(sess.phases, 22) {
 				sess.record.markPhaseWorked(22)
 				if sess.record.CurrentPhase < 22 {
 					sess.record.CurrentPhase = 22
@@ -567,7 +571,7 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			}
 			if sess.instanceID != "" {
 				reportEvt := WSEvent{Type: "report_ready", Content: fmt.Sprintf("/api/report/%s", sess.id)}
-				if sess.wirelessIface != "" {
+				if scanRunsWirelessMethodology(sess.specialists, sess.wirelessIface) {
 					reportEvt.CurrentPhase = 7 // W7 Reporting
 				} else if phaseAllowed(sess.phases, 22) {
 					reportEvt.CurrentPhase = 22

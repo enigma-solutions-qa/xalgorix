@@ -682,10 +682,18 @@ type ScanRecord struct {
 	ScanIntensity            string    `json:"scan_intensity,omitempty"`             // active or passive testing/scanning
 	Specialists              []string  `json:"specialists,omitempty"`
 	SpecialistMode           string    `json:"specialist_mode,omitempty"`
-	// WirelessInterface names the radio adapter a Wi-Fi/Bluetooth (discipline C)
-	// scan ran against. Its presence marks the scan as wireless, so the UI and
-	// report render the W1-W7 wireless methodology instead of the web 22 phases.
+	// WirelessInterface names the radio adapter a Wi-Fi/Bluetooth scan ran
+	// against. Its presence forces the wireless methodology, but no longer gates
+	// it: the selected discipline does (see WirelessMethodology).
 	WirelessInterface        string    `json:"wireless_interface,omitempty"`
+	// WirelessMethodology is the server-computed disposition (set at response
+	// finalization) telling the UI to render the W1-W7 wireless methodology
+	// instead of the web 22 phases. It is true when the Wi-Fi/Bluetooth
+	// discipline was selected OR a radio adapter was attached — so it is set even
+	// with no adapter, which WirelessInterface alone cannot express. The UI holds
+	// only discipline ids, not slugs, so this boolean keeps the slug match on the
+	// server.
+	WirelessMethodology      bool      `json:"wireless_methodology,omitempty"`
 	Events                   []WSEvent `json:"events"`
 	EventsJournal            bool      `json:"events_journal,omitempty"`
 	// EventsTotal / EventsTruncated are RESPONSE-ONLY hints for the scan-detail
@@ -804,6 +812,11 @@ type ScanInstance struct {
 	ScanIntensity       string                  `json:"scan_intensity,omitempty"`  // active or passive testing/scanning
 	Specialists         []string                `json:"specialists,omitempty"`
 	SpecialistMode      string                  `json:"specialist_mode,omitempty"`
+	// WirelessMethodology mirrors ScanRecord.WirelessMethodology for the live
+	// instances view: true when the Wi-Fi/Bluetooth discipline was selected (or a
+	// radio adapter attached), so the UI renders the W1-W7 phase strip for a
+	// running wireless scan even with no adapter.
+	WirelessMethodology bool                    `json:"wireless_methodology,omitempty"`
 	CompanyName         string                  `json:"company_name,omitempty"` // report branding: company name
 	LogoPath            string                  `json:"logo_path,omitempty"`    // report branding: logo path
 	DiscordWebhook      string                  `json:"-"`                      // discord webhook (not exposed to API)
@@ -2006,6 +2019,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			ScanIntensity:  req.ScanIntensity,
 			Specialists:    req.Specialists,
 			SpecialistMode: req.SpecialistMode,
+			WirelessMethodology: scanRunsWirelessMethodology(req.Specialists, req.WirelessInterface),
 			CurrentPhase:   firstSelectedPhase(req.Phases),
 			CompanyName:    req.CompanyName,
 			LogoPath:       req.LogoPath,
@@ -2620,6 +2634,7 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 			ScanIntensity:       inst.ScanIntensity,
 			Specialists:         inst.Specialists,
 			SpecialistMode:      inst.SpecialistMode,
+			WirelessMethodology: inst.WirelessMethodology,
 			CompanyName:         inst.CompanyName,
 			LogoPath:            inst.LogoPath,
 			CurrentPhase:        inst.CurrentPhase,

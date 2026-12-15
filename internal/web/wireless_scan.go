@@ -49,12 +49,19 @@ func (s *Server) runWirelessAssessment(sess *scanSession) {
 		}
 	}
 
-	emit(1, fmt.Sprintf("📡 Wireless RF posture assessment (W1–W3, passive) on %s", iface))
-
-	if agent == "" {
-		emit(1, "[WIRELESS] No wireless sidecar configured (XALGORIX_WIRELESS_AGENT unset) — no radio reachable from this container. Nothing was scanned; deploy the sidecar with host radio access and retry.")
+	// No radio reachable — either no adapter was selected (the Wi-Fi/Bluetooth
+	// discipline was chosen in a radio-less environment, e.g. a container with no
+	// radio) or no wireless sidecar is configured. The wireless methodology still
+	// applies: record the W1-W7 disposition with the passive phases marked "not
+	// assessable — no radio" and the active RF phases marked as requiring an
+	// adapter, rather than silently degrading to the web methodology or leaving
+	// the phase ledger unset (which read back as a stalled web scan).
+	if iface == "" || agent == "" {
+		s.recordWirelessNoRadioDisposition(sess, emit, iface, agent)
 		return
 	}
+
+	emit(1, fmt.Sprintf("📡 Wireless RF posture assessment (W1–W3, passive) on %s", iface))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
@@ -118,7 +125,52 @@ func (s *Server) runWirelessAssessment(sess *scanSession) {
 	}
 	sess.record.PhasesWorked = []int{1, 2, 3, 7}
 	sess.record.CurrentPhase = 7
+	sess.record.WirelessMethodology = true
 	s.saveScanRecordTo(sess.record, sess.scanDir)
+}
+
+// recordWirelessNoRadioDisposition records the W1-W7 methodology disposition for
+// a Wi-Fi/Bluetooth scan that ran with no radio reachable: either no adapter was
+// selected (iface == "") or no wireless sidecar is configured (agent == "").
+// The passive posture phases (W1-W3) need a radio to observe the environment, so
+// they are reported as not assessable here; the active RF phases (W4-W6) require
+// an adapter and were not performed. W7 (reporting) still completes. This keeps
+// the scan on the wireless methodology — the UI phase strip and the report show
+// W1-W7, honestly dispositioned — instead of falling back to the web 22 phases.
+func (s *Server) recordWirelessNoRadioDisposition(sess *scanSession, emit func(int, string), iface, agent string) {
+	cause := "No radio adapter was selected for this scan"
+	if iface != "" && agent == "" {
+		cause = "No wireless sidecar configured (XALGORIX_WIRELESS_AGENT unset) — no radio reachable from this container"
+	}
+	emit(1, "📡 Wi-Fi/Bluetooth discipline selected — running the wireless methodology (W1–W7).")
+	emit(1, "[WIRELESS] "+cause+". The passive RF posture pass (W1–W3) needs a radio to observe the environment, so it is reported as not assessable here; the active RF phases (W4–W6: deauth, handshake/PMKID capture, WPS/PSK cracking, Bluetooth) require an adapter and were not performed. Attach a wireless adapter (and deploy the wireless sidecar with host radio access) to run them.")
+	emit(7, "W7 — reporting: wireless methodology recorded; no networks were observed (no radio).")
+
+	naReason := cause + "; passive RF observation requires a radio interface."
+	if sess.record != nil {
+		sess.record.PhaseStatus = map[string]string{
+			"1": "not_applicable",
+			"2": "not_applicable",
+			"3": "not_applicable",
+			"4": "not_selected",
+			"5": "not_selected",
+			"6": "not_selected",
+			"7": "completed",
+		}
+		if sess.record.PhaseReasons == nil {
+			sess.record.PhaseReasons = map[string]string{}
+		}
+		sess.record.PhaseReasons["1"] = naReason
+		sess.record.PhaseReasons["2"] = naReason
+		sess.record.PhaseReasons["3"] = naReason
+		sess.record.PhaseReasons["4"] = "Requires a wireless adapter; active validation is attended-only."
+		sess.record.PhaseReasons["5"] = "Requires a wireless adapter; attended offline cracking."
+		sess.record.PhaseReasons["6"] = "Requires a Bluetooth radio."
+		sess.record.PhasesWorked = []int{7}
+		sess.record.CurrentPhase = 7
+		sess.record.WirelessMethodology = true
+		s.saveScanRecordTo(sess.record, sess.scanDir)
+	}
 }
 
 // wirelessFindingToVuln maps a posture Finding to the reporting Vulnerability

@@ -82,6 +82,10 @@ export interface ScanInstance extends AssessmentOutcome {
   specialists?: string[];
   specialist_mode?: string;
   wireless_interface?: string;
+  // Server-computed: true when the Wi-Fi/Bluetooth discipline was selected (or a
+  // radio adapter attached), so the UI renders the W1-W7 phase strip even with
+  // no adapter. Authoritative over wireless_interface for isWirelessScan().
+  wireless_methodology?: boolean;
   company_name?: string;
   logo_path?: string;
   vulns?: VulnSummary[];
@@ -135,6 +139,10 @@ export interface ScanRecord extends AssessmentOutcome {
   // scan ran against. Its presence marks the scan as wireless so the phase
   // surfaces render the W1-W7 wireless methodology.
   wireless_interface?: string;
+  // Server-computed: true when the Wi-Fi/Bluetooth discipline was selected (or a
+  // radio adapter attached), so the W1-W7 methodology renders even with no
+  // adapter. Authoritative over wireless_interface for isWirelessScan().
+  wireless_methodology?: boolean;
   events: WSEvent[];
   // GET /api/scans/{id} returns only the most recent events inline. When the
   // scan's log is longer, events_truncated is true and events_total is the
@@ -187,6 +195,8 @@ export interface ScanListItem {
   sub_scan_remaining?: number;
   /** A–R discipline ids this engagement ran (present when specialists were selected). */
   specialists?: string[];
+  /** Server-computed: true for a Wi-Fi/Bluetooth-discipline scan (W1-W7 methodology), set even with no radio adapter. */
+  wireless_methodology?: boolean;
 }
 
 /** Generic server-side pagination envelope: { items, total, page, size }. */

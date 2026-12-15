@@ -899,7 +899,7 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 	drawRect(10, pdf.GetY()+2, 50, 0.8, coral)
 	pdf.Ln(8)
 
-	wireless := scan.WirelessInterface != ""
+	wireless := scanRunsWirelessMethodology(scan.Specialists, scan.WirelessInterface)
 
 	pdf.SetFont("Helvetica", "", 9)
 	setColor(white)
@@ -908,11 +908,15 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 		"aligned with OWASP, PTES, and industry best practices. Each phase is executed by an autonomous AI agent " +
 		"with tool access to terminal, browser, and specialized security utilities.")
 	if wireless {
-		methodBlurb = tr("Enigma Security assesses Wi-Fi/Bluetooth with a dedicated 7-phase wireless methodology. "+
-			"W1-W3 are a passive, read-only posture pass (RF discovery; encryption/authentication posture; "+
-			"deauth/exposure analysis). W4-W5 are attended active validation, run only on explicit per-BSSID "+
-			"operator approval. W6 covers Bluetooth; W7 is reporting. Radio commands run on the operator-selected "+
-			"adapter (") + scan.WirelessInterface + tr(") via an isolated wireless sidecar.")
+		methodBlurb = tr("Enigma Security assesses Wi-Fi/Bluetooth with a dedicated 7-phase wireless methodology. " +
+			"W1-W3 are a passive, read-only posture pass (RF discovery; encryption/authentication posture; " +
+			"deauth/exposure analysis). W4-W5 are attended active validation, run only on explicit per-BSSID " +
+			"operator approval. W6 covers Bluetooth; W7 is reporting.")
+		if iface := strings.TrimSpace(scan.WirelessInterface); iface != "" {
+			methodBlurb += tr(" Radio commands run on the operator-selected adapter (") + iface + tr(") via an isolated wireless sidecar.")
+		} else {
+			methodBlurb += tr(" No radio adapter was attached for this assessment, so the passive RF phases are reported as not assessable and the active RF phases as requiring an adapter.")
+		}
 	}
 	pdf.MultiCell(190, 4.5, methodBlurb, "", "L", false)
 	pdf.Ln(4)

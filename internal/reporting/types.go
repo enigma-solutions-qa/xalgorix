@@ -65,10 +65,15 @@ type Scan struct {
 	// PhaseReasons carries the auditable per-phase reason (N-A evidence,
 	// blocked cause).
 	PhaseReasons map[string]string
-	// WirelessInterface, when set, marks this as a Wi-Fi/Bluetooth (discipline
-	// C) assessment: the report renders the W1-W7 wireless methodology instead
-	// of the web 22-phase methodology.
+	// WirelessInterface, when set, is the radio adapter the assessment ran
+	// against. It no longer decides the methodology on its own — a Wi-Fi/Bluetooth
+	// scan runs the wireless methodology with no adapter too (see
+	// WirelessMethodology); it is only used to name the adapter in the report.
 	WirelessInterface string
+	// WirelessMethodology, when true, renders the W1-W7 wireless methodology
+	// instead of the web 22-phase methodology. It is set from the scan's selected
+	// discipline (not the adapter), so it is true even when no radio was attached.
+	WirelessMethodology bool
 	Iterations        int
 	ToolCalls         int
 	TotalTokens       int

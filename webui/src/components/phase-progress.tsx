@@ -27,18 +27,25 @@ export const WIRELESS_PHASES: { id: number; name: string }[] = [
   { id: 7, name: "Reporting" },
 ];
 
-// WIRELESS_SPECIALIST_SLUG marks a scan as wireless so the phase surfaces show
-// the W-phases. Mirrors the backend slug (internal/specialist/profiles.yaml).
-export const WIRELESS_SPECIALIST_SLUG = "wifi-bluetooth-security";
-
-// isWirelessScan decides whether a scan ran the wireless methodology, from the
-// adapter it used or its selected discipline.
+// isWirelessScan decides whether a scan ran the wireless methodology (the W1-W7
+// phase strip) rather than the web 22 phases.
+//
+// The authoritative signal is the server-computed `wireless_methodology` flag:
+// the backend keys it off the SELECTED Wi-Fi/Bluetooth discipline (matched by
+// slug, so it is split- and re-letter-agnostic) OR an attached radio adapter, so
+// it is true even with no adapter. The UI only receives discipline ids (A–S),
+// not slugs, so it cannot reproduce that match itself — it must trust the flag.
+//
+// The `wireless_interface` fallback keeps older payloads (served before the flag
+// existed) working for adapter-backed scans.
 export function isWirelessScan(scan: {
+  wireless_methodology?: boolean;
   wireless_interface?: string;
   specialists?: string[];
 }): boolean {
+  if (scan.wireless_methodology) return true;
   if (scan.wireless_interface) return true;
-  return (scan.specialists ?? []).includes(WIRELESS_SPECIALIST_SLUG);
+  return false;
 }
 
 // phaseLabel returns a human phase label for a scan, wireless-aware. The W
