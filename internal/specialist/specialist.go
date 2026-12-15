@@ -53,7 +53,7 @@ type Profile struct {
 	// Engagement, when set, marks a profile that is an engagement type rather
 	// than a discipline (red team = "emulate").
 	Engagement              string   `yaml:"engagement,omitempty"`
-	Status                  string   `yaml:"status"` // strong | partial | gap
+	Status                  string   `yaml:"status"` // maturity tier: strong | working | thin
 	DefaultMode             string   `yaml:"default_mode"`
 	Role                    string   `yaml:"role"`
 	Objectives              []string `yaml:"objectives"`

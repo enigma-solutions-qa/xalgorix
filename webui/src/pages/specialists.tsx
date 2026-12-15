@@ -16,13 +16,13 @@ import type { SpecialistProfile } from "@/types/api";
 // installed set from GET /api/tools (P2.2) so "✓ installed here" is honest, not
 // assumed. "Assess" deep-links to New Scan with the discipline preselected.
 
-const STATUS_FILTERS = ["all", "strong", "partial", "gap"] as const;
+const STATUS_FILTERS = ["all", "strong", "working", "thin"] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 
 function statusVariant(s: string): "success" | "warning" | "muted" {
   if (s === "strong") return "success";
-  if (s === "partial") return "warning";
-  return "muted";
+  if (s === "working") return "warning";
+  return "muted"; // thin
 }
 
 export default function SpecialistsPage() {
@@ -40,12 +40,17 @@ export default function SpecialistsPage() {
 
   const profiles = data?.profiles ?? [];
   const counts = useMemo(() => {
-    const c = { strong: 0, partial: 0, gap: 0 };
+    const c = { strong: 0, working: 0, thin: 0 };
     for (const p of profiles) {
       if (p.status in c) c[p.status as keyof typeof c]++;
     }
     return c;
   }, [profiles]);
+
+  const capsWiredCount = useMemo(
+    () => profiles.filter((p) => p.caps_wired).length,
+    [profiles],
+  );
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -79,8 +84,11 @@ export default function SpecialistsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="muted">{profiles.length} disciplines</Badge>
           <Badge variant="success">{counts.strong} strong</Badge>
-          <Badge variant="warning">{counts.partial} partial</Badge>
-          <Badge variant="muted">{counts.gap} gap</Badge>
+          <Badge variant="warning">{counts.working} working</Badge>
+          <Badge variant="muted">{counts.thin} thin</Badge>
+          <Badge variant="muted">
+            {capsWiredCount}/{profiles.length} typed caps wired
+          </Badge>
           {data.version && (
             <span className="text-xs text-muted-foreground">
               catalog v{data.version}
@@ -182,6 +190,16 @@ function SpecialistCard({
               <div className="text-sm font-semibold leading-tight">{p.name}</div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <Badge variant={statusVariant(p.status)}>{p.status}</Badge>
+                <Badge
+                  variant={p.caps_wired ? "success" : "muted"}
+                  title={
+                    p.caps_wired
+                      ? "A typed capability layer is wired for this discipline"
+                      : "No typed capabilities wired yet (free-form tooling only)"
+                  }
+                >
+                  {p.caps_wired ? "typed caps: yes" : "typed caps: no"}
+                </Badge>
                 {p.execution_modes.map((m) => (
                   <span
                     key={m}

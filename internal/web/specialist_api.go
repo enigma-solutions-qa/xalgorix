@@ -4,22 +4,30 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/specialist"
 )
 
-// specialist_api.go serves the embedded A–R specialist-profile catalog to the
+// specialist_api.go serves the embedded A–S specialist-profile catalog to the
 // dashboard. Both handlers are READ-ONLY and consume the existing
 // internal/specialist machinery (Builtin/Classify) unchanged — they add no new
 // backend behaviour, only a JSON view of what scan creation already uses via
 // resolveScanSpecialists. Stable snake_case json keys give the web client a
 // contract independent of the internal YAML struct.
 
-// specialistProfileDTO is the JSON shape served for one A–R discipline.
+// specialistProfileDTO is the JSON shape served for one A–S discipline.
 type specialistProfileDTO struct {
-	ID                    string   `json:"id"`
-	Name                  string   `json:"name"`
-	Slug                  string   `json:"slug"`
-	Status                string   `json:"status"` // strong | partial | gap
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+	// Status is the maturity tier: strong | working | thin. "thin" (formerly
+	// "gap") means shallow depth, NOT absent — the discipline is present.
+	Status string `json:"status"`
+	// CapsWired is true when a typed capability (internal/capability) is
+	// registered for this discipline, derived from the capability registry so it
+	// cannot drift from the catalog. Distinct from Status: a "thin" discipline
+	// (K/Q/R) still has caps wired; only O (AI/LLM) is caps_wired=false today.
+	CapsWired             bool     `json:"caps_wired"`
 	DefaultMode           string   `json:"default_mode"`
 	Role                  string   `json:"role"`
 	Objectives            []string `json:"objectives"`
@@ -76,11 +84,22 @@ func buildSpecialistCatalogDTO(cat *specialist.Catalog) specialistCatalogDTO {
 	}
 	for i := range cat.Profiles {
 		p := cat.Profiles[i]
+		// caps_wired: does this discipline surface at least one capability that is
+		// actually implemented in the registry? Same resolution the agent uses
+		// (registerSpecialistCapabilities), so the flag and the live tool-reach agree.
+		capsWired := false
+		for _, ref := range p.Capabilities {
+			if _, ok := capability.ByID(ref.ID); ok {
+				capsWired = true
+				break
+			}
+		}
 		out.Profiles = append(out.Profiles, specialistProfileDTO{
 			ID:                    p.ID,
 			Name:                  p.Name,
 			Slug:                  p.Slug,
 			Status:                p.Status,
+			CapsWired:             capsWired,
 			DefaultMode:           p.DefaultMode,
 			Role:                  collapseWS(p.Role),
 			Objectives:            p.Objectives,
@@ -97,7 +116,7 @@ func buildSpecialistCatalogDTO(cat *specialist.Catalog) specialistCatalogDTO {
 	return out
 }
 
-// handleListSpecialists serves the built-in A–R catalog (GET /api/specialists).
+// handleListSpecialists serves the built-in A–S catalog (GET /api/specialists).
 func (s *Server) handleListSpecialists(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONStatus(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -113,7 +132,7 @@ func (s *Server) handleListSpecialists(w http.ResponseWriter, r *http.Request) {
 
 // handleClassifySpecialists runs the deterministic auto-classifier over the
 // operator's request text (GET /api/specialists/classify?instruction=&target=)
-// and returns the matching discipline ids in canonical A–R order. It mirrors the
+// and returns the matching discipline ids in canonical A–S order. It mirrors the
 // auto path of resolveScanSpecialists EXACTLY (same combined request text and
 // Classify call) so the dashboard preview matches what a scan would select.
 func (s *Server) handleClassifySpecialists(w http.ResponseWriter, r *http.Request) {

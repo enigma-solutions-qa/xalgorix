@@ -417,10 +417,15 @@ export interface SpecialistExecutionModeOption {
 }
 
 export interface SpecialistProfile {
-  id: string; // canonical "A".."R"
+  id: string; // canonical "A".."S"
   name: string;
   slug: string;
-  status: "strong" | "partial" | "gap";
+  // maturity tier: "thin" (formerly "gap") = shallow depth, NOT absent.
+  status: "strong" | "working" | "thin";
+  // caps_wired: a typed capability layer (internal/capability) is registered for
+  // this discipline. Independent of status — a "thin" discipline can be wired;
+  // only O (AI/LLM) is caps_wired=false today.
+  caps_wired: boolean;
   default_mode: string;
   role: string;
   objectives: string[];

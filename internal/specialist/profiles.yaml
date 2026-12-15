@@ -25,10 +25,15 @@
 #   can be automatic (classifier over the operator's request), manual, or
 #   multi-specialist (several profiles share one engagement context).
 #
-# STATUS (honest, as of 2026-12-13, verified against the catalog + running image):
+# STATUS / MATURITY TIER (honest, verified against the catalog + running image):
 #   strong  = existing skills cover the discipline well; profile = thin wrapper + selection
-#   partial = core skills exist but named gaps; profile + a few new SKILL.md files
-#   gap     = discipline absent from catalog; profile + substantive new SKILL.md files
+#   working = core skills exist but named gaps; profile + a few new SKILL.md files
+#   thin    = shallow depth (this was labelled "gap"); the discipline is PRESENT,
+#             not empty — see caps_wired for whether a typed capability layer backs it
+# A separate derived flag `caps_wired` (served in the API, computed from the
+# capability registry — not stored here) says whether a typed capability
+# (internal/capability) is registered for the discipline. It is true for every
+# discipline except O (AI/LLM), the one remaining code gap.
 #
 #   TOOL REALITY: the RUNNING image is base-only (xalgorix-webterm). The extended
 #   image (A–S tools) has never been built. Tools below are the discipline's
@@ -327,7 +332,7 @@ profiles:
     name: Wi-Fi Security
     slug: wifi-security
     disciplines: [wifi]
-    status: partial
+    status: working
     default_mode: attended
     role: >
       Wi-Fi security assessor. Discover and assess 802.11 wireless posture —
@@ -363,7 +368,7 @@ profiles:
     name: Bluetooth and BLE Security
     slug: bluetooth-security
     disciplines: [bluetooth]
-    status: partial
+    status: working
     default_mode: attended
     role: >
       Bluetooth / BLE security assessor. Discover and assess Bluetooth Classic and
@@ -440,7 +445,7 @@ profiles:
     name: Mobile Application Security
     slug: mobile-application-security
     disciplines: [mobile]
-    status: partial
+    status: working
     default_mode: active
     role: >
       Mobile app security assessor (Android/iOS). Static analysis is unattended;
@@ -472,7 +477,7 @@ profiles:
     name: Password Security and General Exploitation
     slug: password-exploitation-security
     disciplines: [credentials, exploitation]
-    status: partial
+    status: working
     default_mode: approval
     role: >
       Credential/exploitation assessor. Assess password policy and hashing; perform
@@ -514,7 +519,7 @@ profiles:
     name: PDF and Document Security
     slug: document-security
     disciplines: [dfir_re, document]
-    status: partial
+    status: working
     default_mode: passive
     role: >
       Document security analyst. Inspect PDF/document structure, metadata, embedded
@@ -619,7 +624,7 @@ profiles:
     name: Digital Forensics and Incident Response
     slug: forensics-dfir
     disciplines: [dfir_re, forensics]
-    status: gap
+    status: thin
     default_mode: passive
     role: >
       DFIR analyst. Preserve source evidence; do not modify originals or claim
@@ -651,7 +656,7 @@ profiles:
     name: Reverse Engineering and Binary Analysis
     slug: reverse-engineering
     disciplines: [dfir_re, reveng]
-    status: partial
+    status: working
     default_mode: passive
     role: >
       Reverse engineer. Identify and analyse executables/firmware statically and,
@@ -683,7 +688,7 @@ profiles:
     name: Social Engineering Security Assessment
     slug: social-engineering-security
     disciplines: [social]
-    status: partial
+    status: working
     default_mode: approval
     role: >
       Social-engineering posture assessor. Assess email security + awareness config;
@@ -716,7 +721,7 @@ profiles:
     name: Exploit Development and Binary Exploitation
     slug: exploit-development
     disciplines: [dfir_re, exploitdev]
-    status: partial
+    status: working
     default_mode: approval
     role: >
       Exploit developer / vulnerability researcher. Work on isolated, authorised
@@ -752,7 +757,7 @@ profiles:
     name: AI, LLM, RAG and Agent Security
     slug: ai-llm-security
     disciplines: [ai]
-    status: partial
+    status: working
     default_mode: active
     role: >
       AI/LLM/RAG/agent security assessor. ALWAYS distinguish attacks against the
@@ -836,7 +841,7 @@ profiles:
     name: ICS, OT and Embedded Security
     slug: ics-ot-embedded-security
     disciplines: [ics_ot]
-    status: gap
+    status: thin
     default_mode: passive
     role: >
       ICS/OT/embedded assessor. Hardware- and target-specific; passive observation
@@ -868,7 +873,7 @@ profiles:
     name: Blockchain and Smart Contract Security
     slug: blockchain-smart-contract-security
     disciplines: [blockchain]
-    status: gap
+    status: thin
     default_mode: passive
     role: >
       Smart-contract auditor. Use the LOCAL vulnerable contract samples by default;
