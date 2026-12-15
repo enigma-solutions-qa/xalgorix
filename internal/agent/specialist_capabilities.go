@@ -11,16 +11,25 @@ import (
 // selected A–S discipline that has implemented capabilities (internal/capability).
 // Pilot: Category B (Network).
 //
-// SHADOW MODE: capabilities are registered ALONGSIDE the existing tools —
-// terminal_execute is NOT hidden — so a B engagement can run typed capabilities
-// and the shell side by side for comparison before any hard cutover. The
-// capability gate still enforces effect×mode×policy per call, and execution still
-// flows through the guarded terminal path (ExecuteCommandForContext via
+// SHADOW MODE (default): capabilities are registered ALONGSIDE the existing
+// tools — terminal_execute is NOT hidden — so a B engagement can run typed
+// capabilities and the shell side by side for comparison before any hard cutover.
+// The capability gate still enforces effect×mode×policy per call, and execution
+// still flows through the guarded terminal path (ExecuteCommandForContext via
 // wire.NewTerminalExecutor), so scope and process limits are unchanged.
+//
+// CUTOVER (opt-in, cfg.SpecialistHideShell / XALGORIX_SPECIALIST_HIDE_SHELL):
+// once capabilities have been surfaced for the engagement, terminal_execute is
+// withheld from the model's tool schema (reg.SetSchemaHidden) so the model's
+// only reach into the target is the typed, gated capabilities. The shell stays
+// registered and executable; only its schema visibility is removed. This is the
+// per-design "shadow → hard-hide via config-flag" step and is only sensible for
+// a discipline whose capabilities fully cover its work (B today).
 //
 // It is a no-op when no specialist is selected or none of the selected
 // disciplines has implemented capabilities, so non-specialist scans (and
-// specialists without a capability catalog yet) are byte-for-byte unchanged.
+// specialists without a capability catalog yet) are byte-for-byte unchanged —
+// and the hide never fires in those cases because no capability was registered.
 func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 	if a == nil || reg == nil || len(a.specialists) == 0 {
 		return
@@ -68,4 +77,28 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 	}
 
 	capability.RegisterProfile(reg, caps, ec, wire.NewTerminalExecutor())
+
+	// Cutover (opt-in): now that the engagement reaches the target through typed
+	// capabilities, withhold terminal_execute from the model's schema. Merge with
+	// any names another layer already hid so this only adds terminal_execute.
+	if a.cfg != nil && a.cfg.SpecialistHideShell {
+		hidden := reg.SchemaHiddenNames()
+		already := false
+		for _, n := range hidden {
+			if n == "terminal_execute" {
+				already = true
+				break
+			}
+		}
+		if !already {
+			hidden = append(hidden, "terminal_execute")
+		}
+		reg.SetSchemaHidden(hidden)
+		// Schema-hide alone does not stop a model that emits terminal_execute
+		// anyway (schemaHidden is consulted only when rendering the tool schema,
+		// never at execution). Arm the execution-time refusal so the shell is
+		// genuinely unreachable for this engagement and the typed capabilities
+		// are the only path to the target.
+		a.shellCutover = true
+	}
 }

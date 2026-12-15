@@ -317,7 +317,14 @@ type Agent struct {
 	// — scope and execution mode are still enforced by the backend guard.
 	specialists    []string
 	specialistMode string
-	scanBudget     *scanBudget
+	// shellCutover is set by registerSpecialistCapabilities when the operator
+	// opted into the capability cutover (cfg.SpecialistHideShell) AND typed
+	// capabilities were surfaced for this engagement. While true, the
+	// terminal_execute shell is refused at execution — not merely hidden from the
+	// model schema — so a model that emits the shell name anyway cannot bypass the
+	// typed capability layer. See shouldBlockForShellCutover.
+	shellCutover bool
+	scanBudget   *scanBudget
 	lastBudgetTokens  int
 	// lastBudgetCostNanoUSD is this agent's reported cost already folded
 	// into scanBudget.costNanoUSD.
@@ -582,12 +589,15 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 	// per-iteration nudge + the finish gate all consult the same plan.
 	a.registerPlanTools(reg)
 
-	// Register the specialist capability layer (shadow mode): for any selected
-	// A–R discipline with implemented typed capabilities (internal/capability —
-	// Category B in the pilot), surface those capabilities ALONGSIDE the existing
-	// tools. terminal_execute is not hidden; the capability gate enforces
-	// effect×mode×policy per call and execution still flows through the guarded
-	// terminal path. A no-op for non-specialist scans. See
+	// Register the specialist capability layer: for any selected A–R discipline
+	// with implemented typed capabilities (internal/capability — Category B in the
+	// pilot), surface those capabilities. By default (shadow mode) they run
+	// ALONGSIDE terminal_execute. With the opt-in cutover
+	// (cfg.SpecialistHideShell) terminal_execute is both hidden from the schema
+	// and refused at execution (a.shellCutover → shouldBlockForShellCutover), so
+	// the typed capabilities are the only reach into the target. The capability
+	// gate enforces effect×mode×policy per call and execution still flows through
+	// the guarded terminal path. A no-op for non-specialist scans. See
 	// CAPABILITY_INTERFACE_DESIGN.md.
 	a.registerSpecialistCapabilities(reg)
 

@@ -116,6 +116,19 @@ type Config struct {
 	// XALGORIX_BATCH_PROBE, default false.
 	BatchProbe bool
 
+	// SpecialistHideShell completes the capability-layer cutover: for a
+	// specialist engagement that surfaces typed capabilities (currently the
+	// Category B pilot), terminal_execute is withheld from the model's tool
+	// schema so the model's only reach into the target is through the typed,
+	// gated capabilities. The shell stays registered and executable for
+	// internal use — only its schema visibility is removed — and nothing is
+	// hidden for non-specialist scans or disciplines without a capability
+	// catalog. Default false = shadow mode (capabilities run ALONGSIDE the
+	// shell, the owner-approved first stage). Turn this on only for a discipline
+	// whose capabilities fully cover its work (B today).
+	// XALGORIX_SPECIALIST_HIDE_SHELL, default false.
+	SpecialistHideShell bool
+
 	// BatchExec registers the batch_exec tool: run several INDEPENDENT shell
 	// commands in one call instead of one terminal_execute per command. Each
 	// agent iteration is one LLM request, so collapsing a group of unrelated
@@ -598,6 +611,7 @@ func load() *Config {
 		PhasePlaybooks:           envOrBool("XALGORIX_PHASE_PLAYBOOKS", false),
 		SystemPromptCoreOnly:     envOrBool("XALGORIX_SYSTEM_PROMPT_CORE_ONLY", false),
 		BatchProbe:               envOrBool("XALGORIX_BATCH_PROBE", false),
+		SpecialistHideShell:      envOrBool("XALGORIX_SPECIALIST_HIDE_SHELL", false),
 		BatchExec:                envOrBool("XALGORIX_BATCH_EXEC", false),
 		AdvancePastStuckTasks:    envOrBool("XALGORIX_ADVANCE_PAST_STUCK", false),
 		MaxStuckAdvances:         envOrInt("XALGORIX_MAX_STUCK_ADVANCES", 3),

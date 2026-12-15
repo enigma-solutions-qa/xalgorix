@@ -36,6 +36,7 @@ type toolBlockGuard struct {
 // (the drift that let an earlier batch design bypass scope and rate limits).
 func (a *Agent) toolBlockGuards() []toolBlockGuard {
 	return []toolBlockGuard{
+		{"⛔ CAPABILITY CUTOVER — SHELL DISABLED — ", a.shouldBlockForShellCutover},
 		{"⛔ ACTIVITY POLICY BLOCKED TOOL — ", a.shouldBlockForActivityPolicy},
 		{"⛔ PHASE RESTRICTION BLOCKED TOOL — ", a.shouldBlockForPhaseRestriction},
 		{"⛔ AUTH PREREQUISITE GUARD BLOCKED TOOL — ", a.shouldBlockForMissingAuthPrerequisites},

@@ -331,6 +331,26 @@ func (a *Agent) shouldBlockForPhaseRestriction(toolName string, toolArgs map[str
 	return true, fmt.Sprintf("%s exercises the %s lane (methodology phase %d), which is not part of this scan's selected phases. Do not run excluded-phase methodology: work the selected phases or record the excluded lane's disposition.", toolName, def.ID, def.Phase)
 }
 
+// shouldBlockForShellCutover refuses the free-form shell for a specialist
+// engagement that has opted into the capability cutover
+// (cfg.SpecialistHideShell → a.shellCutover). The shell is already withheld from
+// the model schema, but schemaHidden is consulted only when rendering the schema,
+// never at execution, so a model that emits terminal_execute anyway would still
+// run it. This guard closes that gap: while the cutover is armed, terminal_execute
+// (and the batch_exec shell-batcher) are refused outright, pointing the model at
+// the typed net_* capabilities, which reach the target through their own guarded
+// executor and are not affected by this check.
+func (a *Agent) shouldBlockForShellCutover(toolName string, toolArgs map[string]string) (bool, string) {
+	if a == nil || !a.shellCutover {
+		return false, ""
+	}
+	switch strings.ToLower(strings.TrimSpace(toolName)) {
+	case "terminal_execute", "batch_exec":
+		return true, "the free-form shell is disabled for this specialist engagement (capability cutover); use the typed capabilities surfaced for this discipline (e.g. net_host_discovery, net_port_scan, net_dns_enum, net_tls_assess) instead of terminal_execute"
+	}
+	return false, ""
+}
+
 func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[string]string) (bool, string) {
 	passiveScan := normalizeActivityMode(a.scanIntensity) == activityModePassive
 	passiveReconGuard := a.passiveReconGuardActive && a.shouldUsePassiveReconGuard()

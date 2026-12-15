@@ -3,6 +3,7 @@ package agent
 import (
 	"testing"
 
+	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 	"github.com/xalgord/xalgorix/v4/internal/tools"
 )
@@ -27,6 +28,75 @@ func TestRegisterSpecialistCapabilitiesB(t *testing.T) {
 	// must not touch schema visibility). The registry must still expose its set.
 	if len(reg.List()) < 6 {
 		t.Fatalf("expected >=6 capability tools, got %d: %v", len(reg.List()), reg.List())
+	}
+}
+
+// TestRegisterSpecialistCapabilitiesHideShell verifies the opt-in cutover:
+// with cfg.SpecialistHideShell on, terminal_execute is withheld from the model
+// schema for a B engagement (but stays registered + executable); with it off,
+// terminal_execute is left visible (shadow mode).
+func TestRegisterSpecialistCapabilitiesHideShell(t *testing.T) {
+	hidden := func(reg *tools.Registry) bool {
+		for _, n := range reg.SchemaHiddenNames() {
+			if n == "terminal_execute" {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Flag ON — terminal_execute hidden from schema, still registered/executable.
+	regOn := tools.NewRegistry()
+	regOn.Register(&tools.Tool{Name: "terminal_execute", Execute: func(map[string]string) (tools.Result, error) { return tools.Result{}, nil }})
+	aOn := &Agent{
+		specialists:    []string{"B"},
+		specialistMode: "active",
+		scanCtx:        &scanctx.ScanContext{ID: "cutover-on"},
+		cfg:            &config.Config{SpecialistHideShell: true},
+	}
+	aOn.registerSpecialistCapabilities(regOn)
+	if !hidden(regOn) {
+		t.Errorf("cutover ON: terminal_execute should be schema-hidden, hidden=%v", regOn.SchemaHiddenNames())
+	}
+	if !aOn.shellCutover {
+		t.Errorf("cutover ON: shellCutover must be armed so the shell is refused at execution")
+	}
+	// Execution refusal: the shell must be blocked by the guard while armed, but
+	// the typed capabilities must not be.
+	if blocked, _ := aOn.shouldBlockForShellCutover("terminal_execute", nil); !blocked {
+		t.Errorf("cutover ON: terminal_execute must be refused at execution")
+	}
+	if blocked, _ := aOn.shouldBlockForShellCutover("batch_exec", nil); !blocked {
+		t.Errorf("cutover ON: batch_exec must be refused at execution")
+	}
+	if blocked, _ := aOn.shouldBlockForShellCutover("net_port_scan", nil); blocked {
+		t.Errorf("cutover ON: typed capability net_port_scan must NOT be refused")
+	}
+	if _, ok := regOn.Get("terminal_execute"); !ok {
+		t.Errorf("cutover ON: terminal_execute must stay registered/executable, only schema-hidden")
+	}
+	if _, ok := regOn.Get("net_port_scan"); !ok {
+		t.Errorf("cutover ON: B capabilities must still be registered")
+	}
+
+	// Flag OFF (shadow) — terminal_execute stays visible.
+	regOff := tools.NewRegistry()
+	regOff.Register(&tools.Tool{Name: "terminal_execute", Execute: func(map[string]string) (tools.Result, error) { return tools.Result{}, nil }})
+	aOff := &Agent{
+		specialists:    []string{"B"},
+		specialistMode: "active",
+		scanCtx:        &scanctx.ScanContext{ID: "cutover-off"},
+		cfg:            &config.Config{SpecialistHideShell: false},
+	}
+	aOff.registerSpecialistCapabilities(regOff)
+	if hidden(regOff) {
+		t.Errorf("shadow mode: terminal_execute must stay visible, hidden=%v", regOff.SchemaHiddenNames())
+	}
+	if aOff.shellCutover {
+		t.Errorf("shadow mode: shellCutover must stay disarmed")
+	}
+	if blocked, _ := aOff.shouldBlockForShellCutover("terminal_execute", nil); blocked {
+		t.Errorf("shadow mode: terminal_execute must NOT be refused")
 	}
 }
 
