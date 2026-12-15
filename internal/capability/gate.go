@@ -105,6 +105,13 @@ type EngagementCtx struct {
 	// the profiles' demand: "never claim a hardware-dependent test ran when it did
 	// not."
 	HardwarePresent func(kind string) bool
+	// IsOwnModel, when non-nil, reports whether a target endpoint is Xalgorix's
+	// OWN agent model rather than the assessment target. The AI/LLM discipline
+	// consults it so a prompt-injection / jailbreak probe is never turned against
+	// the model Xalgorix itself runs on (an unmet target → not_assessable). A nil
+	// hook means "unknown"; the capability then trusts the operator-supplied
+	// endpoint.
+	IsOwnModel func(target string) bool
 }
 
 func (ec EngagementCtx) approved(capID, target string) bool {
@@ -145,6 +152,15 @@ func Decide(c *Capability, target string, ec EngagementCtx) Decision {
 			}
 			return Decision{Action: ActNotAssessable, Target: target, Reason: reason}
 		}
+	}
+
+	// 1b. Own-model guard — when a caller wires IsOwnModel (the AI/LLM
+	// discipline does), a capability aimed at Xalgorix's OWN agent model is never
+	// run: the result could not be attributed to the assessment target. Generic
+	// and opt-in — it fires only for a wired hook and a matching target, so other
+	// disciplines (whose targets are not models) are unaffected.
+	if ec.IsOwnModel != nil && c.TargetInput != "" && ec.IsOwnModel(target) {
+		return Decision{Action: ActNotAssessable, Target: target, Reason: "target is Xalgorix's own model, not the assessment target: never probe our own model"}
 	}
 
 	// 2. Scope — only meaningful for capabilities that touch a live target.

@@ -12,6 +12,8 @@ func All() []*Capability {
 	caps = append(caps, NetworkCapabilities()...)       // B
 	caps = append(caps, BluetoothCapabilities()...)     // D (Bluetooth & BLE, attended/approval)
 	caps = append(caps, DocumentCapabilities()...)      // H (PDF & Document, benign-only)
+	caps = append(caps, ExploitDevCapabilities()...)    // N (Exploit Dev; static read-only + intrusive PoC validation)
+	caps = append(caps, AICapabilities()...)            // O (AI/LLM/RAG/Agent; mutating/approval, own-model guarded)
 	caps = append(caps, ExploitLookupCapabilities()...) // exploitation (read-only exploit lookup)
 	return caps
 }

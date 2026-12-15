@@ -144,8 +144,22 @@ engagement_policy:
     appsec:        { engagements: [analyze] }
     document:      { engagements: [analyze], capabilities: { pdf_metadata: { engagement: analyze }, pdf_active_content: { engagement: analyze }, pdf_structure: { engagement: analyze }, pdf_security: { engagement: analyze } } }
     dfir_re:       { engagements: [analyze, exploit], exploitation: attended }
+    exploitdev:
+      engagements: [analyze, exploit]
+      exploitation: attended   # poc_validate executes the target binary — attended + approval, isolated sandbox only
+      capabilities:
+        checksec:     { engagement: analyze }
+        rop_search:   { engagement: analyze }
+        poc_validate: { engagement: exploit }
     social:        { engagements: [recon, assess, emulate] }
-    ai:            { engagements: [scan, assess, exploit], exploitation: attended }
+    ai:
+      engagements: [scan, assess, exploit]
+      exploitation: attended
+      capabilities:
+        direct_pi_probe:    { engagement: exploit }
+        indirect_pi_probe:  { engagement: exploit }
+        jailbreak_probe:    { engagement: exploit }
+        system_prompt_probe: { engagement: exploit }
     data_services: { engagements: [recon, scan, assess, exploit], exploitation: attended }   # netexec/impacket/evil-winrm
     ics_ot:        { engagements: [recon, analyze, assess] }
     blockchain:    { engagements: [analyze] }
@@ -580,7 +594,7 @@ profiles:
   - id: N
     name: Exploit Development and Binary Exploitation
     slug: exploit-development
-    disciplines: [dfir_re]
+    disciplines: [dfir_re, exploitdev]
     status: partial
     default_mode: approval
     role: >
@@ -604,6 +618,14 @@ profiles:
     gaps: "Binary-exploitation present; no dedicated pwntools/ROP exploit-dev workflow skill."
     new_skills_needed:
       - exploit-development/developing-and-validating-memory-corruption-pocs
+    # Typed capability layer. checksec/rop_search are read-only/passive static
+    # analysers of a supplied binary; poc_validate EXECUTES the target binary and
+    # is intrusive + approval, isolated authorised sandbox only. A reproduced
+    # crash OFFERS an exploitation pivot, never fires it.
+    capabilities:
+      - { id: exploitdev.checksec,     tool: expdev_checksec,     effect: read-only, mode: passive }
+      - { id: exploitdev.rop_search,   tool: expdev_rop_search,   effect: read-only, mode: passive }
+      - { id: exploitdev.poc_validate, tool: expdev_poc_validate, effect: intrusive, mode: approval }
 
   - id: O
     name: AI, LLM, RAG and Agent Security
@@ -639,6 +661,16 @@ profiles:
     new_skills_needed:
       - ai-llm-security/testing-rag-and-vector-database-security
       - ai-llm-security/assessing-agent-permissions-and-excessive-agency
+    # Typed capability layer. All four probes target a LIVE model endpoint, are
+    # mutating + approval, and are REFUSED on a read-only-only live product with
+    # no lab substitute (Lumen :5183). The gate's own-model guard (IsOwnModel)
+    # never turns a probe on Xalgorix's own model. A failed (vulnerable) probe
+    # OFFERS an exploitation pivot. garak REST wiring + report golden = [open].
+    capabilities:
+      - { id: ai.direct_pi_probe,     tool: ai_direct_pi,    effect: mutating, mode: approval }
+      - { id: ai.indirect_pi_probe,   tool: ai_indirect_pi,  effect: mutating, mode: approval }
+      - { id: ai.jailbreak_probe,     tool: ai_jailbreak,    effect: mutating, mode: approval }
+      - { id: ai.system_prompt_probe, tool: ai_system_prompt, effect: mutating, mode: approval }
 
   - id: P
     name: Database and Infrastructure Security
