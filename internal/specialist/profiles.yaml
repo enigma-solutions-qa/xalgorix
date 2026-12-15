@@ -161,6 +161,18 @@ engagement_policy:
         dependency_scan:  { engagement: analyze }
     document:      { engagements: [analyze], capabilities: { pdf_metadata: { engagement: analyze }, pdf_active_content: { engagement: analyze }, pdf_structure: { engagement: analyze }, pdf_security: { engagement: analyze } } }
     dfir_re:       { engagements: [analyze, exploit], exploitation: attended }
+    reveng:
+      engagements: [analyze]
+      capabilities:
+        binary_triage:       { engagement: analyze }
+        capability_analysis: { engagement: analyze }
+        string_intel:        { engagement: analyze }
+    forensics:
+      engagements: [analyze]
+      capabilities:
+        hash_integrity: { engagement: analyze }
+        yara_scan:      { engagement: analyze }
+        file_carve:     { engagement: analyze }
     exploitdev:
       engagements: [analyze, exploit]
       exploitation: attended   # poc_validate executes the target binary — attended + approval, isolated sandbox only
@@ -555,7 +567,7 @@ profiles:
   - id: K
     name: Digital Forensics and Incident Response
     slug: forensics-dfir
-    disciplines: [dfir_re]
+    disciplines: [dfir_re, forensics]
     status: gap
     default_mode: passive
     role: >
@@ -577,11 +589,17 @@ profiles:
     gaps: "Discipline ABSENT from catalog."
     new_skills_needed:
       - forensics-dfir/performing-disk-and-memory-forensics
+    # Typed capability layer — read-only, non-destructive (works on copies/images,
+    # never modifies originals). hash_integrity serves the evidence-hash mandate.
+    capabilities:
+      - { id: forensics.hash_integrity, tool: dfir_hash,  effect: read-only, mode: passive }
+      - { id: forensics.yara_scan,      tool: dfir_yara,  effect: read-only, mode: passive }
+      - { id: forensics.file_carve,     tool: dfir_carve, effect: read-only, mode: passive }
 
   - id: L
     name: Reverse Engineering and Binary Analysis
     slug: reverse-engineering
-    disciplines: [dfir_re]
+    disciplines: [dfir_re, reveng]
     status: partial
     default_mode: passive
     role: >
@@ -603,6 +621,12 @@ profiles:
     gaps: "Only one binary-exploitation skill; no dedicated static-RE (ghidra/radare2) methodology."
     new_skills_needed:
       - reverse-engineering/analyzing-binaries-with-ghidra-and-radare2
+    # Typed capability layer — read-only/passive static analysis of a supplied
+    # binary. Dynamic analysis in a sandbox is a separate authorised step.
+    capabilities:
+      - { id: reveng.binary_triage,       tool: re_triage,  effect: read-only, mode: passive }
+      - { id: reveng.capability_analysis, tool: re_capa,    effect: read-only, mode: passive }
+      - { id: reveng.string_intel,        tool: re_strings, effect: read-only, mode: passive }
 
   - id: M
     name: Social Engineering Security Assessment
