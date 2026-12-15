@@ -32,7 +32,7 @@ func TestRegisterSpecialistCapabilitiesB(t *testing.T) {
 
 // TestRegisterSpecialistCapabilitiesNoop verifies the method is inert when no
 // specialist is selected, and for a selected discipline that has no implemented
-// capabilities yet (e.g. G) — so non-pilot scans are unchanged.
+// capabilities yet (e.g. H) — so non-pilot scans are unchanged.
 func TestRegisterSpecialistCapabilitiesNoop(t *testing.T) {
 	reg := tools.NewRegistry()
 	(&Agent{}).registerSpecialistCapabilities(reg) // no specialists, nil scanCtx
@@ -41,9 +41,9 @@ func TestRegisterSpecialistCapabilitiesNoop(t *testing.T) {
 	}
 
 	reg2 := tools.NewRegistry()
-	a := &Agent{specialists: []string{"G"}, scanCtx: &scanctx.ScanContext{ID: "verif-g"}}
+	a := &Agent{specialists: []string{"H"}, scanCtx: &scanctx.ScanContext{ID: "verif-h"}}
 	a.registerSpecialistCapabilities(reg2)
 	if n := len(reg2.List()); n != 0 {
-		t.Fatalf("discipline G (no implemented caps) registered %d tools: %v", n, reg2.List())
+		t.Fatalf("discipline H (no implemented caps) registered %d tools: %v", n, reg2.List())
 	}
 }
