@@ -1,0 +1,105 @@
+# MORNING REPORT — Xalgorix / Enigma Security overnight
+
+**Branch:** `overnight/integration` @ (see `git -C /home/merlin/claude-code-work/xalgorix-overnight log --oneline -4`), cut off `feat/specialist-profiles-ar` @ `56e90687`.
+**Full detail + decision log + transcripts:** `OVERNIGHT_LOG.md` (same worktree).
+**Live image:** `xalgorix-extended:latest` — **untouched**. No swap, no rollback container, no shared branch moved, no force-push.
+
+---
+
+## Bottom line
+
+The overnight brief was **8 commits stale**. A prior run had already built the big pieces it asked for, so I re-baselined to your Choice-B work order and spent the night **verifying what exists, proving the blockchain reference loop on the real sample, and mapping the true remaining deltas** — not re-generating work that was already done, and not barrelling a stale snapshot into a live swap while 8 other sessions are active.
+
+What I actually changed: two docs on an isolated branch (`OVERNIGHT_LOG.md`, `MORNING_REPORT.md`). No source was modified; nothing was integrated or swapped. Everything requiring cross-branch integration, a lab-image rebuild, or a capable LLM is handed to you below with exact commands.
+
+## Live / branch / file / open
+
+| State | Items |
+|---|---|
+| **[live]** | A–R methodology registry + wiring (on `…-ar` baseline, in the running image lineage); B's 6 typed network caps; `exploit_lookup`; all 15 blockchain tools + `/opt/blockchain-samples/Vulnerable.sol` in `xalgorix-extended:latest` |
+| **[branch]** | A–S re-letter (`feat/wifi-bt-split` @ `6c0d6afa`, rebases clean, **HELD**); reporting engine R0→R3 (`feat/reporting-engine` @ `74055f96`); blockchain Q SKILL/profiles (`feat/ar-chatbot-ui` @ `272a5e9c`) |
+| **[file]** | `OVERNIGHT_LOG.md`, `MORNING_REPORT.md` (this branch, committed) |
+| **[open]** | the agent's **LLM-authors-PoC** step (every discipline's end-to-end loop); P2 Bucket-1 typed caps; blockchain-profiles cherry-pick conflict; I/N/E/S owner items |
+
+## Verified green (containerized `golang:1.26`, cache volumes `xalgorix_gomod` / `xalgorix_gobuild`)
+
+`go build ./...` ✅ · `go vet ./...` ✅ · `go test`: methodology, capability, web, specialist, reporting ✅. `internal/agent` fails **only** on a real-DNS lookup in the network-less build container (not a code defect); `auth`/`tools/browser`/`tools/terminal` need their tools — run those inside the extended image.
+
+---
+
+## Per-discipline status (baseline is **A–R, 18**; C = combined Wi-Fi+Bluetooth)
+
+Methodology = built + wired (registry → backend phase-select → UI render → agent gates). Typed-capability layer exists only for B so far. "Exploit loop" = the full scanner→Finding→**LLM PoC**→gated-execute→verified-result chain.
+
+| L | Discipline | Methodology (block) | Typed capabilities | Exploit loop | Honesty (avail/func/real-test/real-cap) |
+|---|---|---|---|---|---|
+| A | Web App | ✅ `1..22` | ✗ (free-form + `exploit_lookup`) | lookup/candidate only | live/live/live/**open** |
+| B | Network | ✅ `100` | ✅ 6 (`net_*`) | shadow-mode; lab-validate owed | live/live/**container-owed**/open |
+| C | Wi-Fi+BT | ✅ `200` | ✗ (attended/approval) | — | live/live/container-owed/open |
+| D | Cloud/K8s/Container | ✅ `300` | ✗ | — | live/live/open (LocalStack token)/open |
+| E | Mobile | ✅ `400` | ✗ | — | live/live/open/open |
+| F | Password/Gen-Exploit | ✅ `500` | ✗ | — | live/live/open/open |
+| G | PDF/Document | ✅ `600` | ✗ | — | live/live/open/open |
+| H | Identity/IAM/AD | ✅ `700` | ✗ | — | live/live/**open (DC VM)**/open |
+| I | SAST/SCA/Secrets | ✅ `800` | ✗ | — | live/live/open/open |
+| J | DFIR | ✅ `900` | ✗ | — | live/live/open/open |
+| K | Reverse Engineering | ✅ `1000` | ✗ | — | live/live/open/open |
+| L | Social Engineering | ✅ `1100` | ✗ | — | live/live/open/open |
+| M | Exploit Dev | ✅ `1200` | ✗ | — | live/live/open/open |
+| N | AI/LLM/RAG/Agent | ✅ `1300` | ✗ | — | live/live/open/open |
+| O | Database/Infra | ✅ `1400` | ✗ | — | live/live/open/open |
+| P | ICS/OT/Embedded | ✅ `1500` | ✗ | — | live/live/open/open |
+| Q | Blockchain | ✅ `1600` | ✗ (skills on `ar-chatbot-ui`) | **rails proven** (see P1) | live/live/**live(static+PoC)**/open |
+| R | Red Team | ✅ `1700` | ✗ | — (C2 never auto-fires) | live/live/open/open |
+
+**Blockchain (Q) is the exemplar and the only discipline taken to a reproduced exploit tonight:** slither flags reentrancy / controlled-delegatecall / weak-PRNG / tx-origin on `Vulnerable.sol`; a delegatecall owner-takeover PoC **executes and reproduces** on Foundry's EVM (lab-only). The only missing link is the agent's LLM writing that PoC — hand-written here because the available model is too weak. (Full transcript in `OVERNIGHT_LOG.md`.)
+
+---
+
+## ⚠️ Reconciliation finding that changes P2 sequencing
+
+The brief's **Bucket-1 "A / D / H / N / O" are A–S letters**, not baseline A–R letters. In A–S they mean Web / **Bluetooth&BLE** / **PDF&Document** / **Exploit-Dev** / **AI-LLM-RAG-Agent**. On baseline A–R those are A / (part of C) / G / M / N. **Implication:** land the A–S re-letter *first*, then do Bucket-1 — otherwise the capability letters and the methodology letters disagree. The re-letter rebases cleanly (verified), so this is the natural order.
+
+## Recommended order for you (attended)
+
+1. **Land A–S re-letter** (rebases clean; run its tests in a scratch worktree first):
+   ```bash
+   git -C /home/merlin/claude-code-work/xalgorix-overnight worktree add --detach /tmp/wt-as feat/wifi-bt-split
+   cd /tmp/wt-as && git rebase 56e90687   # verified rc=0, 0 conflicts at 00:3xZ
+   # then run the full suite in the golang:1.26 container (command below) before landing
+   ```
+2. **Reconcile blockchain Q profiles** (cherry-pick conflicts on `internal/specialist/profiles.yaml` only; resolve the Q-profile hunk, keep rebrand out):
+   ```bash
+   git -C /home/merlin/claude-code-work/xalgorix-overnight cherry-pick -x 272a5e9c   # resolve profiles.yaml, keep SKILL.md
+   ```
+3. **P2 Bucket-1 typed caps** — copy the `internal/capability/exploit_lookup.go` + `network.go` pattern (argv-owning, per-candidate `effect`×`mode`, normalized `Finding{}`, `Pivots`), register in `register.go`/`catalog.go`, gate via `gate.go`+`internal/scopeguard`. One discipline at a time; each needs unit + **agent-path** tests + a lab run + gate proof.
+4. **P4 lab-validate B/C** — rebuild the lab image from the branch, run B's 6 caps shadow-mode and a C scan; confirm C's `201..` grid and web/multi byte-identical.
+5. **P5 reporting-engine** — assess rebase of `feat/reporting-engine` onto the integrated branch; wire to the new `Finding{}`+pivots; keep local until validated.
+6. **P1 agent run** — once a capable model is wired, drive the blockchain loop through the agent (not hand-written) to close the last `[open]`.
+
+## Exact verify / rebuild commands
+
+```bash
+# Containerized test (what I used):
+docker run --rm \
+  -v /home/merlin/claude-code-work/xalgorix-overnight:/src:rw \
+  -v xalgorix_gomod:/go/pkg/mod -v xalgorix_gobuild:/root/.cache/go-build \
+  -w /src -e GOFLAGS=-mod=mod golang:1.26 \
+  bash -c 'export PATH=/usr/local/go/bin:/go/bin:$PATH; go build ./... && go vet ./... && go test -short -timeout 120s ./...'
+```
+```bash
+# Blockchain P1 rails on the real sample (inside the image), lab-only:
+docker run --rm --entrypoint bash xalgorix-extended:latest -c \
+  'cd /opt/blockchain-samples && solc-select use 0.8.26 && slither Vulnerable.sol'
+```
+**P7 rebuild/verify/swap: NOT run.** Do it attended only when the branch is green on every discipline. Rebuild `xalgorix-extended` from the branch, run `verify.sh` (expect 86 OK / 17 attended / 6 GUI / 5 LIB / 2 N/A), and only then swap, keeping `xalgorix-prev-<timestamp>`.
+
+## Owner / hard-blocked items (unchanged, marked `[open]`)
+
+- **H / Identity**: domain-controller VM for real AD attacks — hardware/you.
+- **M–N / Exploit-Dev + AI**: human-written agent-security scenarios (tool abuse, memory poisoning) — you.
+- **D / Cloud (E in A–S)**: LocalStack token decision so the IAM audit works — you.
+- **R / Red-Team**: attended C2 — never auto-fires; attended-only.
+- **The LLM gap**: a model capable of synthesising a correct PoC must be wired to the agent before any discipline's loop is truly autonomous. Host Ollama is wedged (ops notes: needs reboot); bundled 1.5B is too weak.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

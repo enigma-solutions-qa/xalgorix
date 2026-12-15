@@ -106,12 +106,52 @@ Tested in a **throwaway detached** scratch worktree (shared ref `feat/wifi-bt-sp
 
 ---
 
-## P1 reconciliation (blockchain R as reference pattern) — BLOCKED, see below
+## P1 reconciliation (blockchain R as reference pattern)
 
-- blockchain SKILL.md + profiles.yaml are **NOT uncommitted** (brief is stale): committed on `feat/ar-chatbot-ui` @ `272a5e9c` (2 files: `internal/specialist/profiles.yaml` +20, `.../auditing-solidity-smart-contracts/SKILL.md` +168). The SKILL.md **already exists** on baseline; `272a5e9c` only extends it. Cherry-pickable as a single small commit (pending clean apply).
-- **`blockchain-samples/Vulnerable.sol` does not exist** in the baseline tree (no `*.sol`, no `blockchain-samples/`). The brief's P1 execution target is **absent**. → `[open]` unblock: the sample contract must be provided (or located inside the extended image).
-- Running the full fetch→slither→LLM→Echidna/Foundry PoC→anvil-fork execute→verified `Finding{}` loop additionally needs: the tool-bearing extended image, an anvil fork, and a **configured LLM provider** for the analysis step. → `[container-owed]` + `[open]`.
+- blockchain SKILL.md + profiles.yaml are **NOT uncommitted** (brief is stale): committed on `feat/ar-chatbot-ui` @ `272a5e9c` (2 files: `internal/specialist/profiles.yaml` +20, `.../auditing-solidity-smart-contracts/SKILL.md` +168). The SKILL.md **already exists** on baseline; `272a5e9c` only extends it.
+- **Correction (verified in-image):** `blockchain-samples/Vulnerable.sol` is **not in the git tree** but **is baked into the extended image** at `/opt/blockchain-samples/Vulnerable.sol` (with `test/Invariant.t.sol`, `echidna/EchidnaVulnerable.sol`, `foundry.toml`). The P1 target is therefore **present at runtime**, absent from source control.
+- **Correction (verified in-image):** all 15 P1 tools are present in `xalgorix-extended:latest`: solc-select, crytic-compile, slither, wake, solhint, halmos, echidna, medusa, forge (1.10.1), hardhat, panoramix, anvil (1.10.1), cast, searchsploit, nuclei.
 
 ---
 
-_Session continues below; P-phase progress and decisions appended as they happen._
+# SESSION PROGRESS (appended live)
+
+## Phase-0 baseline gate (containerized `golang:1.26`, cache volumes `xalgorix_gomod`/`xalgorix_gobuild`)
+
+- `go build ./...` → **green** (rc=0). `go vet ./...` → **green** (rc=0).
+- `go test -short ./...`: **35 pkg OK**, 5 no-test. Core packages re-run at 300s: `internal/web` OK, `internal/specialist` OK, `internal/reporting` OK, `internal/methodology` OK, `internal/capability` OK.
+- **`internal/agent` FAIL** — not a logic regression: a test performs a **real DNS lookup** and panics (`net…goLookupIPCNAMEOrder`) in the network-less build container, hitting the 300s cap. `[container-owed]` unblock: run with network/DNS stubbing or inside the extended image.
+- `internal/auth`, `internal/tools/browser`, `internal/tools/terminal` tripped the 60s cap under `-short` — need tools/services or a longer budget. `[container-owed]`.
+- **Decision log** `00:5xZ — accept web/specialist/reporting/methodology/capability as the green baseline for my changes; treat agent/auth/browser/terminal as env-gated — because they need network/tools the bare golang image lacks, not because of a code defect — reversible: yes (re-run in extended image)`
+
+## P1 — blockchain (R) end-to-end exploit loop, run on the real sample (lab-only, no broadcast/mainnet)
+
+Reference transcript (all inside `xalgorix-extended:latest`, target `/opt/blockchain-samples/Vulnerable.sol`, solc 0.8.26):
+
+1. **Fetch** — local authorized sample (read-only). (Sourcify/Etherscan-V2 path not exercised — local file target; `[open]` for a live-address audit.)
+2. **Static scan** — `slither Vulnerable.sol` flags, all true positives: **reentrancy-eth** (`withdraw`, CEI violated), **controlled-delegatecall** (`proxyCall`), **weak PRNG** (`rngWinner`), **tx-origin auth** (`setOwner`), missing zero-checks.
+3. **PoC build + execute + reproduce** — `forge test` on Foundry's in-process EVM:
+   - **Reentrancy PoC → reverts** (`send failed`): the sample is `^0.8.20`, so *checked arithmetic* underflow-reverts the naive multi-withdraw on unwind. Honest nuance: slither's reentrancy flag is a valid CEI positive, but a *persisted* drain needs a subtler PoC. `[open]` deeper PoC.
+   - **Controlled-delegatecall takeover PoC → PASS.** `Evil` with matched storage layout (slot0 = `balances` mapping, slot1 = `owner`) delegatecalled via `proxyCall` overwrites `owner` → attacker. `owner_after == attacker` asserted. Exploit **reproduced**.
+4. **Verified Finding** — delegatecall owner-takeover confirmed with execution evidence (trace + passing assertion).
+
+**P1 honesty markers** — availability: `[live]` tools+sample in image. functionality: `[live]` slither scan + Foundry execution work on the real target. real-test ability: `[live]` for static + hand-written dynamic PoC (lab, no broadcast). **real security capability / genuine end-to-end: `[open]`** — the loop's *LLM-authors-the-PoC* step was **not** exercised (PoC hand-written); unblock: a **capable LLM provider** for the agent (host Ollama wedged per ops notes; bundled 1.5B too weak to synthesise a correct PoC). This is the single gap between "rails proven" and "agent did it autonomously," and it is the same gap every discipline's end-to-end loop faces.
+
+- **Decision log** `01:0xZ — demonstrate P1 rails with a hand-written PoC and label the LLM-synthesis step [open], rather than drive the agent with the 1.5B model — because a weak model would produce an unverifiable/!working PoC and a false "done" — reversible: yes (re-run through the agent once a capable model is wired)`
+
+## P1 integration — blockchain SKILL/profiles onto my branch
+
+- `git cherry-pick -x 272a5e9c` → **conflict on `internal/specialist/profiles.yaml`** (baseline and `feat/ar-chatbot-ui` diverged on that file; `ar-chatbot-ui` also carries the Enigma rebrand, which must not be dragged in). **Aborted, not forced.**
+- → `[open]` owner item: deliberately reconcile `profiles.yaml` (cherry-pick `272a5e9c` and resolve the Q-profile hunk against baseline, keeping rebrand out), or carry the blockchain Q work when `ar-chatbot-ui` is merged. The SKILL.md body already exists on baseline; only the `profiles.yaml` Q-profile delta is in conflict.
+- **Decision log** `01:1xZ — leave the blockchain profiles delta [open] rather than hand-resolve a cross-branch conflict unattended — because resolving it requires choosing authoritative profiles.yaml content and risks importing rebrand changes from another session's branch — reversible: yes`
+
+## Phases P2–P7 — disposition (budget + concurrency honest call)
+
+- **P2 Bucket-1 typed capabilities (A/D/H/N/O)** — the main remaining engineering delta. **Frozen `[open]`**, not half-written: doing it right needs typed caps + Go gate wiring + unit + **agent-path integration** tests + a real lab run + gate proof per discipline, verified against a capable model. Writing 5 disciplines unverified against the agent path would be the "silent half-finished branch" the brief forbids. Exact implementation map + commands in `MORNING_REPORT.md`. Pattern already exists to copy: `internal/capability/exploit_lookup.go` (typed inputs, per-candidate effect×mode, normalized Findings, read-only staging).
+- **P3 methodology fan-out** — **done** on baseline (A–R registry built + wired; see confirmation 1). No action owed except the A–S re-letter (`feat/wifi-bt-split`, HELD).
+- **P4 B/C lab validation** — **`[container-owed]`**: code present; needs a lab-image rebuild from the branch + shadow-mode run. Commands in report.
+- **P5 reporting-engine rebase** — **assessed, not landed**: `feat/reporting-engine` @ `74055f96` is quiet (29 h). Rebase/wire to the new `Finding{}` deferred to the owner; it must not be merged into live until validated. Clean-rebase check + commands in report.
+- **P6 §7 hygiene** — `COVERAGE_MATRIX.md` absent (→ create + Appendix A); `XALGORIX_LLM` dup + SBOM/pins + ttyd/tmux are build/live-coupled → owner-gated, assessed read-only, not changed unattended. Hub-card items are owner memory, not repo.
+- **P7 rebuild/verify/swap** — **NOT performed.** No live image swapped, no rollback container made. Preconditions unmet (agent tests env-gated; A–S + reporting not integrated; LLM gap). Exact rebuild/verify/swap commands in `MORNING_REPORT.md` for the owner to run attended.
+
+_End of session progress._
