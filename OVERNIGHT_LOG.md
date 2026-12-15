@@ -342,8 +342,16 @@ Last four, 2 caps each, thin normalizers; each enforces its safety rule structur
 
 5 unit tests green. Real-tool runs `[open]`.
 
-### Typed-capability coverage — COMPLETE (19 of 19 disciplines)
-Go catalog: **A, B, C, D, E, F, H, I, J, K, L, M, N, O, P, Q, R** + **S** (via cross-cutting `redteam`) + cross-cutting **exploitation**. The capability-interface redesign now spans every discipline A–S. Three opt-in structural gate seams: `HardwarePresent` (C/D/F/Q), `CredentialPresent` (E/I/P), `IsOwnModel` (O). One owner item: profile `G` has a capability block but no Go catalog entry — reconcile.
+## G reconciled — DONE (`a5a31fad`)
+
+Correction to the note below: G's capability block already referenced the backed cross-cutting `exploitation.exploit_lookup`; the real gap was that G's **primary** discipline `credentials` had **no typed caps**. Added two so G is a real typed discipline:
+- `cred_hash_audit` (read-only/passive offline hash audit; reports crackable COUNT only, plaintext never in findings, offers exploit pivot).
+- `cred_auth_test` (rate-constrained online auth test, `-t 4 -f`, single account; intrusive + scope + attended + approval → not_assessable unattended, so no spraying/lockout; password redacted to username only, offers auth-access pivot).
+
+Both value-redactions are unit-asserted. G profile keeps `exploit_lookup` alongside the two new credentials caps.
+
+### Typed-capability coverage — COMPLETE (19 of 19 disciplines, every discipline real)
+Go catalog: **A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R** + **S** (via cross-cutting `redteam`) + cross-cutting **exploitation**. The capability-interface redesign spans every discipline A–S, and every discipline now carries at least one cap under its own primary discipline (no discipline merely borrows). Three opt-in structural gate seams: `HardwarePresent` (C/D/F/Q), `CredentialPresent` (E/I/P), `IsOwnModel` (O). No open reconcile items.
 
 Three structural gate seams now exist, all opt-in and additive: `HardwarePresent` (C, D), `CredentialPresent` (E), `IsOwnModel` (O) — each turns an unmet precondition into `not_assessable`, never a silent pass.
 
