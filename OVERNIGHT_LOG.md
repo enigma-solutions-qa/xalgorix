@@ -208,11 +208,31 @@ Wiring: `catalog.All()`; D profile `capabilities:` block; `bluetooth` engagement
 **D honesty markers** — availability `[branch]`; functionality `[branch]` gate matrix unit-verified; real-test `[open]`: a **Bluetooth adapter is absent here**, so a real run correctly returns `not_assessable` — that is the right outcome, not a gap. real security capability `[open]`: full agent-loop run needs an adapter + operator + the live registry.
 - **Decision log** `02:4xZ — classify bt_pairing_assess intrusive/approval (over-restrict) and add HardwarePresent seam — because the brief requires Bluetooth attacks never auto-fire and hardware-dependent tests never fake a pass; the gate now enforces both structurally — reversible: yes`
 
-## P2 remaining Bucket-1 (A / N / O) — `[open]`, pattern established by H + D
+## P2 Bucket-1 third discipline — A (Web Application), owner-directed — DONE (unit-verified)
 
-H (always-allow passive) and D (hardware/attended/approval) together cover the gate spectrum; A/N/O copy whichever fits:
-- **A Web** — read-only recon caps `active`; exploit probes (sqlmap/dalfox/nuclei) `intrusive`/`approval`; the **lab-substitution** gate applies (Breaklight :3010 live → Juice Shop :3100) — the one path neither H nor D exercised.
-- **N Exploit-Dev** — isolated/authorised only; checksec/crash-triage read-only, PoC validation `approval`.
-- **O AI/LLM/RAG/Agent** — distinguish target model from Xalgorix's own; Lumen :5183 live = read-only.
+Implemented `internal/capability/web.go` (commit `bce1c370`): the richest discipline, and the one that exercises the live-vs-lab gate.
+
+| Tool | argv | Effect / Mode |
+|---|---|---|
+| `web_tech_fingerprint` | `whatweb --color=never` | read-only / active |
+| `web_content_discovery` | `feroxbuster --silent` | read-only / active |
+| `web_nuclei_scan` | `nuclei -u … -silent` | read-only / active |
+| `web_sqli_probe` | `sqlmap -u … --batch` | **mutating / approval** |
+| `web_xss_probe` | `dalfox url …` | **mutating / approval** |
+
+- Added an **additive `Finding.Pivots []Pivot`** field + `Pivot{CapabilityID, Reason}` type — the pivots-addendum realisation: a confirmed SQLi/XSS finding **offers** `exploitation.exploit_lookup` as a pivot. It is data only; nothing in the package runs a pivot (never auto-fires). `omitempty`, so the reporting consumer is unaffected (reporting tests green).
+- Wiring: `catalog.All()`; A profile `capabilities:` block; `web` engagement-policy discipline gains its capability rules (recon/scan/exploit engagements).
+
+**11 unit tests green** — URL validation (rejects shell-meta + non-http); whatweb/nuclei(severity)/feroxbuster normalizers; **scope** out-of-scope → refused; **live→lab redirect** (mutating probe vs `host.docker.internal:3010` read-only-only → `ActRedirect` to `:3100`); **approval on lab** (in-scope lab unapproved → `require_approval`, does NOT execute; approved → runs); confirmed SQLi finding carries exactly one exploitation **pivot offer**. build/vet/capability/specialist/reporting/methodology/web all green.
+
+**A honesty markers** — availability `[branch]`; functionality `[branch]` gate paths (scope/redirect/approval/pivot) unit-verified; real-test `[open]`: needs the lab targets up (juice-shop :3100 / dvwa :3101) + the tools wired through a real Executor; real security capability `[open]`: full agent-loop (propose→gate→verify→pivot) needs the live registry + a capable model.
+- **Decision log** `03:1xZ — classify sqli/xss probes mutating/approval (not intrusive) — because that is the path that routes a live read-only target to its lab substitute, which is A's distinctive gate behaviour; full exploitation is the pivot target, offered not auto-run — reversible: yes`
+- **Decision log** `03:2xZ — add Finding.Pivots as an additive omitempty field rather than a new side-channel — because the pivots addendum wants the offer ON the finding, and omitempty keeps the reporting Finding wire-compatible — reversible: yes`
+
+## P2 remaining Bucket-1 (N / O) — `[open]`, three patterns now cover the gate spectrum
+
+H (always-allow passive), D (hardware/attended/approval/not-assessable) and A (scope/live-vs-lab-redirect/approval/pivots) together exercise every gate branch. N and O copy whichever fits:
+- **N Exploit-Dev** — isolated/authorised only; checksec/crash-triage read-only, PoC validation `approval` (copy A's mutating/approval shape). Owner still owes the pwntools/ROP workflow SKILL.md + human-written scenarios.
+- **O AI/LLM/RAG/Agent** — direct/indirect PI, jailbreak, system-prompt exposure, MCP tool abuse, memory poisoning; must distinguish the TARGET model from Xalgorix's own local model; Lumen :5183 live = read-only (copy A's live-vs-lab + H's analysis shapes).
 
 _End of continuation progress._
