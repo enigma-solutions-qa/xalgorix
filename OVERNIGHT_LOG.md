@@ -291,8 +291,33 @@ Commit `586757bd`. Picked because each proves a gate dimension the five Bucket-1
 **Honesty markers (C, E)** — availability `[branch]`; functionality `[branch]` gate paths unit-verified; real-test `[open]`: C needs a monitor-mode adapter; E needs cloud credentials (or LocalStack :4566) + a prowler/trivy run wired through an Executor and a golden prowler report to pin its mapping.
 - **Decision log** `(next day) — add EngagementCtx.CredentialPresent as a third opt-in gate seam (alongside HardwarePresent, IsOwnModel) rather than a per-cap check — because the "no creds ⇒ not_assessable" rule is structural and mirrors the hardware seam exactly — reversible: yes`
 
-### Typed-capability coverage so far (9 of 19 disciplines)
-Implemented in the Go catalog: **A** (web), **B** (network, exemplar), **C** (wifi), **D** (bluetooth), **E** (cloud/container), **H** (document), **N** (exploitdev), **O** (ai), plus the cross-cutting **exploitation** (exploit_lookup). Remaining on the old `terminal_execute` shell: **F, I, J, K, L, M, P, Q, R, S**. (Profile `G` carries a capability block from the A–S re-letter but no Go catalog entry yet.)
+## Fan-out — R (Blockchain) + J (SAST/SCA/Secrets), owner-directed — DONE (unit-verified)
+
+Commit `cb377f19`. R is the redesign exemplar; both are `analyze`-only, read-only/passive.
+
+**R — `internal/capability/blockchain.go`** (discipline `blockchain`) — OFFLINE/LOCAL only:
+| Tool | argv | Effect / Mode |
+|---|---|---|
+| `bc_slither` | `slither <path> --json -` | read-only / passive |
+| `bc_invariant_fuzz` | `echidna <path> --contract <c>` | read-only / passive |
+
+- `bc_slither` parses slither's JSON detectors → findings keyed on Impact (High/Medium/Low/Informational); a High detector **offers** an exploitation pivot. `bc_invariant_fuzz` reports a falsified invariant (high + pivot). **No live chain, no third-party/mainnet interaction, no real transactions.** Authorised read-only on-chain audit (anvil fork) is a **separate engagement, left `[open]`** — the policy grants `blockchain` the `analyze` engagement only.
+
+**J — `internal/capability/appsec.go`** (discipline `appsec`) — read-only static, no target traffic:
+| Tool | argv | Notes |
+|---|---|---|
+| `sast_semgrep` | `semgrep --config auto --json …` | ERROR→high, WARNING→medium |
+| `secret_gitleaks` | `gitleaks detect … --report-format json` | **reports rule/file/line only — never the secret value** |
+| `sca_osv` | `osv-scanner --format json -r …` | vulnerable-dependency findings |
+
+- All parse the tool JSON deterministically; unparseable output → `not_assessable`, never a fake clean. **Secret redaction is unit-asserted** (the secret value never reaches any finding field).
+
+**11 unit tests green** — slither detector parse + high-pivot / no-detector clean / unparseable not_assessable, invariant falsified+pivot / clean; semgrep severity map, gitleaks **secret-redaction**, osv parse. build/vet/capability/specialist/reporting/methodology green.
+
+**Honesty markers (R, J)** — availability `[branch]`; functionality `[branch]` parse+gate+redaction unit-verified; real-test `[open]`: R needs slither/solc-select + echidna on `Xalgorix/blockchain-samples/Vulnerable.sol`; J needs semgrep/gitleaks/osv-scanner wired through an Executor on an accessible repo.
+
+### Typed-capability coverage so far (11 of 19 disciplines)
+Implemented in the Go catalog: **A** (web), **B** (network, exemplar), **C** (wifi), **D** (bluetooth), **E** (cloud/container), **H** (document), **J** (appsec/SAST-SCA-secrets), **N** (exploitdev), **O** (ai), **R** (blockchain), plus the cross-cutting **exploitation** (exploit_lookup). Remaining on the old `terminal_execute` shell: **F, I, K, L, M, P, Q, S**. (Profile `G` carries a capability block from the A–S re-letter but no Go catalog entry yet — owner reconcile.)
 
 Three structural gate seams now exist, all opt-in and additive: `HardwarePresent` (C, D), `CredentialPresent` (E), `IsOwnModel` (O) — each turns an unmet precondition into `not_assessable`, never a silent pass.
 
