@@ -21,6 +21,7 @@ func All() []*Capability {
 	caps = append(caps, ForensicsCapabilities()...)     // K (DFIR; read-only, non-destructive, hashes recorded)
 	caps = append(caps, IdentityCapabilities()...)      // I (Identity/AD; scope + credential + attended/approval)
 	caps = append(caps, DatabaseCapabilities()...)      // P (Database/Infra; scope + credential + intrusive/approval)
+	caps = append(caps, CredentialsCapabilities()...)   // G (Password/credentials; offline audit + rate-constrained auth test)
 	caps = append(caps, MobileCapabilities()...)        // F (Mobile; static + device-gated dynamic)
 	caps = append(caps, SocialCapabilities()...)        // M (Social; DMARC audit + attended/approval phishing-sim)
 	caps = append(caps, ICSOTCapabilities()...)         // Q (ICS/OT; read-only, never writes to equipment)

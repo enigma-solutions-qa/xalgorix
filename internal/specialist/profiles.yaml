@@ -154,7 +154,12 @@ engagement_policy:
       capabilities:
         apk_static:         { engagement: analyze }
         dynamic_instrument: { engagement: assess }
-    credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
+    credentials:
+      engagements: [analyze, assess, exploit]
+      exploitation: attended
+      capabilities:
+        hash_audit: { engagement: analyze }
+        auth_test:  { engagement: exploit }
     exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
     identity:
       engagements: [recon, assess, exploit]
@@ -498,6 +503,11 @@ profiles:
     # launcher, not a finding->exploit pipeline. Implemented in
     # internal/capability (exploit_lookup.go).
     capabilities:
+      # credentials (G's primary discipline): offline hash audit + rate-constrained
+      # online auth test; recovered passwords are never written into findings.
+      - { id: credentials.hash_audit, tool: cred_hash_audit, effect: read-only, mode: passive }
+      - { id: credentials.auth_test,  tool: cred_auth_test,  effect: intrusive, mode: approval }
+      # cross-cutting read-only exploit lookup (borrowed; not a credentials cap)
       - { id: exploitation.exploit_lookup, tool: exploit_lookup, effect: read-only, mode: passive }
 
   - id: H
