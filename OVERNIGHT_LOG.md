@@ -328,8 +328,12 @@ Commit `8ed43700`. Both profiles map to `dfir_re`; each gets a dedicated discipl
 
 **Honesty markers (L, K)** — availability `[branch]`; functionality `[branch]` parse+gate unit-verified; real-test `[open]`: L needs rabin2/capa/floss on a supplied sample; K needs sha256sum/yara/binwalk on a supplied image.
 
-### Typed-capability coverage so far (13 of 19 disciplines)
-Implemented in the Go catalog: **A** (web), **B** (network, exemplar), **C** (wifi), **D** (bluetooth), **E** (cloud/container), **H** (document), **J** (appsec/SAST-SCA-secrets), **K** (forensics/DFIR), **L** (reveng/RE-binary), **N** (exploitdev), **O** (ai), **R** (blockchain), plus the cross-cutting **exploitation** (exploit_lookup). Remaining on the old `terminal_execute` shell: **F, I, M, P, Q, S**. (Profile `G` carries a capability block from the A–S re-letter but no Go catalog entry yet — owner reconcile.)
+## Fan-out — I (Identity/AD) + P (Database/Infra), lean — DONE (`7dfeb15c`)
+
+Per owner direction ("lean I+P, lighter going forward"): **2 caps each**, thin normalizers, no redundant scope-recon cap. I: `id_adcs_assess` (credential-gated read-only) + `id_kerberoast` (intrusive + credential + attended + approval, crack pivot). P: `db_auth_assess` (credential-gated read-only, no destructive queries) + `db_default_creds` (intrusive + attended + approval, access pivot). Both reuse the `CredentialPresent` seam. 6 unit tests green. Real-tool runs `[open]`.
+
+### Typed-capability coverage so far (15 of 19 disciplines)
+Go catalog: **A, B, C, D, E, H, I, J, K, L, N, O, P, R** + cross-cutting **exploitation**. Remaining on the old `terminal_execute` shell: **F, M, Q, S**. (Profile `G` has a capability block but no Go catalog entry — owner reconcile.) Going forward: minimal caps per discipline.
 
 Three structural gate seams now exist, all opt-in and additive: `HardwarePresent` (C, D), `CredentialPresent` (E), `IsOwnModel` (O) — each turns an unmet precondition into `not_assessable`, never a silent pass.
 
