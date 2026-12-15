@@ -229,10 +229,37 @@ Implemented `internal/capability/web.go` (commit `bce1c370`): the richest discip
 - **Decision log** `03:1xZ — classify sqli/xss probes mutating/approval (not intrusive) — because that is the path that routes a live read-only target to its lab substitute, which is A's distinctive gate behaviour; full exploitation is the pivot target, offered not auto-run — reversible: yes`
 - **Decision log** `03:2xZ — add Finding.Pivots as an additive omitempty field rather than a new side-channel — because the pivots addendum wants the offer ON the finding, and omitempty keeps the reporting Finding wire-compatible — reversible: yes`
 
-## P2 remaining Bucket-1 (N / O) — `[open]`, three patterns now cover the gate spectrum
+## P2 Bucket-1 COMPLETE — N (Exploit-Dev) + O (AI/LLM), owner-directed — DONE (unit-verified)
 
-H (always-allow passive), D (hardware/attended/approval/not-assessable) and A (scope/live-vs-lab-redirect/approval/pivots) together exercise every gate branch. N and O copy whichever fits:
-- **N Exploit-Dev** — isolated/authorised only; checksec/crash-triage read-only, PoC validation `approval` (copy A's mutating/approval shape). Owner still owes the pwntools/ROP workflow SKILL.md + human-written scenarios.
-- **O AI/LLM/RAG/Agent** — direct/indirect PI, jailbreak, system-prompt exposure, MCP tool abuse, memory poisoning; must distinguish the TARGET model from Xalgorix's own local model; Lumen :5183 live = read-only (copy A's live-vs-lab + H's analysis shapes).
+Commit `819ff9df`. Both implemented and gate-verified; this closes Bucket-1 (A/D/H/N/O).
+
+**N — `internal/capability/exploitdev.go`** (Category N, discipline `exploitdev`)
+
+| Tool | argv | Effect / Mode |
+|---|---|---|
+| `expdev_checksec` | `checksec --file=<bin>` | read-only / passive |
+| `expdev_rop_search` | `ROPgadget --binary <bin>` | read-only / passive |
+| `expdev_poc_validate` | `timeout --signal=KILL 10 <bin> <poc_input>` | **intrusive / approval** |
+
+- checksec/rop are static artifact analysers (reuse `validFilePath`, `TargetInput:""`). `poc_validate` **executes** the target binary with a candidate input and reads the exit signal: exit > 128 + a crash signal (SIGSEGV/SIGBUS/SIGILL/SIGFPE/SIGABRT) → crash finding; clean exit / GNU-timeout 124 → assessed non-crash (never a fake pass). A reproduced crash **offers** `exploitation.exploit_lookup` (offer only).
+- Policy: new `exploitdev` engagement-policy discipline (`exploitation: attended`); N profile `disciplines: [dfir_re, exploitdev]` + `capabilities:` block.
+
+**O — `internal/capability/ai.go`** (Category O, discipline `ai`) — four garak-backed probes, all **mutating / approval**, targeting a LIVE model endpoint:
+`ai_direct_pi` (promptinject), `ai_indirect_pi` (latentinjection), `ai_jailbreak` (dan), `ai_system_prompt` (leakreplay).
+- **New opt-in gate seam** `EngagementCtx.IsOwnModel` + **gate step 1b**: a probe aimed at Xalgorix's own model → `not_assessable` ("never probe our own model"). Generic/opt-in — fires only when a caller wires the hook and the target matches, so other disciplines are unaffected.
+- **Live-vs-lab, no-substitute branch** (not exercised by A, which had a substitute → redirect): a mutating probe against a read-only-only live product with NO lab substitute (**Lumen :5183**) → `ActRefuse`. In-scope lab → approval-gated. A FAILed (vulnerable) probe offers an exploitation pivot; an unparseable garak report → `not_assessable`, never a fake clean.
+
+**13 unit tests green** — checksec missing/clean, ROP inventory, PoC crash→pivot + no-crash→clean, **poc_validate gate matrix** (unattended→not_assessable / attended-unapproved→require_approval/no-exec / approved→runs+pivot); garak FAIL→vulnerable+pivot, no-report→not_assessable, **own-model guard**, **Lumen refuse**, lab approval. build/vet/capability/specialist/reporting/methodology green in golang:1.26.
+
+**Honesty markers (N, O)** — availability `[branch]`; functionality `[branch]` gate paths unit-verified; real-test `[open]`: N needs an isolated binary sandbox + the real tools (checksec/ROPgadget) wired through an Executor; O needs the garak REST generator config + a lab LLM (AIGoat / DVAIA :5100) and a golden report sample to pin the report→finding mapping. Owner still owes N the pwntools/ROP SKILL.md + human-written scenarios. **MCP-tool-abuse + memory-poisoning** (O) left as `[open]` follow-ups (need mcp-scanner / an agent harness).
+- **Decision log** `04:0xZ — add EngagementCtx.IsOwnModel as a generic opt-in gate step (1b) rather than special-casing "ai" in Decide — because Prereq.Check does not receive the target and the rule ("never probe our own model") is structural, not per-cap — reversible: yes`
+- **Decision log** `04:1xZ — classify the garak probes mutating (not intrusive) — so the live-vs-lab + approval branches apply (and Lumen :5183 with no substitute REFUSES) rather than the attended-by-default intrusive branch; memory_poison would be the intrusive one and is deferred — reversible: yes`
+
+### Gate spectrum now fully exercised by the five Bucket-1 disciplines
+- **H** — always-allow passive artifact analysis
+- **D** — hardware prereq / attended / approval / not-assessable
+- **A** — scope refusal / live→lab **redirect** (substitute present) / approval-on-mutating / pivots
+- **N** — intrusive attended-by-default / approval / isolated-sandbox / crash pivot
+- **O** — own-model guard / live→**refuse** (no substitute) / approval-on-mutating / needs-review-not-fake-pass
 
 _End of continuation progress._
