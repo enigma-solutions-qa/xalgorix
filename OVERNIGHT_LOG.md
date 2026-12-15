@@ -154,4 +154,46 @@ Reference transcript (all inside `xalgorix-extended:latest`, target `/opt/blockc
 - **P6 §7 hygiene** — `COVERAGE_MATRIX.md` absent (→ create + Appendix A); `XALGORIX_LLM` dup + SBOM/pins + ttyd/tmux are build/live-coupled → owner-gated, assessed read-only, not changed unattended. Hub-card items are owner memory, not repo.
 - **P7 rebuild/verify/swap** — **NOT performed.** No live image swapped, no rollback container made. Preconditions unmet (agent tests env-gated; A–S + reporting not integrated; LLM gap). Exact rebuild/verify/swap commands in `MORNING_REPORT.md` for the owner to run attended.
 
-_End of session progress._
+_End of first-session progress._
+
+---
+
+# CONTINUATION — "Land + start P2" (owner-directed)
+
+## A–S re-letter landed on `overnight/integration`
+
+- Re-checked concurrency: `feat/wifi-bt-split` @ `6c0d6afa` and `feat/specialist-profiles-ar` @ `56e90687` **unchanged** since the 00:32Z baseline.
+- In a **scratch worktree** off my tip (`overnight/as-test`), `git cherry-pick 4cfb4ec0..6c0d6afa` replayed the **10 A–S commits rc=0, no conflicts**. Gate in `golang:1.26`: `go build ./...` ✅, `go vet ./...` ✅, and `methodology`/`specialist`/`web`/`capability`/`reporting` tests ✅. Then **fast-forwarded** `overnight/integration` to the tested tip and removed the scratch worktree + temp branch. The shared `feat/wifi-bt-split` ref was **never written**.
+- Registry is now **A–S (19)**: C=Wi-Fi (`201..`), **D=Bluetooth (`1801..`)**, E=Cloud `301..`, F=Mobile, G=Password/Gen-Exploit, H=PDF&Document (`601..`), … **R=Blockchain (`1601..`)**, S=Red Team (`1701..`). This matches the original brief's A–S letters (e.g. "R — Blockchain").
+- **Decision log** `01:4xZ — land A–S onto my own overnight/integration (scratch-tested, ff) and never touch the shared wifi-bt-split ref — because the re-letter is clean+green and P2's Bucket-1 letters (A/D/H/N/O) are A–S letters, so the lettering must agree with the capabilities — reversible: yes (reset overnight/integration to 2fb0bac1)`
+
+## P2 Bucket-1, first discipline — H (PDF & Document) typed capabilities
+
+Implemented `internal/capability/document.go` as the verified pattern (copying `network.go`/`exploit_lookup.go`): four **read-only/passive artifact analysers** with `TargetInput:""` so the gate's scope + live-vs-lab steps never apply and they can never touch a live host:
+
+| Tool | Adapter argv | Flags |
+|---|---|---|
+| `doc_pdf_metadata` | `exiftool <file>` | producer/creator/author/dates; encrypted flag |
+| `doc_pdf_active_content` | `pdfid <file>` | `/JS`,`/JavaScript`,`/OpenAction`,`/AA`,`/Launch`,`/EmbeddedFile` (medium) |
+| `doc_pdf_structure` | `qpdf --check <file>` | malformed/damaged objects, stream-encoding errors |
+| `doc_pdf_security` | `qpdf --show-encryption <file>` | encryption posture; weak RC4/40-bit/R=2 (medium) |
+
+Wiring: added to `catalog.All()`; H profile gained a `capabilities:` block + a new `document` **engagement-policy discipline** (analyze-only, no exploit engagement → no exploitation rule). BENIGN-ONLY, no weaponised generation.
+
+**Verification (all in `golang:1.26`, committed `2bd19574`):**
+- **9 unit tests green** — parse pdfid; flag 5 medium + 1 info on a JS/OpenAction/Launch/EmbeddedFile sample; clean path → `StatusClean`; malformed → medium; the qpdf clean signature ("no … errors found") is **not** mis-flagged; weak-RC4 vs strong-AES severity; registration + passive gate returns **Allow even under a read-only-only live policy**; a shell-metachar path (`foo.pdf; rm -rf /`) is **rejected at validation** → `StatusError`.
+- `go build ./...` ✅, `go vet ./...` ✅, `capability`+`specialist`+`methodology` ✅.
+- **Real-tool run** in `xalgorix-extended:latest` (tools present: pdfid/qpdf/exiftool/pdf-parser/peepdf): on a crafted benign PDF, `pdfid` emitted `/JS 1 /JavaScript 1 /OpenAction 1` and `qpdf --check` emitted `WARNING: file is damaged` — exactly the shapes the normalizers consume into Findings.
+
+**H honesty markers** — availability: `[branch]` registered in catalog. functionality: `[branch]` validate→gate→normalize unit-verified; real tool argv `[live]` produces parseable output. real-test: `[branch]` (stubbed-exec unit + real-tool argv). real security capability: typed benign analysis works; **`[open]`** the full Go-in-the-agent-loop run (capability.Run through the live tool registry with a real Executor) — same agent-runtime gap as every discipline.
+- **Decision log** `02:1xZ — implement H first as the Bucket-1 pattern — because it is benign/read-only/passive (no live-target or gate-approval risk), fully unit-testable with a stubbed executor, and its real tools are present — reversible: yes`
+
+## P2 remaining Bucket-1 (A / D / N / O) — `[open]`, pattern now established
+
+H is the template. Each remaining discipline copies `document.go`'s shape; A/D/N/O differ in gating:
+- **A Web** — `effect: read-only/mutating`, `mode: active`; exploit probes (sqlmap/dalfox/nuclei) are `intrusive`/`approval`; lab-substitution gate applies (Breaklight :3010 live → Juice Shop :3100).
+- **D Bluetooth** — `attended`+`approval`; hardware prereq (adapter) → `not_assessable` when absent. Owed SKILL.md `bluetooth-security/assessing-bluetooth-and-ble-security`.
+- **N Exploit-Dev** — isolated/authorised only; checksec/crash-triage read-only, PoC validation `approval`.
+- **O AI/LLM/RAG/Agent** — distinguish target model from Xalgorix's own; Lumen :5183 live = read-only.
+
+_End of continuation progress._

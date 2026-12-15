@@ -10,7 +10,14 @@
 
 The overnight brief was **8 commits stale**. A prior run had already built the big pieces it asked for, so I re-baselined to your Choice-B work order and spent the night **verifying what exists, proving the blockchain reference loop on the real sample, and mapping the true remaining deltas** — not re-generating work that was already done, and not barrelling a stale snapshot into a live swap while 8 other sessions are active.
 
-What I actually changed: two docs on an isolated branch (`OVERNIGHT_LOG.md`, `MORNING_REPORT.md`). No source was modified; nothing was integrated or swapped. Everything requiring cross-branch integration, a lab-image rebuild, or a capable LLM is handed to you below with exact commands.
+Then, on your "land + start P2" go-ahead, I **landed the A–S re-letter** into `overnight/integration` (scratch-tested, fast-forwarded, shared ref never touched) and **implemented discipline H (PDF & Document) as the first verified P2 Bucket-1 capability pattern** — typed, registered, gated, 9 green unit tests, and a real-tool run in the live image. No cross-branch merge of other sessions' work, no lab-image rebuild, no live swap.
+
+### Continuation update (land + P2)
+- **A–S landed** `overnight/integration` → 19 disciplines (C=Wi-Fi `201..`, **D=Bluetooth `1801..`**, H=PDF&Document `601..`, **R=Blockchain**, S=Red Team). `wifi-bt-split` cherry-picked clean, build/vet/core-tests green before ff. Shared `feat/wifi-bt-split` ref unchanged.
+- **H implemented** `internal/capability/document.go` — `doc_pdf_metadata` (exiftool), `doc_pdf_active_content` (pdfid), `doc_pdf_structure` (qpdf --check), `doc_pdf_security` (qpdf --show-encryption). Read-only/passive artifact analysers (no live-host reach), benign-only. Registered in `catalog.All()`; H profile + a new `document` engagement-policy discipline. **9 unit tests green**; real-tool argv verified in `xalgorix-extended`. Commits `2bd19574` (H) on top of the A–S land.
+- **Still `[open]`:** Bucket-1 A/D/N/O (H is now the copy-me template; per-discipline gating notes in `OVERNIGHT_LOG.md`), the Go-in-the-agent-loop run (needs the live tool registry + a capable model), reporting rebase, live swap.
+
+Everything else requiring cross-branch integration, a lab-image rebuild, or a capable LLM is handed to you below with exact commands.
 
 ## Live / branch / file / open
 
