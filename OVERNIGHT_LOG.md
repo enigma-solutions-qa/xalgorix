@@ -262,4 +262,38 @@ Commit `819ff9df`. Both implemented and gate-verified; this closes Bucket-1 (A/D
 - **N** — intrusive attended-by-default / approval / isolated-sandbox / crash pivot
 - **O** — own-model guard / live→**refuse** (no substitute) / approval-on-mutating / needs-review-not-fake-pass
 
+## Fan-out beyond Bucket-1 — C (Wi-Fi) + E (Cloud/Container), owner-directed "next disciplines" — DONE (unit-verified)
+
+Commit `586757bd`. Picked because each proves a gate dimension the five Bucket-1 disciplines did not.
+
+**C — `internal/capability/wifi.go`** (Category C, discipline `wifi`)
+
+| Tool | argv | Effect / Mode |
+|---|---|---|
+| `wifi_survey` | `airodump-ng <iface>` | read-only / attended |
+| `wifi_wps_assess` | `wash -i <iface>` | read-only / attended |
+| `wifi_deauth_handshake` | `airodump-ng --bssid <bssid> -w … <iface>` | **intrusive / approval** |
+
+- All hardware-gated via `HardwarePresent("wifi-monitor")` (reuses the D seam): no monitor-mode adapter → `not_assessable`. Attended-only; `deauth_handshake` is intrusive (disrupts clients) and a captured handshake **offers** an offline-cracking pivot. Reuses `validateBTAddr` for BSSIDs. Composes with the sibling `feat/wireless-methodology-decouple` (slug-matched methodology visibility + my execution gate).
+
+**E — `internal/capability/cloud.go`** (Category E, disciplines `cloud` + `container`)
+
+| Tool | argv | Effect / Mode | Gate |
+|---|---|---|---|
+| `cloud_iam_audit` | `prowler aws --services iam` | read-only / active | **credential-prereq** |
+| `cloud_storage_exposure` | `prowler aws --services s3` | read-only / active | **credential-prereq** |
+| `container_image_scan` | `trivy image --quiet <image>` | read-only / passive | benign, no creds |
+
+- **New opt-in gate seam** `EngagementCtx.CredentialPresent` (mirrors `HardwarePresent`): a cloud audit with no supplied credential → `not_assessable` — the profile's "never report a missing-credential run as successful," made structural. `container_image_scan` is a benign local scan needing no creds (like H).
+
+**20 unit tests green** — survey weak-encryption (OPN/WEP→high) + clean, WPS lock-column parse (unlocked flagged, locked skipped), wifi hardware+attended gate, **deauth gate matrix** (unattended→not_assessable / attended-unapproved→require_approval / approved→runs+pivot), prowler FAIL parse + no-report→not_assessable, trivy severity counts + clean, **cloud credential gate** (no creds→not_assessable / creds→runs), container no-creds scan. build/vet/capability/specialist/reporting/methodology green.
+
+**Honesty markers (C, E)** — availability `[branch]`; functionality `[branch]` gate paths unit-verified; real-test `[open]`: C needs a monitor-mode adapter; E needs cloud credentials (or LocalStack :4566) + a prowler/trivy run wired through an Executor and a golden prowler report to pin its mapping.
+- **Decision log** `(next day) — add EngagementCtx.CredentialPresent as a third opt-in gate seam (alongside HardwarePresent, IsOwnModel) rather than a per-cap check — because the "no creds ⇒ not_assessable" rule is structural and mirrors the hardware seam exactly — reversible: yes`
+
+### Typed-capability coverage so far (9 of 19 disciplines)
+Implemented in the Go catalog: **A** (web), **B** (network, exemplar), **C** (wifi), **D** (bluetooth), **E** (cloud/container), **H** (document), **N** (exploitdev), **O** (ai), plus the cross-cutting **exploitation** (exploit_lookup). Remaining on the old `terminal_execute` shell: **F, I, J, K, L, M, P, Q, R, S**. (Profile `G` carries a capability block from the A–S re-letter but no Go catalog entry yet.)
+
+Three structural gate seams now exist, all opt-in and additive: `HardwarePresent` (C, D), `CredentialPresent` (E), `IsOwnModel` (O) — each turns an unmet precondition into `not_assessable`, never a silent pass.
+
 _End of continuation progress._
