@@ -53,6 +53,7 @@ func main() {
 	evidence := flag.String("evidence", "", "write evidence JSON to this path (only when a tool actually executed)")
 	label := flag.String("label", "", "evidence label (defaults to the tool name)")
 	timeoutS := flag.Int("timeout", 180, "executor timeout, seconds")
+	hardware := flag.String("hardware", "", "comma-separated hardware kinds to report present (e.g. ics-interface) for device-gated caps; lab loopback sims only")
 	var ins multiFlag
 	flag.Var(&ins, "in", "typed input key=value (repeatable), e.g. -in file=/data/x.pdf")
 	flag.Parse()
@@ -74,6 +75,13 @@ func main() {
 	}
 
 	approve := os.Getenv("XALGORIX_APPROVE_INTRUSIVE") == "1"
+
+	hwSet := map[string]bool{}
+	for _, h := range strings.Split(*hardware, ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			hwSet[h] = true
+		}
+	}
 
 	var ranArgv []string
 	var ranRC int
@@ -107,7 +115,7 @@ func main() {
 		ApprovalGranted: func(_, target string) bool {
 			return approve && labHost(target)
 		},
-		HardwarePresent:   func(string) bool { return false }, // no radios/CAN attached in the lab
+		HardwarePresent:   func(k string) bool { return hwSet[k] }, // -hardware flag; lab loopback sims only
 		CredentialPresent: func(string) bool { return false }, // no cloud/AD creds supplied
 	}
 
