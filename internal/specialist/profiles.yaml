@@ -153,7 +153,12 @@ engagement_policy:
     credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
     exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
     identity:      { engagements: [recon, assess, exploit], exploitation: attended }
-    appsec:        { engagements: [analyze] }
+    appsec:
+      engagements: [analyze]
+      capabilities:
+        sast_scan:        { engagement: analyze }
+        secret_scan:      { engagement: analyze }
+        dependency_scan:  { engagement: analyze }
     document:      { engagements: [analyze], capabilities: { pdf_metadata: { engagement: analyze }, pdf_active_content: { engagement: analyze }, pdf_structure: { engagement: analyze }, pdf_security: { engagement: analyze } } }
     dfir_re:       { engagements: [analyze, exploit], exploitation: attended }
     exploitdev:
@@ -174,7 +179,11 @@ engagement_policy:
         system_prompt_probe: { engagement: exploit }
     data_services: { engagements: [recon, scan, assess, exploit], exploitation: attended }   # netexec/impacket/evil-winrm
     ics_ot:        { engagements: [recon, analyze, assess] }
-    blockchain:    { engagements: [analyze] }
+    blockchain:
+      engagements: [analyze]
+      capabilities:
+        slither_scan:   { engagement: analyze }
+        invariant_fuzz: { engagement: analyze }
 
 profiles:
 
@@ -536,6 +545,12 @@ profiles:
     local_test_target: "attached source / this repo clone"
     gaps: "Strong coverage; semgrep/grype/syft are extended-image-only (verify registry)."
     new_skills_needed: []
+    # Typed capability layer — all read-only/passive static analysis, no target
+    # traffic. secret_scan reports rule/file/line only, never the secret value.
+    capabilities:
+      - { id: appsec.sast_scan,       tool: sast_semgrep,    effect: read-only, mode: passive }
+      - { id: appsec.secret_scan,     tool: secret_gitleaks, effect: read-only, mode: passive }
+      - { id: appsec.dependency_scan, tool: sca_osv,         effect: read-only, mode: passive }
 
   - id: K
     name: Digital Forensics and Incident Response
@@ -783,6 +798,13 @@ profiles:
     gaps: "Discipline ABSENT from catalog (extension has samples + xalgorix-test blockchain wrapper but no skill)."
     new_skills_needed:
       - blockchain-smart-contract-security/auditing-solidity-smart-contracts
+    # Typed capability layer — OFFLINE/LOCAL only. slither_scan is static analysis
+    # of a local source; invariant_fuzz runs a local contract in a sandbox. No live
+    # chain, no third-party/mainnet interaction, NO real transactions. Authorised
+    # read-only on-chain audit (anvil fork) is a separate engagement, left [open].
+    capabilities:
+      - { id: blockchain.slither_scan,   tool: bc_slither,         effect: read-only, mode: passive }
+      - { id: blockchain.invariant_fuzz, tool: bc_invariant_fuzz,  effect: read-only, mode: passive }
 
   - id: S
     name: Red Team and Adversary Emulation
