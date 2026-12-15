@@ -149,7 +149,11 @@ engagement_policy:
       engagements: [scan, assess, analyze]
       capabilities:
         image_scan: { engagement: scan }
-    mobile:        { engagements: [analyze, assess] }
+    mobile:
+      engagements: [analyze, assess]
+      capabilities:
+        apk_static:         { engagement: analyze }
+        dynamic_instrument: { engagement: assess }
     credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
     exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
     identity:
@@ -185,7 +189,12 @@ engagement_policy:
         checksec:     { engagement: analyze }
         rop_search:   { engagement: analyze }
         poc_validate: { engagement: exploit }
-    social:        { engagements: [recon, assess, emulate] }
+    social:
+      engagements: [recon, assess, emulate]
+      exploitation: attended   # phishing_sim never auto-delivers: attended + approval
+      capabilities:
+        email_auth_audit: { engagement: assess }
+        phishing_sim:     { engagement: emulate }
     ai:
       engagements: [scan, assess, exploit]
       exploitation: attended
@@ -200,7 +209,17 @@ engagement_policy:
       capabilities:
         db_auth_assess:      { engagement: assess }
         default_creds_probe: { engagement: exploit }
-    ics_ot:        { engagements: [recon, analyze, assess] }
+    ics_ot:
+      engagements: [recon, analyze, assess]
+      capabilities:
+        protocol_passive_id: { engagement: analyze }
+        modbus_read:         { engagement: assess }
+    redteam:   # red team is an engagement (emulate); this discipline hosts S's cross-cutting caps
+      engagements: [analyze, emulate]
+      exploitation: attended   # c2_operation is never auto-launched: attended + approval
+      capabilities:
+        attack_inventory: { engagement: analyze }
+        c2_operation:     { engagement: emulate }
     blockchain:
       engagements: [analyze]
       capabilities:
@@ -438,6 +457,11 @@ profiles:
     gaps: "Only one general mobile skill; APK static-analysis methodology thin."
     new_skills_needed:
       - mobile-application-security/analyzing-android-apk-statically
+    # Typed capability layer. apk_static is read-only/unattended; dynamic_instrument
+    # is attended-only and device-gated (HardwarePresent) -> not_assessable w/o a device.
+    capabilities:
+      - { id: mobile.apk_static,         tool: mob_apk_static, effect: read-only, mode: passive }
+      - { id: mobile.dynamic_instrument, tool: mob_dynamic,    effect: read-only, mode: attended }
 
   - id: G
     name: Password Security and General Exploitation
@@ -670,6 +694,11 @@ profiles:
       automate delivery to unsuspecting recipients.
     local_test_target: "none (config/audit only without a mail target)"
     gaps: "Phishing/pretext present; SPF/DKIM/DMARC + gophish-config methodology thin."
+    # Typed capability layer. email_auth_audit is a read-only DNS audit; phishing_sim
+    # is intrusive + attended + approval and NEVER auto-delivers to recipients.
+    capabilities:
+      - { id: social.email_auth_audit, tool: soc_email_auth,   effect: read-only, mode: active }
+      - { id: social.phishing_sim,     tool: soc_phishing_sim, effect: intrusive, mode: approval }
     new_skills_needed:
       - social-engineering-security/assessing-email-auth-spf-dkim-dmarc
 
@@ -819,6 +848,11 @@ profiles:
     gaps: "Only generic IoT; Modbus/BACnet/CAN/firmware methodology ABSENT."
     new_skills_needed:
       - ics-ot-embedded-security/assessing-industrial-protocols-modbus-bacnet-can
+    # Typed capability layer. STRICTLY read-only. protocol_passive_id is offline/passive;
+    # modbus_read is attended + device-gated and reads only (never writes to equipment).
+    capabilities:
+      - { id: ics_ot.protocol_passive_id, tool: ics_passive_id,   effect: read-only, mode: passive }
+      - { id: ics_ot.modbus_read,         tool: ics_modbus_read,  effect: read-only, mode: attended }
 
   - id: R
     name: Blockchain and Smart Contract Security
