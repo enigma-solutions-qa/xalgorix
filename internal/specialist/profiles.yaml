@@ -152,7 +152,12 @@ engagement_policy:
     mobile:        { engagements: [analyze, assess] }
     credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
     exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
-    identity:      { engagements: [recon, assess, exploit], exploitation: attended }
+    identity:
+      engagements: [recon, assess, exploit]
+      exploitation: attended
+      capabilities:
+        adcs_assess: { engagement: assess }
+        kerberoast:  { engagement: exploit }
     appsec:
       engagements: [analyze]
       capabilities:
@@ -189,7 +194,12 @@ engagement_policy:
         indirect_pi_probe:  { engagement: exploit }
         jailbreak_probe:    { engagement: exploit }
         system_prompt_probe: { engagement: exploit }
-    data_services: { engagements: [recon, scan, assess, exploit], exploitation: attended }   # netexec/impacket/evil-winrm
+    data_services:   # netexec/impacket/evil-winrm
+      engagements: [recon, scan, assess, exploit]
+      exploitation: attended
+      capabilities:
+        db_auth_assess:      { engagement: assess }
+        default_creds_probe: { engagement: exploit }
     ics_ot:        { engagements: [recon, analyze, assess] }
     blockchain:
       engagements: [analyze]
@@ -528,6 +538,13 @@ profiles:
     local_test_target: "host.docker.internal:1389 (openldap)"
     gaps: "None material."
     new_skills_needed: []
+    # Typed capability layer. ldap_enum is read-only/active + scope-gated; adcs_assess
+    # is authenticated read-only, gated by the CredentialPresent seam (no AD creds ->
+    # not_assessable); kerberoast is intrusive + credential + attended + approval, and
+    # offers an offline-crack pivot. Credentials are never written into findings.
+    capabilities:
+      - { id: identity.adcs_assess, tool: id_adcs_assess, effect: read-only, mode: active }
+      - { id: identity.kerberoast,  tool: id_kerberoast,  effect: intrusive, mode: approval }
 
   - id: J
     name: SAST, SCA and Secrets Security
@@ -768,6 +785,13 @@ profiles:
     local_test_target: "host.docker.internal lab DB services + :1389 openldap"
     gaps: "None material (DB coverage is a catalog strength)."
     new_skills_needed: []
+    # Typed capability layer. service_enum is read-only/active + scope-gated;
+    # db_auth_assess is authenticated read-only (CredentialPresent seam; no creds ->
+    # not_assessable; no destructive queries); default_creds_probe is intrusive +
+    # attended + approval + scope-gated. No production data exfiltration.
+    capabilities:
+      - { id: data_services.db_auth_assess,      tool: db_auth_assess,  effect: read-only, mode: active }
+      - { id: data_services.default_creds_probe, tool: db_default_creds, effect: intrusive, mode: approval }
 
   - id: Q
     name: ICS, OT and Embedded Security

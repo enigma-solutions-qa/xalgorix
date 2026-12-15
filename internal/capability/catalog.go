@@ -19,6 +19,8 @@ func All() []*Capability {
 	caps = append(caps, AppSecCapabilities()...)        // J (SAST/SCA/Secrets; read-only static, secrets redacted)
 	caps = append(caps, RevengCapabilities()...)        // L (RE/Binary; read-only static triage)
 	caps = append(caps, ForensicsCapabilities()...)     // K (DFIR; read-only, non-destructive, hashes recorded)
+	caps = append(caps, IdentityCapabilities()...)      // I (Identity/AD; scope + credential + attended/approval)
+	caps = append(caps, DatabaseCapabilities()...)      // P (Database/Infra; scope + credential + intrusive/approval)
 	caps = append(caps, BlockchainCapabilities()...)    // R (Blockchain; offline/local static + invariant fuzz)
 	caps = append(caps, ExploitLookupCapabilities()...) // exploitation (read-only exploit lookup)
 	return caps
