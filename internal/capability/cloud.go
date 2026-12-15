@@ -76,7 +76,9 @@ func CloudCapabilities() []*Capability {
 			TargetInput: "", Effect: ReadOnly, Mode: Passive,
 			Prereqs: []Prereq{{Kind: PrereqTarget, Detail: "a container image reference is required"}},
 			Adapter: func(in map[string]string) ([]string, error) {
-				return []string{"trivy", "image", "--quiet", "--no-progress", in["image"]}, nil
+				// --timeout raises trivy's default 5m so a large local image's copy
+				// does not hit "context deadline exceeded" (the §14.13e deadline).
+				return []string{"trivy", "image", "--quiet", "--no-progress", "--timeout", "10m", in["image"]}, nil
 			},
 			Normalize: normalizeTrivy,
 		},
@@ -121,7 +123,27 @@ func normalizeProwler(raw ExecResult, in map[string]string) ([]Finding, error) {
 var trivyCountRe = regexp.MustCompile(`(?i)(CRITICAL|HIGH|MEDIUM|LOW):\s*([0-9]+)`)
 
 // normalizeTrivy summarises a trivy image scan by severity counts.
+var trivyFailRe = regexp.MustCompile(`(?i)\bFATAL\b|context deadline exceeded|analyze error|failed to (copy|download|pull|analyze)`)
+
 func normalizeTrivy(raw ExecResult, in map[string]string) ([]Finding, error) {
+	// A trivy failure (e.g. FATAL "context deadline exceeded" copying a large image)
+	// must NOT read as "clean" — the §14.13e false-negative. Detect it first.
+	if raw.Err != nil || raw.ExitCode != 0 || trivyFailRe.MatchString(raw.Output+"\n"+raw.Stderr) {
+		reason := firstLine(raw.Stderr)
+		if reason == "" {
+			reason = firstLine(raw.Output)
+		}
+		if reason == "" {
+			reason = fmt.Sprintf("trivy exited %d", raw.ExitCode)
+		}
+		if len(reason) > 160 {
+			reason = reason[:160] + "..."
+		}
+		return []Finding{{Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+			Title:    "Image scan not assessable (trivy did not complete)",
+			Detail:   reason,
+			Evidence: []Evidence{{Kind: "command", Detail: "trivy image"}}}}, nil
+	}
 	var fs []Finding
 	for _, m := range trivyCountRe.FindAllStringSubmatch(raw.Output, -1) {
 		n, _ := strconv.Atoi(m[2])

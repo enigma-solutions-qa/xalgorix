@@ -41,7 +41,10 @@ func RevengCapabilities() []*Capability {
 			Inputs:      binPathInput("Path to the executable to analyse"), TargetInput: "", Effect: ReadOnly, Mode: Passive,
 			Prereqs: binPathPrereq(),
 			Adapter: func(in map[string]string) ([]string, error) {
-				return []string{"capa", in["path"]}, nil
+				// capa 10.x ships NO embedded rules; point -r at the rule set the
+				// image installs at /opt/capa-rules. If it is absent capa exits
+				// non-zero and normalizeCapa reports not_assessable (never a false clean).
+				return []string{"capa", "-r", "/opt/capa-rules", in["path"]}, nil
 			},
 			Normalize: normalizeCapa,
 		},
@@ -104,7 +107,25 @@ func normalizeTriage(raw ExecResult, in map[string]string) ([]Finding, error) {
 var capaHigh = []string{"inject", "command and control", "c2", "ransom", "encrypt file", "steal credential", "keylog"}
 var capaMed = []string{"persistence", "anti-analysis", "anti-debug", "screenshot", "capture", "disable", "obfuscat"}
 
+var capaFailRe = regexp.MustCompile(`(?i)error\s+capa:|rules not found|no rules|cannot (find|load)|embedded rules not found`)
+
 func normalizeCapa(raw ExecResult, in map[string]string) ([]Finding, error) {
+	// capa fails (non-zero) when it has no rule set ("default embedded rules not
+	// found! provide your own rule set via -r"). That must be not_assessable, never
+	// "no suspicious capabilities" (§14.13c false-negative).
+	if raw.Err != nil || raw.ExitCode != 0 || capaFailRe.MatchString(raw.Stderr) {
+		reason := firstLine(raw.Stderr)
+		if reason == "" {
+			reason = "capa did not complete (non-zero exit)"
+		}
+		if len(reason) > 160 {
+			reason = reason[:160] + "..."
+		}
+		return []Finding{{Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+			Title:    "Capability analysis not assessable (capa did not complete)",
+			Detail:   reason,
+			Evidence: []Evidence{{Kind: "command", Detail: "capa"}}}}, nil
+	}
 	low := strings.ToLower(raw.Output)
 	var fs []Finding
 	seen := map[string]bool{}

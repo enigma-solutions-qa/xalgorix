@@ -96,36 +96,48 @@ func normalizeYara(raw ExecResult, in map[string]string) ([]Finding, error) {
 	return fs, nil
 }
 
-var carveNotable = []string{"executable", "elf", "pe32", "filesystem", "squashfs", "gzip", "certificate", "private key", "rsa", "boot"}
+// carveSensitive bumps the severity of a signature to medium; everything else
+// binwalk reports is still surfaced (info/low). The earlier allowlist-only approach
+// DROPPED any signature not in it (e.g. "Zip archive data") → false "clean".
+var carveSensitive = []string{"private key", "rsa", "certificate", "password", "boot", "squashfs", "filesystem"}
+
+var carveOffsetRe = regexp.MustCompile(`^\d`)
 
 func normalizeCarve(raw ExecResult, in map[string]string) ([]Finding, error) {
 	var fs []Finding
 	seen := map[string]bool{}
 	for _, line := range strings.Split(raw.Output, "\n") {
 		l := strings.TrimSpace(line)
-		// binwalk signature lines start with a decimal offset.
-		if l == "" || !regexp.MustCompile(`^\d`).MatchString(l) {
+		// binwalk signature lines start with a decimal offset ("<dec> <hex> <desc>").
+		if l == "" || !carveOffsetRe.MatchString(l) || seen[l] {
 			continue
 		}
-		low := strings.ToLower(l)
-		for _, tok := range carveNotable {
-			if strings.Contains(low, tok) && !seen[l] {
-				seen[l] = true
-				sev := "low"
-				if tok == "private key" || tok == "rsa" || tok == "certificate" {
-					sev = "medium"
-				}
-				fs = append(fs, Finding{Severity: sev, Status: StatusFound, Confidence: "tool-asserted",
-					Title:    "Embedded content: " + tok,
-					Detail:   l,
-					Evidence: []Evidence{{Kind: "output-excerpt", Detail: l}}})
+		seen[l] = true
+		desc := l
+		if cols := strings.Fields(l); len(cols) >= 3 {
+			desc = strings.Join(cols[2:], " ")
+		}
+		low := strings.ToLower(desc)
+		sev := "low"
+		for _, tok := range carveSensitive {
+			if strings.Contains(low, tok) {
+				sev = "medium"
 				break
 			}
 		}
+		title := desc
+		if len(title) > 60 {
+			title = title[:60] + "..."
+		}
+		// Surface EVERY distinct signature binwalk found, not just an allowlist.
+		fs = append(fs, Finding{Severity: sev, Status: StatusFound, Confidence: "tool-asserted",
+			Title:    "Embedded signature: " + title,
+			Detail:   l,
+			Evidence: []Evidence{{Kind: "output-excerpt", Detail: l}}})
 	}
 	if len(fs) == 0 {
 		return []Finding{{Severity: "info", Status: StatusClean, Confidence: "tool-asserted",
-			Title: "No notable embedded signatures", Evidence: []Evidence{{Kind: "command", Detail: "binwalk"}}}}, nil
+			Title: "No embedded signatures identified", Evidence: []Evidence{{Kind: "command", Detail: "binwalk"}}}}, nil
 	}
 	return fs, nil
 }

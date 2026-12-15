@@ -46,11 +46,28 @@ func RedteamCapabilities() []*Capability {
 }
 
 func normalizeInventory(raw ExecResult, in map[string]string) ([]Finding, error) {
+	// atomic-inventory absent/failed must be not_assessable, and an empty inventory
+	// must NOT read as a vacuous "prepared: 0" found (§14.13f).
+	if raw.Err != nil || raw.ExitCode != 0 {
+		reason := firstLine(raw.Stderr)
+		if reason == "" {
+			reason = "atomic-inventory did not complete (non-zero exit)"
+		}
+		return []Finding{{Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+			Title: "Atomic-test inventory not assessable", Detail: reason,
+			Evidence: []Evidence{{Kind: "command", Detail: "atomic-red-team"}}}}, nil
+	}
 	n := 0
 	for _, line := range strings.Split(raw.Output, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "T") { // ATT&CK technique ids T####
 			n++
 		}
+	}
+	if n == 0 {
+		return []Finding{{Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+			Title:    "No atomic techniques enumerated",
+			Detail:   "atomic-red-team returned no T#### ids for this platform",
+			Evidence: []Evidence{{Kind: "command", Detail: "atomic-red-team"}}}}, nil
 	}
 	return []Finding{{Severity: "info", Status: StatusFound, Confidence: "tool-asserted",
 		Title: "Atomic-test inventory prepared", Detail: "techniques available for planning: " + strconv.Itoa(n),
