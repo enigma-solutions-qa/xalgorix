@@ -126,6 +126,10 @@ engagement_policy:
       attended: true
       exploitation: attended
       tools: [aircrack-ng, airodump-ng, kismet, wifite, hcxdumptool, reaver, mdk4]
+      capabilities:
+        survey:           { engagement: recon }
+        wps_assess:       { engagement: scan }
+        deauth_handshake: { engagement: exploit }
     bluetooth:
       engagements: [recon, scan, exploit]
       attended: true
@@ -135,8 +139,16 @@ engagement_policy:
         hci_scan:       { engagement: recon }
         gatt_enum:      { engagement: scan }
         pairing_assess: { engagement: exploit }
-    cloud:         { engagements: [recon, assess, exploit], exploitation: attended }
-    container:     { engagements: [scan, assess, analyze] }
+    cloud:
+      engagements: [recon, assess, exploit]
+      exploitation: attended
+      capabilities:
+        iam_audit:        { engagement: assess }
+        storage_exposure: { engagement: assess }
+    container:
+      engagements: [scan, assess, analyze]
+      capabilities:
+        image_scan: { engagement: scan }
     mobile:        { engagements: [analyze, assess] }
     credentials:   { engagements: [analyze, assess, exploit], exploitation: attended }
     exploitation:  { engagements: [exploit, post_exploit], exploitation: attended, capabilities: { exploit_lookup: { engagement: exploit } } }
@@ -284,6 +296,13 @@ profiles:
     local_test_target: "none (hardware-dependent)"
     gaps: "Wi-Fi present via penetration-testing; profile = selection wrapper + attended gate."
     new_skills_needed: []
+    # Typed capability layer. All hardware-gated (monitor-mode adapter via the
+    # HardwarePresent seam) and attended. survey/wps are read-only; deauth_handshake
+    # is intrusive + approval (disrupts clients) and offers an offline-crack pivot.
+    capabilities:
+      - { id: wifi.survey,           tool: wifi_survey,           effect: read-only, mode: attended }
+      - { id: wifi.wps_assess,       tool: wifi_wps_assess,       effect: read-only, mode: attended }
+      - { id: wifi.deauth_handshake, tool: wifi_deauth_handshake, effect: intrusive, mode: approval }
 
   - id: D
     name: Bluetooth and BLE Security
@@ -354,6 +373,13 @@ profiles:
     gaps: "K8s-specific (kube-hunter/bench/kubescape) methodology thin vs. cloud IAM."
     new_skills_needed:
       - cloud-container-security/assessing-kubernetes-cluster-security
+    # Typed capability layer. cloud.* are authenticated read-only posture audits,
+    # gated by the CredentialPresent seam (no creds -> not_assessable, never a fake
+    # pass). container.image_scan is a benign local read-only artifact scan.
+    capabilities:
+      - { id: cloud.iam_audit,        tool: cloud_iam_audit,        effect: read-only, mode: active }
+      - { id: cloud.storage_exposure, tool: cloud_storage_exposure, effect: read-only, mode: active }
+      - { id: container.image_scan,   tool: container_image_scan,   effect: read-only, mode: passive }
 
   - id: F
     name: Mobile Application Security

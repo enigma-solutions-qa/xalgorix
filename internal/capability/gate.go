@@ -105,6 +105,13 @@ type EngagementCtx struct {
 	// the profiles' demand: "never claim a hardware-dependent test ran when it did
 	// not."
 	HardwarePresent func(kind string) bool
+	// CredentialPresent, when non-nil, reports whether a class of runtime
+	// credential (e.g. "aws", "azure", "gcp", "k8s") was supplied for this
+	// engagement. A nil hook means "unknown" (the capability trusts its tool to
+	// fail cleanly); a hook returning false makes a credentialed capability
+	// not_assessable — the structural form of the cloud discipline's rule, "never
+	// report a missing-credential run as a successful assessment."
+	CredentialPresent func(kind string) bool
 	// IsOwnModel, when non-nil, reports whether a target endpoint is Xalgorix's
 	// OWN agent model rather than the assessment target. The AI/LLM discipline
 	// consults it so a prompt-injection / jailbreak probe is never turned against
