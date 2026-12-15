@@ -316,8 +316,20 @@ Commit `cb377f19`. R is the redesign exemplar; both are `analyze`-only, read-onl
 
 **Honesty markers (R, J)** — availability `[branch]`; functionality `[branch]` parse+gate+redaction unit-verified; real-test `[open]`: R needs slither/solc-select + echidna on `Xalgorix/blockchain-samples/Vulnerable.sol`; J needs semgrep/gitleaks/osv-scanner wired through an Executor on an accessible repo.
 
-### Typed-capability coverage so far (11 of 19 disciplines)
-Implemented in the Go catalog: **A** (web), **B** (network, exemplar), **C** (wifi), **D** (bluetooth), **E** (cloud/container), **H** (document), **J** (appsec/SAST-SCA-secrets), **N** (exploitdev), **O** (ai), **R** (blockchain), plus the cross-cutting **exploitation** (exploit_lookup). Remaining on the old `terminal_execute` shell: **F, I, K, L, M, P, Q, S**. (Profile `G` carries a capability block from the A–S re-letter but no Go catalog entry yet — owner reconcile.)
+## Fan-out — L (RE/Binary) + K (DFIR), owner-directed — DONE (unit-verified)
+
+Commit `8ed43700`. Both profiles map to `dfir_re`; each gets a dedicated discipline slug (`reveng`, `forensics`) so cap ids don't collide. All read-only/passive, `analyze`-only, benign.
+
+**L — `internal/capability/reveng.go`** (discipline `reveng`): `re_triage` (rabin2 -I identification + missing protections), `re_capa` (capa program-capability analysis; suspicious ATT&CK behaviours flagged, high-signal → pivot), `re_strings` (floss IOC extraction — URLs/IPs/suspicious APIs).
+
+**K — `internal/capability/forensics.go`** (discipline `forensics`) — read-only and **non-destructive**: `dfir_hash` (sha256 evidence-integrity record — the "record hashes" mandate), `dfir_yara` (rule matches by family), `dfir_carve` (**binwalk signature-scan only — no `-e`/extraction, never writes**). Certainty never overstated: unparseable output → `not_assessable`.
+
+**11 unit tests green** — triage id + NX/canary flags (pic-true not flagged), capa inject+pivot / benign clean, string IOCs; hash recorded / missing→not_assessable, yara matches / clean, carve notable signatures (private-key = medium). build/vet/capability/specialist/reporting/methodology green.
+
+**Honesty markers (L, K)** — availability `[branch]`; functionality `[branch]` parse+gate unit-verified; real-test `[open]`: L needs rabin2/capa/floss on a supplied sample; K needs sha256sum/yara/binwalk on a supplied image.
+
+### Typed-capability coverage so far (13 of 19 disciplines)
+Implemented in the Go catalog: **A** (web), **B** (network, exemplar), **C** (wifi), **D** (bluetooth), **E** (cloud/container), **H** (document), **J** (appsec/SAST-SCA-secrets), **K** (forensics/DFIR), **L** (reveng/RE-binary), **N** (exploitdev), **O** (ai), **R** (blockchain), plus the cross-cutting **exploitation** (exploit_lookup). Remaining on the old `terminal_execute` shell: **F, I, M, P, Q, S**. (Profile `G` carries a capability block from the A–S re-letter but no Go catalog entry yet — owner reconcile.)
 
 Three structural gate seams now exist, all opt-in and additive: `HardwarePresent` (C, D), `CredentialPresent` (E), `IsOwnModel` (O) — each turns an unmet precondition into `not_assessable`, never a silent pass.
 
