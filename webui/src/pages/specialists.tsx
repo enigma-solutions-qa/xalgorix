@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { useSpecialists, useTools } from "@/api/queries";
 import type { SpecialistProfile } from "@/types/api";
 
-// Specialist Assessments (P2.4): a browsable catalog of the 18 A–R disciplines
+// Specialist Assessments (P2.4): a browsable catalog of the 19 A–S disciplines
 // served by GET /api/specialists (S0). Everything shown is real catalog data —
 // coverage status, objectives, execution postures, tools, restrictions, gaps —
 // and each discipline's relevant_tools are cross-referenced against the live
@@ -68,7 +68,7 @@ export default function SpecialistsPage() {
           Specialist Assessments
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The 18 A–R security disciplines the agent can assume. Each shows its
+          The 19 A–S security disciplines the agent can assume. Each shows its
           real coverage status, execution postures, and the tools it draws on
           (checked against what's installed here). Launch a scoped assessment
           from any card.

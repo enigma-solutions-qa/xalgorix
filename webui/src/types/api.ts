@@ -289,7 +289,7 @@ export interface ToolInfo {
   name: string;
   installed: boolean;
   path?: string;
-  disciplines: string[]; // specialist ids (A–R) that list this tool
+  disciplines: string[]; // specialist ids (A–S) that list this tool
 }
 
 /** The supported toolbox envelope from GET /api/tools. */
@@ -358,7 +358,7 @@ export interface ScanRequest {
   // /api/scan and is honored only for authenticated operators
   // (Requirement 11.1, 11.5).
   provider_profile?: string;
-  // A–R specialist disciplines for this scan (ids "A".."R" or slugs). When
+  // A–S specialist disciplines for this scan (ids "A".."S" or slugs). When
   // non-empty the backend validates + uses them (manual/multi); when empty it
   // auto-classifies instruction+target. specialist_mode is the execution mode
   // applied to all selected profiles — only "passive" is a hard backend floor,
