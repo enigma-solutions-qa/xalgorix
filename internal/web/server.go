@@ -984,9 +984,14 @@ type Server struct {
 	queueResumeMu          sync.Mutex
 	queueResumeLaunching   map[string]bool
 	postScanChatFn         func(*config.Config, []llm.Message) (string, error)
-	schedulesMu            sync.RWMutex
-	schedules              map[string]*ScanSchedule
-	shutdownChan           chan struct{}
+	// capabilityGate executes an approved, in-scope post-scan action candidate.
+	// nil means no gate is wired on this build, so s.gate() falls back to
+	// unavailableCapabilityGate and the execute route returns HTTP 501. The
+	// typed-capability/approval gate drops in here.
+	capabilityGate CapabilityGate
+	schedulesMu    sync.RWMutex
+	schedules      map[string]*ScanSchedule
+	shutdownChan   chan struct{}
 	// scanListCache memoizes the built GET /api/scans list for a few seconds
 	// so paging/filtering/polling don't each re-walk the whole data dir.
 	scanListCacheMu sync.Mutex
@@ -1143,7 +1148,12 @@ func NewServer(cfg *config.Config, port int) *Server {
 		opts = append(opts, llm.WithLegacy(cfg))
 		resolver := llm.NewCompositeResolver(opts...)
 		client := llm.NewClient(cfg, llm.WithResolver(resolver))
-		client.SetContext(context.Background())
+		// Bound the chat turn so a wedged or overloaded model surfaces a clean
+		// error the UI can show, instead of leaving the request (and the
+		// "thinking…" spinner) hanging indefinitely on context.Background().
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+		defer cancel()
+		client.SetContext(ctx)
 		return client.Chat(messages)
 	}
 
@@ -2902,6 +2912,27 @@ func (s *Server) handleInstanceAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	inst, ok := s.resolveInstanceForAction(instanceID)
+
+	// POST /api/instances/{id}/candidates/{prepare|execute} — post-scan action
+	// candidates. prepare validates + returns the attended-form descriptor
+	// (never executes); execute re-checks scope + approval then routes to the
+	// capability gate (501 until a gate is wired). Both require a resolvable
+	// instance.
+	if len(parts) >= 3 && parts[1] == "candidates" {
+		if !ok || inst == nil {
+			http.Error(w, "instance not found", http.StatusNotFound)
+			return
+		}
+		switch parts[2] {
+		case "prepare":
+			s.handleCandidatePrepare(w, r, inst)
+		case "execute":
+			s.handleCandidateExecute(w, r, inst)
+		default:
+			http.Error(w, "unknown candidate action", http.StatusNotFound)
+		}
+		return
+	}
 
 	// GET /api/instances/{id} — return instance details.
 	if r.Method == http.MethodGet && (len(parts) == 1 || parts[1] == "") {

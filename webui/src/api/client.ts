@@ -1,4 +1,6 @@
 import type {
+  ActionCandidate,
+  PreparedCandidate,
   AuthProfile,
   AuthStatus,
   AgentMailSettings,
@@ -389,10 +391,30 @@ export const api = {
     ),
 
   chat: (message: string, instanceId?: string) =>
-    http<{ response: string }>("/api/chat", {
+    http<{ response: string; candidates?: ActionCandidate[] }>("/api/chat", {
       method: "POST",
       json: { message, instance_id: instanceId },
     }),
+
+  // Validate a post-scan action candidate and get the descriptor that pre-fills
+  // the attended execution form. Never executes. 400 = unknown capability,
+  // 403 = target outside the authorized engagement scope.
+  prepareCandidate: (instanceId: string, capabilityId: string, target: string) =>
+    http<PreparedCandidate>(
+      `/api/instances/${encodeURIComponent(instanceId)}/candidates/prepare`,
+      { method: "POST", json: { capability_id: capabilityId, target } },
+    ),
+
+  // Execute an approved, in-scope candidate through the capability gate. On this
+  // build the gate is unavailable, so this surfaces 501 capability_gate_unavailable.
+  executeCandidate: (
+    instanceId: string,
+    body: { capability_id: string; target: string; approved: boolean; params?: Record<string, string> },
+  ) =>
+    http<{ executed: boolean; result?: unknown }>(
+      `/api/instances/${encodeURIComponent(instanceId)}/candidates/execute`,
+      { method: "POST", json: body },
+    ),
 
   listSchedules: () => http<ScanSchedule[]>("/api/schedules"),
   createSchedule: (schedule: Omit<ScanSchedule, "id" | "next_run">) =>

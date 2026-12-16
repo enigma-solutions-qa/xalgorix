@@ -47,9 +47,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"response": response,
-	})
+	payload := map[string]any{"response": response}
+	// Attach server-derived, scope-filtered action candidates for a finished
+	// scan. These are proposals only — rendering them runs nothing; execution
+	// goes through the prepare/execute routes and the capability gate.
+	if cand := s.chatCandidates(strings.TrimSpace(req.InstanceID)); len(cand) > 0 {
+		payload["candidates"] = cand
+	}
+	_ = json.NewEncoder(w).Encode(payload)
 }
 
 func (s *Server) routeChatMessage(instanceID, message string) (string, error) {
@@ -142,6 +147,7 @@ func (s *Server) postScanChat(inst *ScanInstance, message string) (string, error
 		inst.chatCfg = &chatCfg
 	}
 	chatCfg := *inst.chatCfg
+	lightenChatConfig(&chatCfg)
 	if len(inst.chatMessages) == 0 {
 		lang := ""
 		if s.cfg != nil {
@@ -171,6 +177,31 @@ func (s *Server) postScanChat(inst *ScanInstance, message string) (string, error
 	inst.mu.Unlock()
 
 	return response, nil
+}
+
+// lightenChatConfig tunes a copy of the scan config for interactive post-scan
+// Q&A. A scan runs the model at the operator's full reasoning effort and a large
+// output budget so it can plan and chain tool calls; a chat turn just answers a
+// question from already-captured context, so reusing those heavy settings makes
+// every reply crawl on local reasoning models (the model burns the whole output
+// budget on reasoning tokens before the HTTP call returns, and the UI sits on
+// "thinking…" the entire time). We cap reasoning effort at "low" and the output
+// budget at a chat-appropriate ceiling, but never raise an operator's already
+// lighter choices. The config passed in is a per-instance copy, so this never
+// affects live scanning.
+func lightenChatConfig(cfg *config.Config) {
+	const chatMaxOutputTokens = 2048
+
+	switch strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort)) {
+	case "none", "low":
+		// Already light — leave the operator's choice alone.
+	default:
+		cfg.ReasoningEffort = "low"
+	}
+
+	if cfg.MaxOutputTokens <= 0 || cfg.MaxOutputTokens > chatMaxOutputTokens {
+		cfg.MaxOutputTokens = chatMaxOutputTokens
+	}
 }
 
 func buildPostScanChatPrompt(inst *ScanInstance, language string) string {

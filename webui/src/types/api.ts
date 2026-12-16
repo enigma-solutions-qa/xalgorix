@@ -1,6 +1,34 @@
 // Types mirror Go structs in internal/web/server.go.
 // These are inferred from the actual backend, not invented.
 
+// ActionCandidate mirrors internal/web/candidates.go ActionCandidate. A proposed
+// post-scan action. It is a typed descriptor, never a runnable shell string:
+// argv_preview is informational (placeholders in angle brackets are operator-
+// supplied in the attended form), the capability owns the real argv, and nothing
+// runs until the operator confirms through the gate.
+export interface ActionCandidate {
+  label: string;
+  capability_id: string;
+  argv_preview: string[];
+  effect: "read" | "state-change" | "exploit" | string;
+  mode: "active" | "approval" | "attended" | string;
+  prereqs?: string[];
+  target: string;
+}
+
+// PreparedCandidate is the descriptor returned by the prepare route; it pre-fills
+// the attended execution form. Returning one never executes anything.
+export interface PreparedCandidate {
+  capability_id: string;
+  label: string;
+  target: string;
+  argv_preview: string[];
+  effect: string;
+  mode: string;
+  prereqs?: string[];
+  approval_required: boolean;
+}
+
 export interface VulnSummary {
   id: string;
   source_scan_id?: string;
