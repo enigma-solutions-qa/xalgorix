@@ -18,8 +18,8 @@ func TestProfileBCapabilitiesResolve(t *testing.T) {
 	if !ok {
 		t.Fatal("profile B not found")
 	}
-	if len(b.Capabilities) != 6 {
-		t.Fatalf("profile B has %d capabilities, want 6", len(b.Capabilities))
+	if len(b.Capabilities) != 9 {
+		t.Fatalf("profile B has %d capabilities, want 9", len(b.Capabilities))
 	}
 	for _, ref := range b.Capabilities {
 		c, ok := ByID(ref.ID)

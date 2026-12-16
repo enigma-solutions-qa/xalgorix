@@ -19,6 +19,7 @@ func TestRegisterSpecialistCapabilitiesB(t *testing.T) {
 	for _, name := range []string{
 		"net_host_discovery", "net_port_scan", "net_tls_assess",
 		"net_dns_enum", "net_masscan", "net_capture",
+		"net_vuln_scan", "net_vuln_scan_aggressive", "net_nuclei_scan",
 	} {
 		if _, ok := reg.Get(name); !ok {
 			t.Errorf("capability tool %q not registered for a B engagement", name)
@@ -26,8 +27,8 @@ func TestRegisterSpecialistCapabilitiesB(t *testing.T) {
 	}
 	// Shadow mode: nothing is hidden (the caller handles any hiding; this method
 	// must not touch schema visibility). The registry must still expose its set.
-	if len(reg.List()) < 6 {
-		t.Fatalf("expected >=6 capability tools, got %d: %v", len(reg.List()), reg.List())
+	if len(reg.List()) < 9 {
+		t.Fatalf("expected >=9 capability tools, got %d: %v", len(reg.List()), reg.List())
 	}
 }
 

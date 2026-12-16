@@ -132,7 +132,7 @@ func parseGreppableUp(output string) []string {
 // packet capture are included with full gate wiring; their normalizers are
 // intentionally conservative pending golden samples.
 func NetworkCapabilities() []*Capability {
-	return []*Capability{
+	caps := []*Capability{
 		{
 			ID: "network.host_discovery", ToolName: "net_host_discovery", Discipline: "network", Category: "B",
 			Title:       "Host discovery",
@@ -258,6 +258,7 @@ func NetworkCapabilities() []*Capability {
 			},
 		},
 	}
+	return append(caps, networkVulnCapabilities()...)
 }
 
 // normalizeTLS flags enabled weak TLS/SSL protocol versions from sslscan output.

@@ -126,6 +126,9 @@ engagement_policy:
         dns_enum:       { engagement: recon }
         masscan:        { engagement: scan }
         capture:        { engagement: recon }
+        vuln_scan:            { engagement: scan }
+        vuln_scan_aggressive: { engagement: exploit }
+        nuclei_scan:          { engagement: scan }
     wifi:
       engagements: [recon, scan, exploit]
       attended: true
@@ -308,7 +311,7 @@ profiles:
       - network-services-pentesting/pentesting-snmp
       - network-services-pentesting/pentesting-voip
       - penetration-testing/conducting-network-penetration-test
-    relevant_tools: [nmap, masscan, netdiscover, dnsrecon, dnsenum, fierce, dnstwist, sslscan, "testssl.sh", sslyze, wireshark, tcpdump, hping3, sipvicious, sngrep]
+    relevant_tools: [nmap, nuclei, masscan, netdiscover, dnsrecon, dnsenum, fierce, dnstwist, sslscan, "testssl.sh", sslyze, wireshark, tcpdump, hping3, sipvicious, sngrep]
     execution_modes: [passive, active]
     mandatory_restrictions: >
       Masscan / high-volume operations require explicit scope AND rate controls.
@@ -327,6 +330,9 @@ profiles:
       - { id: network.dns_enum,       tool: net_dns_enum,       effect: read-only, mode: active }
       - { id: network.masscan,        tool: net_masscan,        effect: read-only, mode: active, prereqs: [runtime] }
       - { id: network.capture,        tool: net_capture,        effect: read-only, mode: attended }
+      - { id: network.vuln_scan,            tool: net_vuln_scan,            effect: read-only, mode: active }
+      - { id: network.vuln_scan_aggressive, tool: net_vuln_scan_aggressive, effect: intrusive, mode: approval }
+      - { id: network.nuclei_scan,          tool: net_nuclei_scan,          effect: read-only, mode: active }
 
   - id: C
     name: Wi-Fi Security
