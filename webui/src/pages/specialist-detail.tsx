@@ -6,6 +6,7 @@ import {
   Crosshair,
   Loader2,
   Play,
+  Radio,
   RefreshCw,
   Settings2,
   ShieldCheck,
@@ -49,6 +50,61 @@ const WIRELESS_PICKER_SLUGS = new Set<string>([
 // discipline-C scan runs a deterministic RF posture assessment via the sidecar,
 // not the web 22-phase pipeline. Active validation (W4-W5) remains attended.
 const WIRELESS_METHODOLOGY_READY = true;
+
+// Radio disciplines (C=Wi-Fi, D=Bluetooth, plus the legacy combined slug) show a
+// hardware readiness row distinct from the tool count. The SAFE dashboard
+// container cannot see USB/HCI, so the row is read browser-direct from the host
+// operator console's read-only GET /api/hardware (same host, :7683, GET-only
+// CORS). It never inspects hardware in-container and never scans.
+const RADIO_SLUGS = new Set<string>([
+  "wifi-security",
+  "bluetooth-security",
+  "wifi-bluetooth-security",
+]);
+const CONSOLE_PORT = "7683";
+
+type RadioReadiness = {
+  discipline: string;
+  runnable: boolean;
+  reason: string;
+  monitor_adapter_present?: boolean;
+  hci_state?: string;
+};
+type RadioHardware = {
+  generated_at?: number;
+  wifi?: Array<{ iface?: string; name?: string; monitor_supported?: boolean }>;
+  readiness?: RadioReadiness[];
+  note?: string;
+  error?: string;
+};
+
+function useRadioHardware(enabled: boolean, nonce: number) {
+  const [data, setData] = useState<RadioHardware | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "error" | "ok">(
+    "idle",
+  );
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    setState("loading");
+    const url = `${window.location.protocol}//${window.location.hostname}:${CONSOLE_PORT}/api/hardware`;
+    fetch(url, { credentials: "omit" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((d: RadioHardware) => {
+        if (alive) {
+          setData(d);
+          setState("ok");
+        }
+      })
+      .catch(() => {
+        if (alive) setState("error");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [enabled, nonce]);
+  return { data, state };
+}
 
 // Specialist assessment screen (one per A–R discipline, route /specialists/:id).
 // Everything shown is real catalog data (GET /api/specialists) cross-referenced
@@ -97,6 +153,14 @@ export default function SpecialistDetailPage() {
   );
   const isWireless = !!profile && WIRELESS_PICKER_SLUGS.has(profile.slug);
   const adaptersQ = useWirelessAdapters(Boolean(isWireless));
+  // C/D also surface host radio-hardware readiness (adapter / HCI), read from
+  // the operator console since the SAFE container cannot see USB/HCI.
+  const isRadioDiscipline = !!profile && RADIO_SLUGS.has(profile.slug);
+  const [radioNonce, setRadioNonce] = useState(0);
+  const radio = useRadioHardware(isRadioDiscipline, radioNonce);
+  const radioReadiness = radio.data?.readiness?.find(
+    (r) => r.discipline === wantId,
+  );
   const wifiAdapters = adaptersQ.data?.wifi ?? [];
   // Default to the first monitor-capable adapter (or the first visible one) so
   // the operator usually just clicks Run; they can still change it.
@@ -451,6 +515,114 @@ export default function SpecialistDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Radio hardware (C/D) — read from the host operator console, since the
+          SAFE dashboard container cannot see USB/HCI. Distinct from tool count. */}
+      {isRadioDiscipline && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Radio className="h-4 w-4" /> Radio hardware
+              <span className="ml-1 text-[11px] font-normal text-muted-foreground">
+                host sidecar · read-only
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto h-7 gap-1 text-xs text-muted-foreground"
+                onClick={() => setRadioNonce((n) => n + 1)}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Recheck
+              </Button>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {radio.state === "loading" && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking host
+                radios…
+              </div>
+            )}
+            {radio.state === "error" && (
+              <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-2 text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  Operator console not reachable (:{CONSOLE_PORT}).
+                </span>{" "}
+                The SAFE dashboard cannot see USB/HCI itself. Start it with{" "}
+                <span className="mono">./webterm.sh console-up</span> (or tunnel
+                :{CONSOLE_PORT}) to show radio readiness.
+              </div>
+            )}
+            {radio.state === "ok" && !radioReadiness && (
+              <div className="text-muted-foreground">
+                No radio readiness reported for discipline {wantId}.
+              </div>
+            )}
+            {radio.state === "ok" && radioReadiness && (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-foreground">
+                    {wantId === "D" ? (
+                      <Bluetooth className="h-3.5 w-3.5 text-muted-foreground" />
+                    ) : (
+                      <Wifi className="h-3.5 w-3.5 text-muted-foreground" />
+                    )}
+                    {wantId === "D" ? "Bluetooth HCI" : "Monitor-mode adapter"}
+                  </span>
+                  {wantId === "D" ? (
+                    <Badge
+                      variant={
+                        radioReadiness.hci_state === "UP" ? "success" : "muted"
+                      }
+                      className="text-[10px]"
+                    >
+                      HCI {radioReadiness.hci_state ?? "ABSENT"}
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant={
+                        radioReadiness.monitor_adapter_present
+                          ? "success"
+                          : "muted"
+                      }
+                      className="text-[10px]"
+                    >
+                      {radioReadiness.monitor_adapter_present
+                        ? "adapter · monitor ✓"
+                        : "no monitor adapter"}
+                    </Badge>
+                  )}
+                </div>
+                {wantId !== "D" && (radio.data?.wifi?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {radio.data!.wifi!.map((a) => (
+                      <span
+                        key={a.iface || a.name}
+                        className="mono rounded-sm border border-border px-1 py-0.5 text-[10px] text-muted-foreground"
+                      >
+                        {a.iface || a.name}
+                        {a.monitor_supported ? " ✓mon" : ""}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <p className="text-pretty text-muted-foreground">
+                  {radioReadiness.reason}
+                </p>
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="text-muted-foreground">
+                    {radioReadiness.runnable
+                      ? "Hardware ready — an owned / isolated-lab RF target must still be asserted."
+                      : "RF run deferred — attended + owned target required; no scanning is performed here."}
+                  </span>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Objectives */}
       {profile.objectives.length > 0 && (
