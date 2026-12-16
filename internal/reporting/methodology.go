@@ -97,6 +97,49 @@ func keyFor(id int) string {
 	return strconv.Itoa(id)
 }
 
+// BluetoothMethodologyRows derives the per-phase rows for a Bluetooth/BLE
+// (discipline D) report from D's methodology block and the scan's
+// phase_status, mirroring WirelessMethodologyRows. Row Nums are the B1-B7
+// ordinals (display); the PhaseStatus/PhaseReasons lookups key on the real
+// block ids (1801-1807).
+func BluetoothMethodologyRows(scan *Scan) []MethodologyRow {
+	m, ok := methodology.Methodologies["D"]
+	if !ok || len(m.Phases) == 0 {
+		return MethodologyRows(scan)
+	}
+	worked := map[int]bool{}
+	for _, p := range scan.PhasesWorked {
+		worked[p] = true
+	}
+	rows := make([]MethodologyRow, 0, len(m.Phases))
+	for i, def := range m.Phases {
+		row := MethodologyRow{Num: i + 1, Name: def.Name}
+		if st, ok := scan.PhaseStatus[keyFor(def.ID)]; ok {
+			row.Status = MethodologyStatusPending
+			row.Reason = scan.PhaseReasons[keyFor(def.ID)]
+			switch st {
+			case "completed", "active":
+				row.Status = MethodologyStatusCompleted
+			case "not_applicable":
+				row.Status = MethodologyStatusNotApplicable
+			case "blocked":
+				row.Status = MethodologyStatusBlocked
+			case "not_selected":
+				row.Status = MethodologyStatusNotSelected
+			}
+			rows = append(rows, row)
+			continue
+		}
+		if worked[def.ID] {
+			row.Status = MethodologyStatusExecuted
+		} else {
+			row.Status = MethodologyStatusNotSelected
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 // WirelessMethodologyRows derives the per-phase rows for a Wi-Fi/Bluetooth
 // (discipline C) report from the W1-W7 wireless methodology and the scan's
 // phase_status, mirroring MethodologyRows' disposition mapping.

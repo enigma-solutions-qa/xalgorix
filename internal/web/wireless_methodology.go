@@ -39,5 +39,30 @@ func scanRunsWirelessMethodology(specialists []string, wirelessIface string) boo
 	if err != nil || cat == nil {
 		return false
 	}
+	// A pure Bluetooth (D) selection runs the BLUETOOTH methodology instead
+	// (bluetooth_scan.go) — it must not fall into the Wi-Fi assessor.
+	if cat.HasBluetoothOnlyDiscipline(specialists) {
+		return false
+	}
 	return cat.HasWirelessDiscipline(specialists)
+}
+
+// scanRunsBluetoothMethodology reports whether a scan should be assessed with
+// the Bluetooth/BLE discipline's (D) deterministic discovery pass instead of
+// the web or Wi-Fi methodology. Mirrors scanRunsWirelessMethodology: the
+// decision keys off the SELECTED discipline (or a picked HCI adapter), never
+// the auto-classifier, so a D scan with no adapter still runs — and honestly
+// dispositions — the Bluetooth phases rather than degrading to web phases.
+func scanRunsBluetoothMethodology(specialists []string, bluetoothAdapter string) bool {
+	if strings.TrimSpace(bluetoothAdapter) != "" {
+		return true
+	}
+	if len(specialists) == 0 {
+		return false
+	}
+	cat, err := specialist.Builtin()
+	if err != nil || cat == nil {
+		return false
+	}
+	return cat.HasBluetoothOnlyDiscipline(specialists)
 }

@@ -185,6 +185,8 @@ func toReportingScan(scan *ScanRecord) *pdfreport.Scan {
 		PhaseReasons:        scan.PhaseReasons,
 		WirelessInterface:   scan.WirelessInterface,
 		WirelessMethodology: scanRunsWirelessMethodology(scan.Specialists, scan.WirelessInterface),
+		BluetoothAdapter:    scan.BluetoothAdapter,
+		BluetoothMethodology: scanRunsBluetoothMethodology(scan.Specialists, scan.BluetoothAdapter),
 		Iterations:          scan.Iterations,
 		ToolCalls:         scan.ToolCalls,
 		TotalTokens:       scan.TotalTokens,
@@ -1322,6 +1324,7 @@ func finalizeScanRecordForResponse(rec *ScanRecord) {
 	// strip without reimplementing the slug match. Driven by the selected
 	// discipline, so it is set even when no radio adapter was attached.
 	rec.WirelessMethodology = scanRunsWirelessMethodology(rec.Specialists, rec.WirelessInterface)
+	rec.BluetoothMethodology = scanRunsBluetoothMethodology(rec.Specialists, rec.BluetoothAdapter)
 	// On completion the scan lands on its methodology's FINAL phase. A
 	// Wi-Fi/Bluetooth scan runs the separate W1-W7 methodology whose terminal
 	// phase W7 (reporting) is set by the assessor, so it is never overridden
@@ -1571,6 +1574,7 @@ func (s *Server) rebuildInstancesFromDisk() {
 			Specialists:        entry.rec.Specialists,
 			SpecialistMode:     entry.rec.SpecialistMode,
 			WirelessMethodology: scanRunsWirelessMethodology(entry.rec.Specialists, entry.rec.WirelessInterface),
+			BluetoothMethodology: scanRunsBluetoothMethodology(entry.rec.Specialists, entry.rec.BluetoothAdapter),
 			CompanyName:        entry.rec.CompanyName,
 			LogoPath:           entry.rec.LogoPath,
 			DiscordWebhook:     entry.rec.DiscordWebhook,

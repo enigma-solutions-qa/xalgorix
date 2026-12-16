@@ -71,8 +71,16 @@ func Run(c *Capability, args map[string]string, ec EngagementCtx, exec Executor)
 		if findings[i].Target == "" {
 			findings[i].Target = target
 		}
-		if findings[i].Status == StatusFound {
+		switch findings[i].Status {
+		case StatusFound:
 			status = StatusFound
+		case StatusNotAssessable:
+			// A normalize-derived not_assessable must roll up: a capability
+			// whose prereq vanished at exec time (adapter DOWN, ruleset absent)
+			// is not assessable — never report the run as clean.
+			if status != StatusFound {
+				status = StatusNotAssessable
+			}
 		}
 	}
 	return RunResult{Status: status, Decision: dec, Findings: findings}

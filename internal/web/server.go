@@ -405,6 +405,10 @@ func logRecover(label string) {
 }
 
 // ScanRequest is the JSON body for starting a scan.
+// bluetoothAdapterRe is the only accepted form for a Bluetooth HCI adapter id
+// (hci0, hci1, …) — device names never carry shell-significant characters.
+var bluetoothAdapterRe = regexp.MustCompile(`^hci\d+$`)
+
 type ScanRequest struct {
 	Targets        []string `json:"targets"`
 	Instruction    string   `json:"instruction"`
@@ -437,6 +441,12 @@ type ScanRequest struct {
 	// wireless sidecar — the only place with host radio access — and bound to
 	// this interface. Empty for every non-wireless discipline.
 	WirelessInterface string `json:"wireless_interface,omitempty"`
+	// BluetoothAdapter names the HCI adapter (e.g. "hci0") the Bluetooth/BLE
+	// specialist (discipline D) assesses. Like WirelessInterface it is executed
+	// through the wireless sidecar; validated against ^hci\d+$ at scan creation.
+	// A pure-D scan runs the deterministic Bluetooth discovery pass
+	// (bluetooth_scan.go), never the web or Wi-Fi methodology.
+	BluetoothAdapter string `json:"bluetooth_adapter,omitempty"`
 	CompanyName       string `json:"company_name"` // report branding: company name
 	LogoPath          string `json:"logo_path"`    // report branding: logo file path
 	// TargetAuth carries per-scan authenticated-scanning material so the
@@ -702,6 +712,12 @@ type ScanRecord struct {
 	// only discipline ids, not slugs, so this boolean keeps the slug match on the
 	// server.
 	WirelessMethodology      bool      `json:"wireless_methodology,omitempty"`
+	// BluetoothAdapter names the HCI adapter a Bluetooth/BLE (D) scan ran
+	// against ("" = none selected); BluetoothMethodology is the server-computed
+	// disposition telling the UI/report the scan ran D's Bluetooth methodology
+	// (deterministic discovery pass), mirroring WirelessMethodology.
+	BluetoothAdapter         string    `json:"bluetooth_adapter,omitempty"`
+	BluetoothMethodology     bool      `json:"bluetooth_methodology,omitempty"`
 	Events                   []WSEvent `json:"events"`
 	EventsJournal            bool      `json:"events_journal,omitempty"`
 	// EventsTotal / EventsTruncated are RESPONSE-ONLY hints for the scan-detail
@@ -831,6 +847,10 @@ type ScanInstance struct {
 	// radio adapter attached), so the UI renders the W1-W7 phase strip for a
 	// running wireless scan even with no adapter.
 	WirelessMethodology bool                    `json:"wireless_methodology,omitempty"`
+	// BluetoothMethodology mirrors ScanRecord.BluetoothMethodology: true when
+	// the Bluetooth/BLE discipline (D) was selected (or an HCI adapter picked),
+	// so the UI renders D's Bluetooth methodology phases for the running scan.
+	BluetoothMethodology bool                   `json:"bluetooth_methodology,omitempty"`
 	CompanyName         string                  `json:"company_name,omitempty"` // report branding: company name
 	LogoPath            string                  `json:"logo_path,omitempty"`    // report branding: logo path
 	DiscordWebhook      string                  `json:"-"`                      // discord webhook (not exposed to API)
@@ -2016,6 +2036,17 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The Bluetooth adapter names a local HCI device; accept only the real
+	// device naming form so it can never carry an injection payload into the
+	// sidecar-bound command line (`hcitool -i <hci> …`).
+	if a := strings.TrimSpace(req.BluetoothAdapter); a != "" {
+		if !bluetoothAdapterRe.MatchString(a) {
+			http.Error(w, "bluetooth_adapter must name an HCI device (e.g. hci0)", http.StatusBadRequest)
+			return
+		}
+		req.BluetoothAdapter = a
+	}
+
 	// Single non-web specialist discipline with no discipline-specific phase
 	// selection: adopt that discipline's methodology phases so the scan plans,
 	// gates, progresses and displays in its OWN phases (C = Wi-Fi shows wireless
@@ -2663,6 +2694,7 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 			Specialists:         inst.Specialists,
 			SpecialistMode:      inst.SpecialistMode,
 			WirelessMethodology: inst.WirelessMethodology,
+			BluetoothMethodology: inst.BluetoothMethodology,
 			CompanyName:         inst.CompanyName,
 			LogoPath:            inst.LogoPath,
 			CurrentPhase:        inst.CurrentPhase,
@@ -3304,6 +3336,7 @@ type scanSession struct {
 	specialists         []string             // selected A–R specialist ids (empty = auto-classify from instruction)
 	specialistMode      string               // execution-mode override for the specialists (e.g. "passive" floor)
 	wirelessIface       string               // radio adapter for the Wi-Fi/Bluetooth specialist; routes radio tools to the wireless sidecar
+	bluetoothAdapter    string               // HCI adapter for the Bluetooth/BLE specialist (D); executed via the wireless sidecar
 	targetAuth          string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
 	targetAuthB         string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
 	targetLogin         *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)

@@ -545,6 +545,41 @@ func wirelessMethodologyRows(scan *ScanRecord) []reporting.MethodologyRow {
 	return rows
 }
 
+// bluetoothMethodologyRows builds the report's methodology rows for a
+// Bluetooth/BLE (discipline D) scan from D's phase block and the record's
+// phase_status, mirroring wirelessMethodologyRows. Row Nums are the B1-B7
+// ordinals (display); lookups key on the real block ids (1801-1807).
+func bluetoothMethodologyRows(scan *ScanRecord) []reporting.MethodologyRow {
+	toDisplay := func(lower string) string {
+		switch lower {
+		case "completed", "active":
+			return reporting.MethodologyStatusCompleted
+		case "not_applicable":
+			return reporting.MethodologyStatusNotApplicable
+		case "blocked":
+			return reporting.MethodologyStatusBlocked
+		case "not_selected":
+			return reporting.MethodologyStatusNotSelected
+		default:
+			return reporting.MethodologyStatusPending
+		}
+	}
+	m, ok := methodology.Methodologies["D"]
+	if !ok || len(m.Phases) == 0 {
+		return nil
+	}
+	rows := make([]reporting.MethodologyRow, 0, len(m.Phases))
+	for i, p := range m.Phases {
+		rows = append(rows, reporting.MethodologyRow{
+			Num:    i + 1,
+			Name:   p.Name,
+			Status: toDisplay(scan.PhaseStatus[fmt.Sprintf("%d", p.ID)]),
+			Reason: scan.PhaseReasons[fmt.Sprintf("%d", p.ID)],
+		})
+	}
+	return rows
+}
+
 // generateReport creates a professional PDF pentest report for a scan.
 func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 	language := ""
@@ -900,6 +935,7 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 	pdf.Ln(8)
 
 	wireless := scanRunsWirelessMethodology(scan.Specialists, scan.WirelessInterface)
+	bluetooth := !wireless && scanRunsBluetoothMethodology(scan.Specialists, scan.BluetoothAdapter)
 
 	pdf.SetFont("Helvetica", "", 9)
 	setColor(white)
@@ -917,6 +953,17 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 		} else {
 			methodBlurb += tr(" No radio adapter was attached for this assessment, so the passive RF phases are reported as not assessable and the active RF phases as requiring an adapter.")
 		}
+	} else if bluetooth {
+		methodBlurb = tr("Enigma Security assesses Bluetooth/BLE with a dedicated 7-phase Bluetooth methodology. " +
+			"B1-B2 are a bounded, discovery-only pass on the operator-selected HCI adapter (adapter check; " +
+			"Classic inquiry device discovery). B3 (GATT enumeration) needs an asserted owned device; " +
+			"B4 (pairing/encryption assessment) is intrusive — both stay attended and approval-gated. " +
+			"B5-B7 analyse, verify and report what the discovery pass observed.")
+		if hci := strings.TrimSpace(scan.BluetoothAdapter); hci != "" {
+			methodBlurb += tr(" Discovery ran on the operator-selected adapter (") + hci + tr(") via an isolated wireless sidecar.")
+		} else {
+			methodBlurb += tr(" No Bluetooth adapter was attached for this assessment, so the discovery phases are reported as not assessable and the interactive phases as gated.")
+		}
 	}
 	pdf.MultiCell(190, 4.5, methodBlurb, "", "L", false)
 	pdf.Ln(4)
@@ -928,6 +975,8 @@ func (s *Server) generateReport(scan *ScanRecord) (string, error) {
 	var rows []reporting.MethodologyRow
 	if wireless {
 		rows = wirelessMethodologyRows(scan)
+	} else if bluetooth {
+		rows = bluetoothMethodologyRows(scan)
 	} else {
 		rows = reporting.MethodologyRows(&reporting.Scan{
 			Phases:       scan.Phases,

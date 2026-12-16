@@ -387,7 +387,12 @@ profiles:
     existing_skill_categories: [penetration-testing]
     key_existing_skills:
       - penetration-testing/conducting-wireless-network-penetration-test
-    relevant_tools: [bluez, ubertooth, crackle, btlejack, gatttool]
+    # Tool names here are matched against the live tool registry (exec.LookPath),
+    # so they must be REAL BINARIES, not package/family names: bluez is the
+    # package (binaries: hcitool/hciconfig/bluetoothctl), ubertooth the family
+    # (binary: ubertooth-util). gatttool is genuinely absent on modern bluez and
+    # shows missing honestly.
+    relevant_tools: [hcitool, hciconfig, bluetoothctl, crackle, btlejack, gatttool, ubertooth-util]
     execution_modes: [attended]
     mandatory_restrictions: >
       ATTENDED-ONLY. Verify required Bluetooth/BLE radio hardware exists and is
@@ -395,7 +400,7 @@ profiles:
       auto-enable radio posture or change host networking. Bluetooth/BLE attacks
       (active connection, pairing/PIN attacks, sniffing) need human approval.
     local_test_target: "none (hardware-dependent)"
-    gaps: "Split from Wi-Fi (2026-12-14); dedicated Bluetooth/BLE methodology ABSENT."
+    gaps: "Split from Wi-Fi (2026-12-14). Deterministic discovery methodology (B1-B7) + HCI adapter picker wired 2026-12-16; GATT/pairing stay attended-gated on an asserted owned device."
     new_skills_needed:
       - bluetooth-security/assessing-bluetooth-and-ble-security
     # Typed capability layer (schema v2). Hardware-dependent, ATTENDED-ONLY.

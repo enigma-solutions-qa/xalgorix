@@ -48,6 +48,9 @@ type scanListItem struct {
 	// view can label its methodology as wireless (W1-W7) without reimplementing
 	// the slug match. Set even when no radio adapter was attached.
 	WirelessMethodology bool `json:"wireless_methodology,omitempty"`
+	// BluetoothMethodology marks a Bluetooth/BLE-discipline (D) scan so the
+	// list view can label its methodology (B1-B7) without the slug match.
+	BluetoothMethodology bool `json:"bluetooth_methodology,omitempty"`
 }
 
 // scanListCacheTTL bounds how long a built scan list is reused. Building the
@@ -110,6 +113,7 @@ func (s *Server) cachedScanList() []scanListItem {
 			SubScanRemaining: rec.SubScanRemaining,
 			Specialists:      rec.Specialists,
 			WirelessMethodology: scanRunsWirelessMethodology(rec.Specialists, rec.WirelessInterface),
+			BluetoothMethodology: scanRunsBluetoothMethodology(rec.Specialists, rec.BluetoothAdapter),
 		})
 	}
 	// Sort newest first.

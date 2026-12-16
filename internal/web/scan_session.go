@@ -210,6 +210,11 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	if sess.wirelessIface != "" {
 		sctx.SetWirelessIface(sess.wirelessIface)
 	}
+	// Bluetooth/BLE specialist: record the operator-chosen HCI adapter so the
+	// engagement context carries it (and radio commands bind to it).
+	if sess.bluetoothAdapter != "" {
+		sctx.SetBluetoothAdapter(sess.bluetoothAdapter)
+	}
 	log.Printf("[scanctx] Activated context %s for target %s (dir=%s)", sctx.ID, sess.target, sess.scanDir)
 
 	// Panic-safe persistence: register the child→parent reporting mapping so
@@ -372,6 +377,12 @@ func (s *Server) executeScanSession(sess *scanSession) {
 		// The deterministic assessor replaces the agent loop; null the never-run
 		// agent so the shared finalize treats this as a full, complete assessment
 		// (not an incomplete agent run) and cleanup skips agent teardown/merges.
+		sess.agent = nil
+	} else if scanRunsBluetoothMethodology(sess.specialists, sess.bluetoothAdapter) {
+		// The Bluetooth/BLE discipline (D) runs its own deterministic discovery
+		// pass (B1–B7) on the operator-selected HCI adapter — never the web
+		// agent loop and never the Wi-Fi assessor.
+		s.runBluetoothAssessment(sess)
 		sess.agent = nil
 	} else {
 		// 6. Build instruction with severity filter

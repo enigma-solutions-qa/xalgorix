@@ -950,6 +950,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	pageHeader("Testing Methodology", "Testing Methodology", accent)
 
 	wireless := scan.WirelessMethodology || scan.WirelessInterface != ""
+	bluetooth := !wireless && (scan.BluetoothMethodology || scan.BluetoothAdapter != "")
 
 	pdf.SetFont("Helvetica", "", 9)
 	setColor(white)
@@ -967,6 +968,17 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		} else {
 			blurb += " No radio adapter was attached for this assessment, so the passive RF phases are reported as not assessable and the active RF phases as requiring an adapter."
 		}
+	} else if bluetooth {
+		blurb = "Enigma Security assesses Bluetooth/BLE with a dedicated 7-phase Bluetooth methodology. " +
+			"B1-B2 are a bounded, discovery-only pass on the operator-selected HCI adapter (adapter check; " +
+			"Classic inquiry device discovery). B3 (GATT enumeration) needs an asserted owned device; " +
+			"B4 (pairing/encryption assessment) is intrusive — both stay attended and approval-gated. " +
+			"B5-B7 analyse, verify and report what the discovery pass observed."
+		if hci := strings.TrimSpace(scan.BluetoothAdapter); hci != "" {
+			blurb += " Discovery ran on the operator-selected adapter (" + hci + ") via an isolated wireless sidecar."
+		} else {
+			blurb += " No Bluetooth adapter was attached for this assessment, so the discovery phases are reported as not assessable and the interactive phases as gated."
+		}
 	}
 	pdf.MultiCell(cardW, 4.5, blurb, "", "L", false)
 	pdf.Ln(5)
@@ -974,6 +986,8 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	rows := MethodologyRows(scan)
 	if wireless {
 		rows = WirelessMethodologyRows(scan)
+	} else if bluetooth {
+		rows = BluetoothMethodologyRows(scan)
 	}
 	statusColor := func(status string) ([3]int, [3]int) {
 		// marker color, text color
@@ -1004,6 +1018,8 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		label := fmt.Sprintf("Phase %d: %s", p.Num, p.Name)
 		if wireless {
 			label = fmt.Sprintf("W%d: %s", p.Num, p.Name)
+		} else if bluetooth {
+			label = fmt.Sprintf("B%d: %s", p.Num, p.Name)
 		}
 		if p.Reason != "" {
 			label += " — " + p.Reason

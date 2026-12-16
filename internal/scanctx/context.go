@@ -108,6 +108,7 @@ type ScanContext struct {
 	targets           []string
 	wirelessMu        sync.RWMutex
 	wirelessIface     string
+	bluetoothAdapter  string
 }
 
 // SetWirelessIface records the radio adapter chosen for a Wi-Fi/Bluetooth
@@ -117,6 +118,22 @@ func (sc *ScanContext) SetWirelessIface(iface string) {
 	sc.wirelessMu.Lock()
 	defer sc.wirelessMu.Unlock()
 	sc.wirelessIface = iface
+}
+
+// SetBluetoothAdapter records the HCI adapter chosen for a Bluetooth/BLE (D)
+// specialist scan. Read by the terminal tool / capabilities to bind Bluetooth
+// commands (routed to the wireless sidecar) to this adapter. Empty otherwise.
+func (sc *ScanContext) SetBluetoothAdapter(adapter string) {
+	sc.wirelessMu.Lock()
+	defer sc.wirelessMu.Unlock()
+	sc.bluetoothAdapter = adapter
+}
+
+// BluetoothAdapter returns the HCI adapter chosen for this scan, or "".
+func (sc *ScanContext) BluetoothAdapter() string {
+	sc.wirelessMu.RLock()
+	defer sc.wirelessMu.RUnlock()
+	return sc.bluetoothAdapter
 }
 
 // WirelessIface returns the radio adapter chosen for this scan, or "".

@@ -86,6 +86,10 @@ export interface ScanInstance extends AssessmentOutcome {
   // radio adapter attached), so the UI renders the W1-W7 phase strip even with
   // no adapter. Authoritative over wireless_interface for isWirelessScan().
   wireless_methodology?: boolean;
+  // HCI adapter a Bluetooth/BLE (D) scan ran against, and the server-computed
+  // flag marking the scan as running D's Bluetooth methodology (B1-B7).
+  bluetooth_adapter?: string;
+  bluetooth_methodology?: boolean;
   company_name?: string;
   logo_path?: string;
   vulns?: VulnSummary[];
@@ -151,6 +155,10 @@ export interface ScanRecord extends AssessmentOutcome {
   // radio adapter attached), so the W1-W7 methodology renders even with no
   // adapter. Authoritative over wireless_interface for isWirelessScan().
   wireless_methodology?: boolean;
+  // HCI adapter a Bluetooth/BLE (D) scan ran against + server-computed
+  // Bluetooth-methodology flag (D's B1-B7 phase set).
+  bluetooth_adapter?: string;
+  bluetooth_methodology?: boolean;
   events: WSEvent[];
   // GET /api/scans/{id} returns only the most recent events inline. When the
   // scan's log is longer, events_truncated is true and events_total is the
@@ -370,6 +378,9 @@ export interface ScanRequest {
   // set, the agent's radio tools run on the wireless sidecar bound to this
   // interface. Mirrors ScanRequest.WirelessInterface.
   wireless_interface?: string;
+  // HCI adapter (e.g. "hci0") the Bluetooth/BLE specialist (D) assesses,
+  // executed through the wireless sidecar. Mirrors ScanRequest.BluetoothAdapter.
+  bluetooth_adapter?: string;
 }
 
 // ---------------------------------------------------------------------------

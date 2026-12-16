@@ -65,6 +65,7 @@ func (s *Server) freshScanRecordForSession(sess *scanSession, startedAt string) 
 		Phases:                   append([]int(nil), sess.phases...),
 		CurrentPhase:             firstSelectedPhase(sess.phases),
 		WirelessInterface:        sess.wirelessIface,
+		BluetoothAdapter:         sess.bluetoothAdapter,
 		WorkStarted:              true,
 	}
 }

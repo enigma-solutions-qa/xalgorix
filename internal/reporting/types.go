@@ -74,6 +74,13 @@ type Scan struct {
 	// instead of the web 22-phase methodology. It is set from the scan's selected
 	// discipline (not the adapter), so it is true even when no radio was attached.
 	WirelessMethodology bool
+	// BluetoothAdapter, when set, is the HCI adapter the Bluetooth/BLE (D)
+	// assessment ran against; it only names the adapter in the report.
+	BluetoothAdapter string
+	// BluetoothMethodology, when true, renders D's Bluetooth methodology
+	// (B1-B7) instead of the web 22-phase methodology. Set from the scan's
+	// selected discipline (or the adapter), mirroring WirelessMethodology.
+	BluetoothMethodology bool
 	Iterations        int
 	ToolCalls         int
 	TotalTokens       int

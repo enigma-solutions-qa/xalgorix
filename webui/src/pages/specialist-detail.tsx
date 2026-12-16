@@ -37,13 +37,24 @@ import type { UseQueryResult } from "@tanstack/react-query";
 // Disciplines whose launcher shows the Wi-Fi adapter picker, keyed by stable
 // slug (not the A–R id, which is only display ordering) so re-lettering never
 // hides it. The original combined Wi-Fi/Bluetooth discipline was split into C
-// (Wi-Fi) and D (Bluetooth); the picker selects the Wi-Fi radio (Bluetooth
-// adapters are used automatically), so it attaches to the Wi-Fi discipline.
-// The pre-split slug is kept for older builds. Use a set, not a single slug,
-// so the next re-letter/split can't silently orphan the picker again.
+// (Wi-Fi) and D (Bluetooth); each radio discipline gets its own adapter
+// picker — C selects the Wi-Fi interface, D the Bluetooth HCI (see
+// BLUETOOTH_PICKER_SLUGS). The pre-split slug is kept for older builds.
+// Use a set, not a single slug, so the next re-letter/split can't silently
+// orphan the picker again.
 const WIRELESS_PICKER_SLUGS = new Set<string>([
   "wifi-security", // C — Wi-Fi Security (post-split)
   "wifi-bluetooth-security", // legacy combined discipline (pre-split)
+]);
+
+// Disciplines whose launcher shows the BLUETOOTH (HCI) adapter picker — D
+// (Bluetooth & BLE), split from C on 2026-12-14. Bluetooth adapters are NOT
+// "used automatically": the operator selects the HCI the assessment runs on,
+// exactly like C's Wi-Fi adapter picker. Same slug-set pattern (never the
+// display letter) so a re-letter cannot orphan it.
+const BLUETOOTH_PICKER_SLUGS = new Set<string>([
+  "bluetooth-security", // D — Bluetooth and BLE Security (post-split)
+  "bluetooth-ble-security", // defensive: alternate slug form
 ]);
 
 // The wireless assessment methodology (W1-W3 passive posture) is live: a
@@ -73,6 +84,15 @@ type RadioReadiness = {
 type RadioHardware = {
   generated_at?: number;
   wifi?: Array<{ iface?: string; name?: string; monitor_supported?: boolean }>;
+  bluetooth?: {
+    adapters?: Array<{
+      hci?: string | null;
+      state?: string; // UP | DOWN | ABSENT
+      vendor?: string | null;
+      usb_id?: string | null;
+      driver?: string | null;
+    }>;
+  };
   readiness?: RadioReadiness[];
   note?: string;
   error?: string;
@@ -145,6 +165,7 @@ export default function SpecialistDetailPage() {
   const [mode, setMode] = useState("");
   const [instruction, setInstruction] = useState("");
   const [wirelessIface, setWirelessIface] = useState("");
+  const [btAdapter, setBtAdapter] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const profile = useMemo(
@@ -152,16 +173,24 @@ export default function SpecialistDetailPage() {
     [data, wantId],
   );
   const isWireless = !!profile && WIRELESS_PICKER_SLUGS.has(profile.slug);
+  const isBluetooth = !!profile && BLUETOOTH_PICKER_SLUGS.has(profile.slug);
+  const isRadioLauncher = isWireless || isBluetooth;
   const adaptersQ = useWirelessAdapters(Boolean(isWireless));
   // C/D also surface host radio-hardware readiness (adapter / HCI), read from
-  // the operator console since the SAFE container cannot see USB/HCI.
+  // the operator console since the SAFE container cannot see USB/HCI. The
+  // Bluetooth picker below is driven by the same read-only inventory (it has
+  // the real host HCI state: UP/DOWN, vendor, USB id).
   const isRadioDiscipline = !!profile && RADIO_SLUGS.has(profile.slug);
   const [radioNonce, setRadioNonce] = useState(0);
-  const radio = useRadioHardware(isRadioDiscipline, radioNonce);
+  const radio = useRadioHardware(isRadioDiscipline || isBluetooth, radioNonce);
   const radioReadiness = radio.data?.readiness?.find(
     (r) => r.discipline === wantId,
   );
   const wifiAdapters = adaptersQ.data?.wifi ?? [];
+  const btAdapters = useMemo(
+    () => radio.data?.bluetooth?.adapters ?? [],
+    [radio.data],
+  );
   // Default to the first monitor-capable adapter (or the first visible one) so
   // the operator usually just clicks Run; they can still change it.
   useEffect(() => {
@@ -170,6 +199,13 @@ export default function SpecialistDetailPage() {
       wifiAdapters.find((a) => a.monitor_capable) ?? wifiAdapters[0];
     if (best) setWirelessIface(best.name);
   }, [isWireless, wirelessIface, wifiAdapters]);
+  // Default the Bluetooth picker to the first UP HCI (or the first listed).
+  useEffect(() => {
+    if (!isBluetooth || btAdapter || btAdapters.length === 0) return;
+    const best =
+      btAdapters.find((a) => a.state === "UP" && a.hci) ?? btAdapters[0];
+    if (best?.hci) setBtAdapter(best.hci);
+  }, [isBluetooth, btAdapter, btAdapters]);
   const installed = useMemo(() => {
     const s = new Set<string>();
     for (const t of toolsCat?.tools ?? []) if (t.installed) s.add(t.name);
@@ -194,19 +230,27 @@ export default function SpecialistDetailPage() {
         setError("Choose a wireless adapter to assess with.");
         return;
       }
+    } else if (isBluetooth) {
+      if (!btAdapter) {
+        setError("Choose a Bluetooth adapter (HCI) to assess with.");
+        return;
+      }
     } else if (!tgt) {
       setError("Enter a target to assess.");
       return;
     }
     setError(null);
     try {
-      // Wireless discovery has no URL target: the subject is the local RF
+      // Radio discovery has no URL target: the subject is the local RF
       // environment reached through the chosen adapter. Send a clear sentinel so
       // the non-empty-targets contract holds; the operator's optional text (an
-      // SSID/BSSID/area note) is used when given.
+      // SSID/BSSID/area note for C, a BLE device MAC/name/area note for D) is
+      // used when given. A D scan never carries a generic web URL target.
       const targets = isWireless
         ? [tgt || "wireless-rf-environment"]
-        : [tgt];
+        : isBluetooth
+          ? [tgt || "bluetooth-rf-environment"]
+          : [tgt];
       const res = await startScan.mutateAsync({
         targets,
         specialists: [profile.id],
@@ -215,6 +259,7 @@ export default function SpecialistDetailPage() {
         recon_mode: intensityFor(effectiveMode),
         instruction: instruction.trim() || undefined,
         wireless_interface: isWireless ? wirelessIface : undefined,
+        bluetooth_adapter: isBluetooth ? btAdapter : undefined,
       });
       const sid =
         (res as { instance_id?: string }).instance_id ||
@@ -324,6 +369,15 @@ export default function SpecialistDetailPage() {
               onSelect={setWirelessIface}
             />
           )}
+          {isBluetooth && (
+            <BluetoothAdapterPicker
+              adapters={btAdapters}
+              state={radio.state}
+              selected={btAdapter}
+              onSelect={setBtAdapter}
+              onRescan={() => setRadioNonce((n) => n + 1)}
+            />
+          )}
           <div className="space-y-2">
             <Label htmlFor="target" className="flex items-center gap-2">
               <Target className="h-3.5 w-3.5 text-muted-foreground" />{" "}
@@ -332,6 +386,14 @@ export default function SpecialistDetailPage() {
                   Scope note{" "}
                   <span className="font-normal text-muted-foreground">
                     (optional — an SSID/BSSID or area to focus on)
+                  </span>
+                </>
+              ) : isBluetooth ? (
+                <>
+                  Scope note{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional — an OWNED BLE device MAC/name or area to focus
+                    on)
                   </span>
                 </>
               ) : (
@@ -345,11 +407,13 @@ export default function SpecialistDetailPage() {
               placeholder={
                 isWireless
                   ? "e.g. CorpWiFi, or AA:BB:CC:DD:EE:FF — leave blank to discover all"
-                  : suggestedTarget || "example.com or https://app.example.com"
+                  : isBluetooth
+                    ? "AA:BB:CC:DD:EE:FF or owned BLE device name — leave blank to discover"
+                    : suggestedTarget || "example.com or https://app.example.com"
               }
               className="mono text-xs"
             />
-            {!isWireless && suggestedTarget && (
+            {!isRadioLauncher && suggestedTarget && (
               <Button
                 type="button"
                 size="sm"
@@ -427,7 +491,9 @@ export default function SpecialistDetailPage() {
               disabled={
                 (isWireless
                   ? !wirelessIface || !WIRELESS_METHODOLOGY_READY
-                  : !target.trim()) ||
+                  : isBluetooth
+                    ? !btAdapter
+                    : !target.trim()) ||
                 startScan.isPending
               }
             >
@@ -700,7 +766,6 @@ function WirelessAdapterPicker({
 }) {
   const inv = query.data;
   const wifi = inv?.wifi ?? [];
-  const bluetooth = inv?.bluetooth ?? [];
 
   return (
     <div className="space-y-2">
@@ -749,13 +814,123 @@ function WirelessAdapterPicker({
           ))}
         </div>
       )}
+    </div>
+  );
+}
 
-      {bluetooth.length > 0 && (
-        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <Bluetooth className="h-3 w-3" /> Bluetooth:{" "}
-          {bluetooth.map((b) => b.name).join(", ")} (used automatically for
-          Bluetooth checks)
-        </p>
+// BluetoothAdapterPicker lets the operator choose the HCI the Bluetooth (D)
+// assessment runs against — mirroring the Wi-Fi adapter picker, fed by the
+// operator console's read-only host inventory (which has the real HCI state:
+// UP/DOWN, vendor, USB id; the SAFE container cannot see USB/HCI itself).
+function BluetoothAdapterPicker({
+  adapters,
+  state,
+  selected,
+  onSelect,
+  onRescan,
+}: {
+  adapters: Array<{
+    hci?: string | null;
+    state?: string;
+    vendor?: string | null;
+    usb_id?: string | null;
+    driver?: string | null;
+  }>;
+  state: "idle" | "loading" | "error" | "ok";
+  selected: string;
+  onSelect: (hci: string) => void;
+  onRescan: () => void;
+}) {
+  const named = adapters.filter((a) => a.hci);
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label className="flex items-center gap-2">
+          <Bluetooth className="h-3.5 w-3.5 text-muted-foreground" /> Bluetooth
+          adapter (HCI)
+        </Label>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1 text-xs text-muted-foreground"
+          onClick={onRescan}
+          disabled={state === "loading"}
+        >
+          <RefreshCw
+            className={cn("h-3.5 w-3.5", state === "loading" && "animate-spin")}
+          />
+          Rescan
+        </Button>
+      </div>
+
+      {state === "loading" ? (
+        <div className="flex items-center gap-2 rounded-md border border-border px-3 py-3 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Looking for Bluetooth
+          adapters…
+        </div>
+      ) : state === "error" ? (
+        <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">
+            Operator console not reachable (:7683).
+          </p>
+          <p className="mt-1 text-pretty">
+            The SAFE dashboard cannot see USB/HCI itself. Start the console
+            with <span className="mono">./webterm.sh console-up</span> to list
+            the host&apos;s Bluetooth adapters.
+          </p>
+        </div>
+      ) : named.length === 0 ? (
+        <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">
+            No Bluetooth adapter (HCI) is visible on the host.
+          </p>
+          <p className="mt-1 text-pretty">
+            Plug in a Bluetooth/BLE adapter (or fix firmware/rfkill so the HCI
+            binds), then Rescan. The assessment fails closed without one.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {named.map((a) => (
+            <button
+              type="button"
+              key={a.hci!}
+              onClick={() => onSelect(a.hci!)}
+              className={cn(
+                "flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left transition-colors",
+                selected === a.hci
+                  ? "border-primary/70 bg-primary/10"
+                  : "border-border hover:border-primary/40",
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "h-2 w-2 shrink-0 rounded-full",
+                    selected === a.hci
+                      ? "bg-primary"
+                      : "bg-muted-foreground/40",
+                  )}
+                />
+                <span className="mono text-xs text-foreground">{a.hci}</span>
+                {(a.vendor || a.usb_id || a.driver) && (
+                  <span className="text-[11px] text-muted-foreground">
+                    {[a.vendor, a.usb_id, a.driver]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
+              </span>
+              <Badge
+                variant={a.state === "UP" ? "success" : "muted"}
+                className="text-[10px]"
+              >
+                {a.state ?? "UNKNOWN"}
+              </Badge>
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
