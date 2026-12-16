@@ -33,9 +33,17 @@ import type {
 } from "@/types/api";
 import type { UseQueryResult } from "@tanstack/react-query";
 
-// The Wi-Fi/Bluetooth discipline is identified by its stable slug (not the A–R
-// id, which is display ordering) so the adapter picker survives re-lettering.
-const WIRELESS_SLUG = "wifi-bluetooth-security";
+// Disciplines whose launcher shows the Wi-Fi adapter picker, keyed by stable
+// slug (not the A–R id, which is only display ordering) so re-lettering never
+// hides it. The original combined Wi-Fi/Bluetooth discipline was split into C
+// (Wi-Fi) and D (Bluetooth); the picker selects the Wi-Fi radio (Bluetooth
+// adapters are used automatically), so it attaches to the Wi-Fi discipline.
+// The pre-split slug is kept for older builds. Use a set, not a single slug,
+// so the next re-letter/split can't silently orphan the picker again.
+const WIRELESS_PICKER_SLUGS = new Set<string>([
+  "wifi-security", // C — Wi-Fi Security (post-split)
+  "wifi-bluetooth-security", // legacy combined discipline (pre-split)
+]);
 
 // The wireless assessment methodology (W1-W3 passive posture) is live: a
 // discipline-C scan runs a deterministic RF posture assessment via the sidecar,
@@ -87,7 +95,7 @@ export default function SpecialistDetailPage() {
     () => (data?.profiles ?? []).find((p) => p.id === wantId),
     [data, wantId],
   );
-  const isWireless = profile?.slug === WIRELESS_SLUG;
+  const isWireless = !!profile && WIRELESS_PICKER_SLUGS.has(profile.slug);
   const adaptersQ = useWirelessAdapters(Boolean(isWireless));
   const wifiAdapters = adaptersQ.data?.wifi ?? [];
   // Default to the first monitor-capable adapter (or the first visible one) so
