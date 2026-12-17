@@ -930,7 +930,7 @@ function FindingsTab({
                     </div>
                   </CardContent>
                 </button>
-                <FindExploitsButton findingId={f.id} findingTitle={f.title} />
+                <FindExploitsButton findingId={f.id} findingTitle={f.title} scanId={scanId} />
                 <FindingRowMenu
                   finding={f}
                   scanId={scanId}

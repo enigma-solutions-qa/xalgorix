@@ -387,7 +387,7 @@ export default function FindingsPage() {
                         <span className="ml-auto truncate">→ {f.scan_target}</span>
                       </div>
                     </Link>
-                    <FindExploitsButton findingId={f.id} findingTitle={f.title} compact />
+                    <FindExploitsButton findingId={f.id} findingTitle={f.title} scanId={f.scan_id} compact />
                     <RowActionMenu
                       finding={f}
                       deleting={del.isPending}
