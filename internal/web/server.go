@@ -404,11 +404,34 @@ func logRecover(label string) {
 	}
 }
 
-// ScanRequest is the JSON body for starting a scan.
 // bluetoothAdapterRe is the only accepted form for a Bluetooth HCI adapter id
 // (hci0, hci1, …) — device names never carry shell-significant characters.
 var bluetoothAdapterRe = regexp.MustCompile(`^hci\d+$`)
 
+var bluetoothDeviceRe = regexp.MustCompile(`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`)
+
+// validateBluetoothDevice rejects a device-level Bluetooth request that is
+// incomplete, so a scan never starts with a check the operator did not fully
+// authorise. It normalises the address to upper case.
+func validateBluetoothDevice(req *ScanRequest) error {
+	d := strings.ToUpper(strings.TrimSpace(req.BluetoothDevice))
+	req.BluetoothDevice = d
+	switch {
+	case d == "" && (req.BluetoothDeviceOwned || req.BluetoothPairingApproved):
+		return errors.New("bluetooth_device is required for a Bluetooth device check")
+	case d == "":
+		return nil
+	case !bluetoothDeviceRe.MatchString(d):
+		return errors.New("bluetooth_device must be an address like AA:BB:CC:DD:EE:FF")
+	case req.BluetoothAdapter == "":
+		return errors.New("bluetooth_adapter is required for a Bluetooth device check")
+	case !req.BluetoothDeviceOwned:
+		return errors.New("confirm that you own bluetooth_device or are authorised to test it")
+	}
+	return nil
+}
+
+// ScanRequest is the JSON body for starting a scan.
 type ScanRequest struct {
 	Targets        []string `json:"targets"`
 	Instruction    string   `json:"instruction"`
@@ -447,6 +470,14 @@ type ScanRequest struct {
 	// A pure-D scan runs the deterministic Bluetooth discovery pass
 	// (bluetooth_scan.go), never the web or Wi-Fi methodology.
 	BluetoothAdapter string `json:"bluetooth_adapter,omitempty"`
+	// BluetoothDevice is the address of the ONE device the device-level checks
+	// (GATT, pairing) may contact. BluetoothDeviceOwned is the operator's
+	// statement that they own it or may test it; without it the address is
+	// rejected. BluetoothPairingApproved approves the intrusive pairing check
+	// for THIS scan only: it is recorded for audit, never reused by a resume.
+	BluetoothDevice          string `json:"bluetooth_device,omitempty"`
+	BluetoothDeviceOwned     bool   `json:"bluetooth_device_owned,omitempty"`
+	BluetoothPairingApproved bool   `json:"bluetooth_pairing_approved,omitempty"`
 	CompanyName       string `json:"company_name"` // report branding: company name
 	LogoPath          string `json:"logo_path"`    // report branding: logo file path
 	// TargetAuth carries per-scan authenticated-scanning material so the
@@ -717,6 +748,9 @@ type ScanRecord struct {
 	// disposition telling the UI/report the scan ran D's Bluetooth methodology
 	// (deterministic discovery pass), mirroring WirelessMethodology.
 	BluetoothAdapter         string    `json:"bluetooth_adapter,omitempty"`
+	BluetoothDevice          string    `json:"bluetooth_device,omitempty"`
+	BluetoothDeviceOwned     bool      `json:"bluetooth_device_owned,omitempty"`
+	BluetoothPairingApproved bool      `json:"bluetooth_pairing_approved,omitempty"`
 	BluetoothMethodology     bool      `json:"bluetooth_methodology,omitempty"`
 	Events                   []WSEvent `json:"events"`
 	EventsJournal            bool      `json:"events_journal,omitempty"`
@@ -2046,6 +2080,10 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		}
 		req.BluetoothAdapter = a
 	}
+	if err := validateBluetoothDevice(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	// Single non-web specialist discipline with no discipline-specific phase
 	// selection: adopt that discipline's methodology phases so the scan plans,
@@ -3337,6 +3375,9 @@ type scanSession struct {
 	specialistMode      string               // execution-mode override for the specialists (e.g. "passive" floor)
 	wirelessIface       string               // radio adapter for the Wi-Fi/Bluetooth specialist; routes radio tools to the wireless sidecar
 	bluetoothAdapter    string               // HCI adapter for the Bluetooth/BLE specialist (D); executed via the wireless sidecar
+	bluetoothDevice     string               // the one device D may connect to (see ScanRequest.BluetoothDevice)
+	bluetoothDeviceOwned     bool            // operator stated they own / may test bluetoothDevice
+	bluetoothPairingApproved bool            // operator approved the intrusive pairing check for this scan
 	targetAuth          string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
 	targetAuthB         string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
 	targetLogin         *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)

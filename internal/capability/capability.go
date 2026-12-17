@@ -225,6 +225,11 @@ type Capability struct {
 	// the policy classifies. Empty means the capability targets no live host
 	// (e.g. an artifact analyzer).
 	TargetInput string
+	// DeviceInput names the Input that carries the address of a physical device
+	// (e.g. a Bluetooth MAC) this capability connects to. Such a device has no
+	// host to scope, so Run instead requires EngagementCtx.DeviceOwned to vouch
+	// for that exact address. Empty means the capability contacts no one device.
+	DeviceInput string
 	Effect      Effect
 	Mode        Mode
 	Prereqs     []Prereq

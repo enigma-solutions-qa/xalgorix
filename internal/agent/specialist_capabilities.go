@@ -69,6 +69,11 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 		// autonomous scan that holds only when the operator explicitly selected the
 		// attended execution mode. Otherwise the gate returns not_assessable.
 		HumanPresent: a.specialistMode == string(specialist.ModeAttended),
+		// Bluetooth runs only in the dedicated Bluetooth scan, which reaches the
+		// adapter through the wireless sidecar. This container has no adapter, so
+		// say so instead of letting the tools fail here. Other hardware kinds keep
+		// the "unknown, let the tool decide" behaviour of a nil hook.
+		HardwarePresent: func(kind string) bool { return kind != "bluetooth" },
 		// InScope is left unset deliberately: authorised scope is enforced
 		// downstream by the guarded terminal path and the dial guard (exactly as
 		// for terminal_execute today). The agent's IsLocalOrListener predicate is a

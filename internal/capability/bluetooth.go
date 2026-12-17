@@ -3,7 +3,10 @@ package capability
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/xalgord/xalgorix/v4/internal/wireless"
 )
 
 // bluetooth.go implements Category D (Bluetooth & BLE Security) — a
@@ -59,7 +62,7 @@ func btAdapterPrereq() Prereq {
 			if ec.HardwarePresent("bluetooth") {
 				return true, ""
 			}
-			return false, "no Bluetooth/BLE adapter present on the host"
+			return false, "no Bluetooth/BLE adapter is reachable from this scan; run the Bluetooth discipline on its own with an adapter selected"
 		},
 	}
 }
@@ -86,13 +89,16 @@ func btAddrInput() []Input {
 	}}
 }
 
+// BLEScanSeconds bounds the BLE advertising scan.
+const BLEScanSeconds = 10
+
 // BluetoothCapabilities returns the Category D capabilities.
 func BluetoothCapabilities() []*Capability {
 	return []*Capability{
 		{
 			ID: "bluetooth.hci_scan", ToolName: "bt_hci_scan", Discipline: "bluetooth", Category: "D",
-			Title:       "Bluetooth device discovery",
-			Description: "Discover in-range Bluetooth Classic devices via an inquiry scan (hcitool -i <hci> scan) on the operator-selected HCI adapter. Attended; needs a local adapter.",
+			Title:       "Bluetooth Classic device discovery",
+			Description: "Discover in-range, discoverable Bluetooth Classic devices via an inquiry scan (hcitool -i <hci> scan) on the operator-selected HCI adapter. Does not see BLE-only devices. Attended; needs a local adapter.",
 			Inputs:      []Input{btAdapterInput()}, TargetInput: "", Effect: ReadOnly, Mode: Attended,
 			Prereqs: []Prereq{btAdapterPrereq()},
 			Adapter: func(in map[string]string) ([]string, error) {
@@ -101,22 +107,35 @@ func BluetoothCapabilities() []*Capability {
 			Normalize: normalizeBTScan,
 		},
 		{
+			ID: "bluetooth.le_scan", ToolName: "bt_le_scan", Discipline: "bluetooth", Category: "D",
+			Title:       "BLE device discovery",
+			Description: "Discover in-range Bluetooth Low Energy devices that are advertising (hcitool -i <hci> lescan, time-bounded) on the operator-selected HCI adapter. No connection is made. Attended; needs a local adapter.",
+			Inputs:      []Input{btAdapterInput()}, TargetInput: "", Effect: ReadOnly, Mode: Attended,
+			Prereqs: []Prereq{btAdapterPrereq()},
+			Adapter: func(in map[string]string) ([]string, error) {
+				// lescan runs until interrupted. It must get SIGINT: the default
+				// SIGTERM kills it before it flushes, which loses every result.
+				return []string{"timeout", "--signal=INT", strconv.Itoa(BLEScanSeconds), "hcitool", "-i", in["adapter"], "lescan"}, nil
+			},
+			Normalize: normalizeBLEScan,
+		},
+		{
 			ID: "bluetooth.gatt_enum", ToolName: "bt_gatt_enum", Discipline: "bluetooth", Category: "D",
 			Title:       "GATT service & characteristic enumeration",
-			Description: "Enumerate a BLE device's GATT primary services (gatttool -i <hci> -b <mac> --primary) on the operator-selected HCI adapter. Attended; needs a local adapter and a target device.",
-			Inputs:      btAddrInput(), TargetInput: "", Effect: ReadOnly, Mode: Attended,
-			Prereqs: []Prereq{btAdapterPrereq(), {Kind: PrereqDevice, Detail: "a reachable target BLE device"}},
+			Description: "List a BLE device's GATT primary services and characteristics with the sidecar's built-in read-only client (ble-gatt) on the operator-selected HCI adapter. Connects without pairing; never writes. Attended; needs a local adapter and a device the operator confirmed as owned.",
+			Inputs:      btAddrInput(), TargetInput: "", DeviceInput: "mac", Effect: ReadOnly, Mode: Attended,
+			Prereqs: []Prereq{btAdapterPrereq(), {Kind: PrereqDevice, Detail: "a reachable BLE device the operator confirmed as owned"}},
 			Adapter: func(in map[string]string) ([]string, error) {
-				return []string{"gatttool", "-i", in["adapter"], "-b", in["mac"], "--primary"}, nil
+				return []string{wireless.GATTCommand, "-i", in["adapter"], "-b", in["mac"]}, nil
 			},
 			Normalize: normalizeGATT,
 		},
 		{
 			ID: "bluetooth.pairing_assess", ToolName: "bt_pairing_assess", Discipline: "bluetooth", Category: "D",
 			Title:       "Pairing & encryption assessment",
-			Description: "Assess a device's pairing/bonding and encryption posture by establishing a baseband connection (hcitool -i <hci> info <mac>) on the operator-selected HCI adapter. INTRUSIVE: attended and approval-gated; never auto-fires.",
-			Inputs:      btAddrInput(), TargetInput: "", Effect: Intrusive, Mode: Approval,
-			Prereqs: []Prereq{btAdapterPrereq(), {Kind: PrereqDevice, Detail: "a reachable target device, authorised for an active pairing probe"}},
+			Description: "Assess a Bluetooth Classic device's pairing posture by establishing a baseband connection and reading its features (hcitool -i <hci> info <mac>) on the operator-selected HCI adapter. INTRUSIVE: attended, approval-gated and limited to a device the operator confirmed as owned; never auto-fires.",
+			Inputs:      btAddrInput(), TargetInput: "", DeviceInput: "mac", Effect: Intrusive, Mode: Approval,
+			Prereqs: []Prereq{btAdapterPrereq(), {Kind: PrereqDevice, Detail: "a reachable device the operator confirmed as owned, authorised for an active pairing probe"}},
 			Adapter: func(in map[string]string) ([]string, error) {
 				return []string{"hcitool", "-i", in["adapter"], "info", in["mac"]}, nil
 			},
@@ -125,104 +144,111 @@ func BluetoothCapabilities() []*Capability {
 	}
 }
 
-// btHCIUnusable reports whether tool output indicates the selected HCI adapter
-// is DOWN/absent/blocked rather than a completed run. Such a run is reported
-// not_assessable — never a false "clean".
-func btHCIUnusable(raw ExecResult) bool {
-	if raw.Err != nil {
-		return false // execution errors are handled as StatusError by Run
-	}
-	l := strings.ToLower(raw.Output + " " + raw.Stderr)
-	for _, sig := range []string{
-		"can't open device", "device is not available", "no such device",
-		"network is down", "input/output error", "operation not possible due to rf-kill",
-		"device or resource busy", "not powered", "host is down",
-	} {
-		if strings.Contains(l, sig) {
-			return true
-		}
-	}
-	return false
+// btNotAssessable is the outcome of a run that did not actually complete. Every
+// normalizer below requires POSITIVE evidence of completion (the tool's own
+// header or end marker) before it may return a clean result, so an unknown
+// failure text can never read as "no issues".
+func btNotAssessable(title, detail, cmd string) []Finding {
+	return []Finding{{
+		Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+		Title: title, Detail: detail,
+		Evidence: []Evidence{{Kind: "command", Detail: cmd}},
+	}}
 }
 
-func btNotAssessable(in map[string]string, cmd string) Finding {
-	return Finding{
-		Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
-		Title:    "Bluetooth adapter " + in["adapter"] + " not usable",
-		Detail:   "the selected HCI adapter is DOWN, absent or blocked — bring it UP (hciconfig " + in["adapter"] + " up) or pick another adapter; the test did not run",
-		Evidence: []Evidence{{Kind: "command", Detail: cmd}},
+// btFirstLine condenses tool output to one short line for a failure reason.
+func btFirstLine(raw ExecResult) string {
+	for _, l := range strings.Split(raw.Output+"\n"+raw.Stderr, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			if r := []rune(l); len(r) > 200 {
+				l = string(r[:200])
+			}
+			return l
+		}
 	}
+	return "no output"
+}
+
+func btAdapterFailed(raw ExecResult, in map[string]string, cmd string) []Finding {
+	return btNotAssessable("Bluetooth adapter "+in["adapter"]+" not usable",
+		"the scan did not run to completion ("+btFirstLine(raw)+"); check that the adapter is UP and not busy, or pick another one", cmd)
+}
+
+func btDeviceFailed(raw ExecResult, in map[string]string, cmd string) []Finding {
+	return btNotAssessable("Could not assess Bluetooth device "+in["mac"],
+		"the check did not run to completion ("+btFirstLine(raw)+"); the device may be off, out of range, refusing connections or of another Bluetooth type", cmd)
 }
 
 // normalizeBTScan parses "hcitool scan" output ("<MAC>\t<name>" lines).
 func normalizeBTScan(raw ExecResult, in map[string]string) ([]Finding, error) {
-	if btHCIUnusable(raw) {
-		return []Finding{btNotAssessable(in, "hcitool -i "+in["adapter"]+" scan")}, nil
+	cmd := "hcitool -i " + in["adapter"] + " scan"
+	if raw.ExitCode != 0 || !strings.Contains(raw.Output, "Scanning") || wireless.BTHCIDown(raw.Output+" "+raw.Stderr) {
+		return btAdapterFailed(raw, in, cmd), nil
 	}
-	var fs []Finding
-	for _, line := range strings.Split(raw.Output, "\n") {
-		l := strings.TrimSpace(line)
-		fields := strings.Fields(l)
-		if len(fields) == 0 || !btAddrRe.MatchString(fields[0]) {
-			continue
-		}
-		mac := strings.ToUpper(fields[0])
-		name := strings.TrimSpace(strings.TrimPrefix(l, fields[0]))
-		fs = append(fs, Finding{
-			Severity: "info", Status: StatusFound, Confidence: "tool-asserted",
-			Title:    "Bluetooth device discovered: " + mac,
-			Detail:   name,
-			Evidence: []Evidence{{Kind: "command", Detail: "hcitool -i " + in["adapter"] + " scan"}},
-		})
-	}
-	return fs, nil
+	return btDeviceFindings(wireless.ParseHCIScan(raw.Output), "Bluetooth device discovered: ", cmd), nil
 }
 
-// normalizeGATT counts enumerated GATT primary services and flags that the
-// device exposes an attack surface.
+// normalizeBLEScan parses "hcitool lescan" output. The scan is ended by
+// `timeout`, so exit 124 is the normal outcome, and hcitool may print "Disable
+// scan failed" while stopping; the "LE Scan" header is what proves it started.
+func normalizeBLEScan(raw ExecResult, in map[string]string) ([]Finding, error) {
+	cmd := "hcitool -i " + in["adapter"] + " lescan"
+	if (raw.ExitCode != 0 && raw.ExitCode != 124) || !strings.Contains(raw.Output, "LE Scan") {
+		return btAdapterFailed(raw, in, cmd), nil
+	}
+	return btDeviceFindings(wireless.ParseLEScan(raw.Output), "BLE device advertising: ", cmd), nil
+}
+
+func btDeviceFindings(devs []wireless.BTDevice, prefix, cmd string) []Finding {
+	var fs []Finding
+	for _, d := range devs {
+		fs = append(fs, Finding{
+			Severity: "info", Status: StatusFound, Confidence: "tool-asserted",
+			Title: prefix + d.MAC, Detail: d.Name,
+			Evidence: []Evidence{{Kind: "command", Detail: cmd}},
+		})
+	}
+	return fs
+}
+
+// normalizeGATT summarises the services and characteristics ble-gatt listed.
 func normalizeGATT(raw ExecResult, in map[string]string) ([]Finding, error) {
-	if btHCIUnusable(raw) {
-		return []Finding{btNotAssessable(in, "gatttool --primary")}, nil
+	cmd := wireless.GATTCommand + " -i " + in["adapter"] + " -b " + in["mac"]
+	if raw.ExitCode != 0 || !strings.Contains(raw.Output, wireless.GATTComplete) {
+		return btDeviceFailed(raw, in, cmd), nil
 	}
-	n := 0
-	for _, line := range strings.Split(raw.Output, "\n") {
-		if strings.Contains(strings.ToLower(line), "attr handle") || strings.Contains(strings.ToLower(line), "uuid:") {
-			n++
-		}
-	}
-	if n == 0 {
+	services, chars, writable := wireless.CountGATT(raw.Output)
+	if services == 0 {
 		return nil, nil
 	}
 	return []Finding{{
 		Severity: "info", Status: StatusFound, Confidence: "tool-asserted",
-		Title:    fmt.Sprintf("Enumerated %d GATT primary service(s) on %s", n, in["mac"]),
-		Detail:   "BLE GATT attack surface present; review characteristic read/write permissions",
-		Evidence: []Evidence{{Kind: "command", Detail: "gatttool --primary"}},
+		Title: fmt.Sprintf("Enumerated %d GATT service(s) and %d characteristic(s) on %s", services, chars, in["mac"]),
+		Detail: fmt.Sprintf("The device lists its GATT table to an unpaired client. %d characteristic(s) declare a write property; "+
+			"whether a write needs pairing was not tested, because this check never writes.", writable),
+		Evidence: []Evidence{{Kind: "command", Detail: cmd}, {Kind: "output-excerpt", Detail: raw.Output}},
 	}}, nil
 }
 
-// normalizePairing flags weak pairing/encryption posture from an hcitool info
-// baseband connection (e.g. a device advertising no Secure Simple Pairing).
+// normalizePairing reads the pairing posture from hcitool info. hcitool prints
+// the Secure Simple Pairing feature bit as "<simple pairing>". Absence only
+// means something when the feature list was actually printed.
 func normalizePairing(raw ExecResult, in map[string]string) ([]Finding, error) {
-	if btHCIUnusable(raw) {
-		return []Finding{btNotAssessable(in, "hcitool info")}, nil
-	}
+	cmd := "hcitool -i " + in["adapter"] + " info " + in["mac"]
 	low := strings.ToLower(raw.Output)
-	if strings.TrimSpace(raw.Output) == "" {
-		return nil, nil
+	if raw.ExitCode != 0 || !strings.Contains(low, "lmp version") || !strings.Contains(low, "features") {
+		return btDeviceFailed(raw, in, cmd), nil
 	}
-	sev := "info"
-	title := "Bluetooth pairing/encryption posture assessed for " + in["mac"]
-	detail := "baseband connection established; review remote features for SSP/encryption support"
-	// A device lacking Secure Simple Pairing in its LMP features is a weak posture.
-	if strings.Contains(low, "lmp") && !strings.Contains(low, "secure simple pairing") {
-		sev = "medium"
-		title = "Weak Bluetooth pairing posture on " + in["mac"]
-		detail = "remote LMP features do not advertise Secure Simple Pairing (legacy pairing / MITM-exposed)"
+	f := Finding{
+		Severity: "info", Status: StatusFound, Confidence: "tool-asserted",
+		Title:    "Bluetooth pairing features read from " + in["mac"],
+		Detail:   "The device supports Secure Simple Pairing. Whether it enforces it was not tested.",
+		Evidence: []Evidence{{Kind: "command", Detail: cmd}, {Kind: "output-excerpt", Detail: raw.Output}},
 	}
-	return []Finding{{
-		Severity: sev, Status: StatusFound, Confidence: "tool-asserted",
-		Title: title, Detail: detail,
-		Evidence: []Evidence{{Kind: "command", Detail: "hcitool info"}},
-	}}, nil
+	if !strings.Contains(low, "simple pairing") {
+		f.Severity = "medium"
+		f.Title = "Weak Bluetooth pairing posture on " + in["mac"]
+		f.Detail = "The device's feature list does not include Secure Simple Pairing, so it can only use legacy PIN pairing."
+	}
+	return []Finding{f}, nil
 }

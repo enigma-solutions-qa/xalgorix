@@ -116,6 +116,9 @@ func main() {
 			return approve && labHost(target)
 		},
 		HardwarePresent:   func(k string) bool { return hwSet[k] }, // -hardware flag; lab loopback sims only
+		DeviceOwned: func(_, addr string) bool { // same variable the bluetooth wrapper uses
+			return approve && addr != "" && strings.EqualFold(addr, os.Getenv("BT_TARGET_MAC"))
+		},
 		CredentialPresent: func(string) bool { return false }, // no cloud/AD creds supplied
 	}
 

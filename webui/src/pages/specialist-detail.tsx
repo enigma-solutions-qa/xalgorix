@@ -73,6 +73,7 @@ const RADIO_SLUGS = new Set<string>([
   "wifi-bluetooth-security",
 ]);
 const CONSOLE_PORT = "7683";
+const BT_ADDRESS = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 
 type RadioReadiness = {
   discipline: string;
@@ -166,6 +167,9 @@ export default function SpecialistDetailPage() {
   const [instruction, setInstruction] = useState("");
   const [wirelessIface, setWirelessIface] = useState("");
   const [btAdapter, setBtAdapter] = useState("");
+  const [btDevice, setBtDevice] = useState("");
+  const [btOwned, setBtOwned] = useState(false);
+  const [btPairing, setBtPairing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const profile = useMemo(
@@ -235,6 +239,14 @@ export default function SpecialistDetailPage() {
         setError("Choose a Bluetooth adapter (HCI) to assess with.");
         return;
       }
+      if (btDevice.trim() && !BT_ADDRESS.test(btDevice.trim())) {
+        setError("Enter the device address as AA:BB:CC:DD:EE:FF.");
+        return;
+      }
+      if (btDevice.trim() && !btOwned) {
+        setError("Confirm that you own this device or may test it.");
+        return;
+      }
     } else if (!tgt) {
       setError("Enter a target to assess.");
       return;
@@ -260,6 +272,13 @@ export default function SpecialistDetailPage() {
         instruction: instruction.trim() || undefined,
         wireless_interface: isWireless ? wirelessIface : undefined,
         bluetooth_adapter: isBluetooth ? btAdapter : undefined,
+        ...(isBluetooth && btDevice.trim()
+          ? {
+              bluetooth_device: btDevice.trim().toUpperCase(),
+              bluetooth_device_owned: btOwned,
+              bluetooth_pairing_approved: btPairing,
+            }
+          : {}),
       });
       const sid =
         (res as { instance_id?: string }).instance_id ||
@@ -392,8 +411,7 @@ export default function SpecialistDetailPage() {
                 <>
                   Scope note{" "}
                   <span className="font-normal text-muted-foreground">
-                    (optional — an OWNED BLE device MAC/name or area to focus
-                    on)
+                    (optional — a label for this scan, such as a room or site)
                   </span>
                 </>
               ) : (
@@ -408,7 +426,7 @@ export default function SpecialistDetailPage() {
                 isWireless
                   ? "e.g. CorpWiFi, or AA:BB:CC:DD:EE:FF — leave blank to discover all"
                   : isBluetooth
-                    ? "AA:BB:CC:DD:EE:FF or owned BLE device name — leave blank to discover"
+                    ? "e.g. Meeting room 2"
                     : suggestedTarget || "example.com or https://app.example.com"
               }
               className="mono text-xs"
@@ -425,6 +443,61 @@ export default function SpecialistDetailPage() {
               </Button>
             )}
           </div>
+
+          {isBluetooth && (
+            <div className="space-y-2">
+              <Label htmlFor="bt-device">
+                Device to check{" "}
+                <span className="font-normal text-muted-foreground">
+                  (optional — leave blank to only discover devices)
+                </span>
+              </Label>
+              <Input
+                id="bt-device"
+                value={btDevice}
+                onChange={(e) => {
+                  // Consent belongs to one address: a new one needs it again.
+                  setBtDevice(e.target.value);
+                  setBtOwned(false);
+                  setBtPairing(false);
+                }}
+                placeholder="AA:BB:CC:DD:EE:FF"
+                className="mono text-xs"
+              />
+              {btDevice.trim() && (
+                <div className="space-y-1.5 text-xs">
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={btOwned}
+                      onChange={(e) => {
+                        setBtOwned(e.target.checked);
+                        if (!e.target.checked) setBtPairing(false);
+                      }}
+                    />
+                    <span>
+                      I own this device or am authorised to test it. The scan
+                      will connect to it and list its BLE services.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={btPairing}
+                      disabled={!btOwned}
+                      onChange={(e) => setBtPairing(e.target.checked)}
+                    />
+                    <span>
+                      Also run the pairing check for this scan (Bluetooth
+                      Classic only). It connects to the device but does not pair.
+                    </span>
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
 
           {profile.execution_modes.length > 1 && (
             <div className="space-y-2">
@@ -504,17 +577,20 @@ export default function SpecialistDetailPage() {
               )}
               Run assessment
             </Button>
-            <Link
-              to={`/scans/new?specialists=${profile.id}${
-                profile.default_mode
-                  ? `&specialist_mode=${encodeURIComponent(profile.default_mode)}`
-                  : ""
-              }`}
-            >
-              <Button variant="ghost" size="sm" className="gap-1">
-                <Settings2 className="h-3.5 w-3.5" /> Full scan options
-              </Button>
-            </Link>
+            {/* The full scan form is for URL targets and has no adapter picker. */}
+            {!isRadioLauncher && (
+              <Link
+                to={`/scans/new?specialists=${profile.id}${
+                  profile.default_mode
+                    ? `&specialist_mode=${encodeURIComponent(profile.default_mode)}`
+                    : ""
+                }`}
+              >
+                <Button variant="ghost" size="sm" className="gap-1">
+                  <Settings2 className="h-3.5 w-3.5" /> Full scan options
+                </Button>
+              </Link>
+            )}
           </div>
           <p className="text-[11px] text-muted-foreground">
             Starts a scan scoped to this discipline and opens its live view. The

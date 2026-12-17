@@ -40,6 +40,16 @@ func Run(c *Capability, args map[string]string, ec EngagementCtx, exec Executor)
 	case ActAllow:
 	}
 
+	// Device ownership: never connect to a device nobody vouched for.
+	if c.DeviceInput != "" {
+		addr := in[c.DeviceInput]
+		if ec.DeviceOwned == nil || !ec.DeviceOwned(c.Discipline, addr) {
+			reason := "device " + addr + " has not been confirmed as owned or authorised for testing"
+			return single(c, addr, StatusNotAssessable, "not assessable", reason,
+				Decision{Action: ActNotAssessable, Target: addr, Reason: reason})
+		}
+	}
+
 	argv, err := c.Adapter(in)
 	if err != nil {
 		return single(c, target, StatusError, "adapter error", err.Error(), dec)

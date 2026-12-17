@@ -105,6 +105,11 @@ type EngagementCtx struct {
 	// the profiles' demand: "never claim a hardware-dependent test ran when it did
 	// not."
 	HardwarePresent func(kind string) bool
+	// DeviceOwned reports whether the operator asserted that they own, or are
+	// authorised to test, the device at addr. It is consulted for every
+	// capability with a DeviceInput and FAILS CLOSED: a nil hook means nobody
+	// asserted anything, so the capability is not_assessable.
+	DeviceOwned func(discipline, addr string) bool
 	// CredentialPresent, when non-nil, reports whether a class of runtime
 	// credential (e.g. "aws", "azure", "gcp", "k8s") was supplied for this
 	// engagement. A nil hook means "unknown" (the capability trusts its tool to

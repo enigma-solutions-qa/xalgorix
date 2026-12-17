@@ -25,17 +25,46 @@ type BTDevice struct {
 func ParseHCIScan(out string) []BTDevice {
 	var devs []BTDevice
 	seen := map[string]bool{}
+	for _, d := range parseBTLines(out) {
+		if !seen[d.MAC] {
+			seen[d.MAC] = true
+			devs = append(devs, d)
+		}
+	}
+	return devs
+}
+
+// ParseLEScan parses `hcitool lescan` output. hcitool prints one line per
+// advertising report, so a device usually appears twice: once as "(unknown)"
+// and once with its name. The named line wins.
+func ParseLEScan(out string) []BTDevice {
+	var devs []BTDevice
+	index := map[string]int{}
+	for _, d := range parseBTLines(out) {
+		if d.Name == "(unknown)" {
+			d.Name = ""
+		}
+		if i, ok := index[d.MAC]; ok {
+			if devs[i].Name == "" {
+				devs[i].Name = d.Name
+			}
+			continue
+		}
+		index[d.MAC] = len(devs)
+		devs = append(devs, d)
+	}
+	return devs
+}
+
+// parseBTLines returns every "<MAC> <name>" line in order, duplicates included.
+func parseBTLines(out string) []BTDevice {
+	var devs []BTDevice
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || !btMACRe.MatchString(fields[0]) {
 			continue
 		}
-		mac := strings.ToUpper(fields[0])
-		if seen[mac] {
-			continue
-		}
-		seen[mac] = true
-		devs = append(devs, BTDevice{MAC: mac, Name: strings.Join(fields[1:], " ")})
+		devs = append(devs, BTDevice{MAC: strings.ToUpper(fields[0]), Name: strings.Join(fields[1:], " ")})
 	}
 	return devs
 }
@@ -46,7 +75,7 @@ func ParseHCIScan(out string) []BTDevice {
 func BTHCIDown(out string) bool {
 	l := strings.ToLower(out)
 	for _, sig := range []string{
-		"can't open device", "device is not available", "no such device",
+		"can't open device", "can't open hci socket", "device is not available", "no such device",
 		"network is down", "input/output error", "operation not possible due to rf-kill",
 		"device or resource busy", "not powered",
 	} {
@@ -86,6 +115,29 @@ func AssessBT(devs []BTDevice) []Finding {
 		})
 	}
 	return out
+}
+
+// AssessLE records BLE exposure as ONE finding. Advertising is how BLE normally
+// works and most devices in range belong to someone else, so a finding per
+// device would be noise; the inventory lists them.
+func AssessLE(devs []BTDevice) []Finding {
+	if len(devs) == 0 {
+		return nil
+	}
+	named := 0
+	for _, d := range devs {
+		if d.Name != "" {
+			named++
+		}
+	}
+	return []Finding{{
+		Code:     "ble-advertising",
+		Severity: "info",
+		Title:    "BLE devices advertising in range",
+		Detail: fmt.Sprintf("%d BLE device(s) were advertising during the scan, %d of them with a readable name. "+
+			"Services and pairing were not tested by discovery.", len(devs), named),
+		Recommendation: "Check the inventory for devices you own, then assess those by address.",
+	}}
 }
 
 // SummaryBT is the one-line human summary of a Bluetooth discovery pass.

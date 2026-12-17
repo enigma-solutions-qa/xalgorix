@@ -102,6 +102,28 @@ func handleWirelessAgentExec(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusBadRequest, wireless.ExecResponse{Error: "empty command"})
 		return
 	}
+	// The built-in GATT client: parsed strictly and run in-process, no shell.
+	if wireless.IsGATTCommand(req.Command) {
+		hci, mac, err := wireless.ParseGATTCommand(req.Command)
+		if err != nil {
+			writeJSONStatus(w, http.StatusBadRequest, wireless.ExecResponse{Error: err.Error()})
+			return
+		}
+		timeout := time.Duration(req.TimeoutSec) * time.Second
+		if timeout <= 0 || timeout > 2*time.Minute {
+			timeout = 2 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		out, err := wireless.RunGATT(ctx, hci, mac)
+		resp := wireless.ExecResponse{Output: out}
+		if err != nil {
+			resp.ExitCode = 1
+			resp.Output = err.Error() + "\n" + out
+		}
+		writeJSONStatus(w, http.StatusOK, resp)
+		return
+	}
 	// Allowlist + no-shell-control guard: the broker runs a single radio tool,
 	// never arbitrary or chained shell, even with a valid token.
 	if !wireless.IsSimpleRadioCommand(req.Command) {

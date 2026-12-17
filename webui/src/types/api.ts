@@ -381,6 +381,12 @@ export interface ScanRequest {
   // HCI adapter (e.g. "hci0") the Bluetooth/BLE specialist (D) assesses,
   // executed through the wireless sidecar. Mirrors ScanRequest.BluetoothAdapter.
   bluetooth_adapter?: string;
+  // The one device the GATT and pairing checks may contact, the operator's
+  // statement that they may test it, and approval of the intrusive pairing
+  // check for this scan only.
+  bluetooth_device?: string;
+  bluetooth_device_owned?: boolean;
+  bluetooth_pairing_approved?: boolean;
 }
 
 // ---------------------------------------------------------------------------

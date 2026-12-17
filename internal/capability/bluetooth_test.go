@@ -3,6 +3,9 @@ package capability
 import (
 	"strings"
 	"testing"
+
+	"github.com/xalgord/xalgorix/v4/internal/specialist"
+	"github.com/xalgord/xalgorix/v4/internal/wireless"
 )
 
 // btPolicy returns a policy whose bluetooth discipline is exploitation-attended,
@@ -69,7 +72,10 @@ func TestBTScanAdapterButUnattendedIsNotAssessable(t *testing.T) {
 func TestBTScanAttendedWithAdapterRuns(t *testing.T) {
 	c, _ := ByID("bluetooth.hci_scan")
 	var gotArgv []string
-	fake := func(_ string, argv []string) (ExecResult, error) { gotArgv = argv; return ExecResult{Output: sampleHcitoolScan}, nil }
+	fake := func(_ string, argv []string) (ExecResult, error) {
+		gotArgv = argv
+		return ExecResult{Output: sampleHcitoolScan}, nil
+	}
 	rr := Run(c, map[string]string{"adapter": "hci1"}, EngagementCtx{HumanPresent: true, Policy: btPolicy(), HardwarePresent: hw(true)}, fake)
 	if rr.Status != StatusFound {
 		t.Fatalf("attended+adapter status = %v, want found; %+v", rr.Status, rr.Findings)
@@ -119,7 +125,7 @@ func TestBTPairingIntrusiveGate(t *testing.T) {
 		t.Fatalf("intrusive unapproved = %v / %v, want refused/require_approval", rr.Status, gateActionName(rr.Decision.Action))
 	}
 	// attended + approved -> runs; weak LMP (no SSP) -> medium
-	approved := EngagementCtx{HumanPresent: true, Policy: btPolicy(), HardwarePresent: hw(true),
+	approved := EngagementCtx{HumanPresent: true, Policy: btPolicy(), HardwarePresent: hw(true), DeviceOwned: owns("AA:BB:CC:DD:EE:FF"),
 		ApprovalGranted: func(string, string) bool { return true }}
 	rr = Run(c, args, approved, fake)
 	if rr.Status != StatusFound {
@@ -137,10 +143,128 @@ func TestBTPairingDeclaredIntrusiveApproval(t *testing.T) {
 	}
 }
 
-func TestNormalizeGATT(t *testing.T) {
-	out := ExecResult{Output: "attr handle: 0x0001, end grp handle: 0x0005 uuid: 00001800-0000\nattr handle: 0x0006 uuid: 00001801-0000\n"}
-	fs, _ := normalizeGATT(out, map[string]string{"adapter": "hci0", "mac": "AA:BB:CC:DD:EE:FF"})
-	if len(fs) != 1 || !strings.Contains(fs[0].Title, "2 GATT") {
-		t.Fatalf("gatt findings = %+v", fs)
+func owns(mac string) func(string, string) bool {
+	return func(_, addr string) bool { return addr == mac }
+}
+
+const btMAC = "AA:BB:CC:DD:EE:FF"
+
+func btRun(t *testing.T, id string, ec EngagementCtx, r ExecResult) (RunResult, []string) {
+	t.Helper()
+	c, ok := ByID(id)
+	if !ok {
+		t.Fatalf("%s not registered", id)
+	}
+	var argv []string
+	rr := Run(c, map[string]string{"adapter": "hci0", "mac": btMAC}, ec, func(_ string, a []string) (ExecResult, error) {
+		argv = a
+		return r, nil
+	})
+	return rr, argv
+}
+
+func btAttended(owned bool) EngagementCtx {
+	ec := EngagementCtx{HumanPresent: true, Policy: btPolicy(), HardwarePresent: hw(true),
+		ApprovalGranted: func(string, string) bool { return true }}
+	if owned {
+		ec.DeviceOwned = owns(btMAC)
+	}
+	return ec
+}
+
+// A device nobody confirmed as owned must never be contacted.
+func TestBTDeviceChecksNeedOwnedDevice(t *testing.T) {
+	other := btAttended(false)
+	other.DeviceOwned = owns("11:22:33:44:55:66")
+	for _, id := range []string{"bluetooth.gatt_enum", "bluetooth.pairing_assess"} {
+		for name, ec := range map[string]EngagementCtx{"nobody asked": btAttended(false), "other device": other} {
+			rr, argv := btRun(t, id, ec, ExecResult{Output: "SHOULD NOT RUN"})
+			if rr.Status != StatusNotAssessable || argv != nil {
+				t.Errorf("%s / %s: status=%v argv=%v, want not_assessable and no execution", id, name, rr.Status, argv)
+			}
+		}
+	}
+}
+
+// A run that failed, in words we know or not, is never reported as clean.
+func TestBTFailuresAreNeverClean(t *testing.T) {
+	cases := map[string][]ExecResult{
+		"bluetooth.hci_scan": {
+			{}, {Output: "Can't open HCI socket.: Address family not supported by protocol"},
+			{Output: "Scanning ...\nInquiry failed: Device or resource busy"}, {Output: "Scanning ...", ExitCode: 1},
+		},
+		"bluetooth.le_scan": {
+			{}, {ExitCode: 124}, {Output: "Set scan parameters failed: Input/output error", ExitCode: 1},
+		},
+		"bluetooth.gatt_enum": {
+			{}, {Stderr: "connect error: Connection refused (111)", ExitCode: 1},
+			{Output: "attr handle = 0x0001, end grp handle = 0x0005 uuid: 1800\n"}, // partial
+		},
+		"bluetooth.pairing_assess": {
+			{}, {Output: "Can't create connection: Connection timed out", ExitCode: 1},
+			{Output: "Requesting information ..."}, {Output: "\tLMP Version: 5.3"}, // no feature list
+		},
+	}
+	for id, outs := range cases {
+		for _, out := range outs {
+			if rr, _ := btRun(t, id, btAttended(true), out); rr.Status != StatusNotAssessable {
+				t.Errorf("%s with %+v: status=%v, want not_assessable", id, out, rr.Status)
+			}
+		}
+	}
+}
+
+func TestBTPairingRecognisesHcitoolFeatureName(t *testing.T) {
+	modern := "\tLMP Version: 5.3 (0xc)\n\tFeatures page 0: 0xff\n\t\t<encryption> <simple pairing>\n"
+	rr, argv := btRun(t, "bluetooth.pairing_assess", btAttended(true), ExecResult{Output: modern})
+	if rr.Status != StatusFound || rr.Findings[0].Severity != "info" {
+		t.Fatalf("modern device = %v %+v, want an info finding", rr.Status, rr.Findings)
+	}
+	if got := strings.Join(argv, " "); got != "hcitool -i hci0 info "+btMAC {
+		t.Errorf("argv = %q", got)
+	}
+}
+
+func TestBLEScan(t *testing.T) {
+	out := "LE Scan ...\n11:22:33:44:55:66 (unknown)\n11:22:33:44:55:66 Tag\nDisable scan failed: Input/output error\n"
+	rr, argv := btRun(t, "bluetooth.le_scan", btAttended(false), ExecResult{Output: out, ExitCode: 124})
+	if rr.Status != StatusFound || len(rr.Findings) != 1 || rr.Findings[0].Detail != "Tag" {
+		t.Fatalf("le scan = %v %+v", rr.Status, rr.Findings)
+	}
+	if !wireless.IsSimpleRadioCommand(strings.Join(argv, " ")) {
+		t.Errorf("the sidecar would reject %v", argv)
+	}
+	if rr, _ := btRun(t, "bluetooth.le_scan", btAttended(false), ExecResult{Output: "LE Scan ...\n", ExitCode: 124}); rr.Status != StatusClean {
+		t.Errorf("empty completed scan = %v, want clean", rr.Status)
+	}
+}
+
+func TestBTGattFinding(t *testing.T) {
+	out := "attr handle = 0x0001, end grp handle = 0x0005 uuid: 1800\n" +
+		"handle = 0x0002, char properties = 0x0a, char value handle = 0x0003, uuid = 2a00\n" + wireless.GATTComplete + "\n"
+	rr, argv := btRun(t, "bluetooth.gatt_enum", btAttended(true), ExecResult{Output: out})
+	if rr.Status != StatusFound || !strings.Contains(rr.Findings[0].Title, "1 GATT service(s) and 1 characteristic(s)") {
+		t.Fatalf("gatt = %v %+v", rr.Status, rr.Findings)
+	}
+	if _, _, err := wireless.ParseGATTCommand(strings.Join(argv, " ")); err != nil {
+		t.Errorf("the sidecar would reject %v: %v", argv, err)
+	}
+}
+
+// The catalog and the implementation must list the same capabilities.
+func TestProfileDCapabilitiesMatch(t *testing.T) {
+	cat, err := specialist.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := cat.Lookup("D")
+	if len(d.Capabilities) != len(BluetoothCapabilities()) {
+		t.Errorf("profile D lists %d capabilities, implementation has %d", len(d.Capabilities), len(BluetoothCapabilities()))
+	}
+	for _, ref := range d.Capabilities {
+		c, ok := ByID(ref.ID)
+		if !ok || c.ToolName != ref.Tool || c.Effect.String() != ref.Effect || c.Mode.String() != ref.Mode {
+			t.Errorf("%s drifted from its implementation", ref.ID)
+		}
 	}
 }

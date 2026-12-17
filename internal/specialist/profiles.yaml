@@ -145,6 +145,7 @@ engagement_policy:
       tools: [bluetoothctl, hcitool, btmgmt, btscanner, bluelog, bluesnarfer, spooftooph, redfang, crackle, ubertooth-util]
       capabilities:
         hci_scan:       { engagement: recon }
+        le_scan:       { engagement: recon }
         gatt_enum:      { engagement: scan }
         pairing_assess: { engagement: exploit }
     cloud:
@@ -400,7 +401,7 @@ profiles:
       auto-enable radio posture or change host networking. Bluetooth/BLE attacks
       (active connection, pairing/PIN attacks, sniffing) need human approval.
     local_test_target: "none (hardware-dependent)"
-    gaps: "Split from Wi-Fi (2026-12-14). Deterministic discovery methodology (B1-B7) + HCI adapter picker wired 2026-12-16; GATT/pairing stay attended-gated on an asserted owned device."
+    gaps: "Split from Wi-Fi (2026-12-14). Classic + BLE discovery, GATT and pairing run through the gated capabilities on the wireless sidecar. GATT uses the sidecar's built-in read-only client, not gatttool; pairing covers Classic devices only."
     new_skills_needed:
       - bluetooth-security/assessing-bluetooth-and-ble-security
     # Typed capability layer (schema v2). Hardware-dependent, ATTENDED-ONLY.
@@ -409,6 +410,7 @@ profiles:
     # approval-gated. A missing adapter -> not_assessable; none auto-fires.
     capabilities:
       - { id: bluetooth.hci_scan,       tool: bt_hci_scan,       effect: read-only, mode: attended, prereqs: [hardware] }
+      - { id: bluetooth.le_scan,        tool: bt_le_scan,        effect: read-only, mode: attended, prereqs: [hardware] }
       - { id: bluetooth.gatt_enum,      tool: bt_gatt_enum,      effect: read-only, mode: attended, prereqs: [hardware, device] }
       - { id: bluetooth.pairing_assess, tool: bt_pairing_assess, effect: intrusive, mode: approval, prereqs: [hardware, device] }
 
