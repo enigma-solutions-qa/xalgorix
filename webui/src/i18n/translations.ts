@@ -147,14 +147,14 @@ const en: Dict = {
   "findings.title": "Findings",
   "findings.allSeverities": "All severities",
 
-  // Exploit lookup (Find exploits)
-  "exploit.find": "Find exploits",
-  "exploit.panelTitle": "Exploit candidates",
-  "exploit.note": "Local lookup only. Nothing runs until you act.",
+  // Exploit lookup (Exploit references / Reference commands)
+  "exploit.find": "Exploit references",
+  "exploit.panelTitle": "Reference commands",
+  "exploit.note": "Local lookup only. Nothing runs until you copy it or approve a gated run.",
   "exploit.loading": "Looking up local databases…",
   "exploit.error": "Lookup failed",
   "exploit.outOfScope": "Target not in engagement — no candidates offered.",
-  "exploit.empty": "No local candidates. Nothing was run.",
+  "exploit.empty": "No local references found. Nothing was run.",
   "exploit.skipped": "Sources skipped",
   "exploit.unverified": "unverified",
   "exploit.prereqs": "Prereqs",
@@ -165,7 +165,12 @@ const en: Dict = {
   "exploit.pasteHint": "command copied; paste in terminal",
   "exploit.runGate": "Run via capability gate",
   "exploit.runGateHint":
-    "Intrusive — needs attended/approval mode and an enabled capability-execution gate.",
+    "Intrusive: set XALGORIX_APPROVE_INTRUSIVE=1 and run attended.",
+  "exploit.recommendation": "Recommendation",
+  "exploit.recommended": "Recommended",
+  "exploit.why": "Why",
+  "exploit.alternatives": "Alternatives",
+  "exploit.manualReview": "Manual review — no single recommendation; choose from the candidates below.",
 
   // Scans page
   "scans.title": "Scans",
@@ -410,14 +415,14 @@ const zhCN: Dict = {
   "findings.title": "漏洞发现",
   "findings.allSeverities": "全部严重级别",
 
-  // Exploit lookup (Find exploits)
-  "exploit.find": "查找漏洞利用",
-  "exploit.panelTitle": "漏洞利用候选",
-  "exploit.note": "仅本地查询。未经您操作不会运行任何内容。",
+  // Exploit lookup (Exploit references / Reference commands)
+  "exploit.find": "漏洞利用参考",
+  "exploit.panelTitle": "参考命令",
+  "exploit.note": "仅本地查询。在您复制命令或批准受控运行之前，不会运行任何内容。",
   "exploit.loading": "正在查询本地数据库……",
   "exploit.error": "查询失败",
   "exploit.outOfScope": "目标不在授权范围内——不提供候选。",
-  "exploit.empty": "没有本地候选。未运行任何内容。",
+  "exploit.empty": "未找到本地参考。未运行任何内容。",
   "exploit.skipped": "已跳过的来源",
   "exploit.unverified": "未验证",
   "exploit.prereqs": "前置条件",
@@ -427,7 +432,12 @@ const zhCN: Dict = {
   "exploit.openTerminal": "在终端中打开",
   "exploit.pasteHint": "命令已复制；请在终端中粘贴",
   "exploit.runGate": "通过能力门限运行",
-  "exploit.runGateHint": "具有侵入性——需要有人值守/审批模式且能力执行门限已启用。",
+  "exploit.runGateHint": "具有侵入性：请设置 XALGORIX_APPROVE_INTRUSIVE=1 并在有人值守下运行。",
+  "exploit.recommendation": "推荐",
+  "exploit.recommended": "推荐",
+  "exploit.why": "原因",
+  "exploit.alternatives": "备选",
+  "exploit.manualReview": "人工审查——没有单一推荐；请从下方候选中选择。",
 
   // Scans page
   "scans.title": "扫描任务",
