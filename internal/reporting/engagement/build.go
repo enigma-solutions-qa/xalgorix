@@ -230,6 +230,7 @@ func buildConsolidated(
 		CombinedSeverity:       combinedSev,
 		CombinedToolExecutions: allToolRows,
 		Correlations:           correlations,
+		AttackPaths:            in.AttackPaths,
 		UnattributedFindings:   unattributed,
 		AttackSurface:          attackSurface(unique, in.Scan),
 		CriticalRemediation:    uniqueStrings(crit),

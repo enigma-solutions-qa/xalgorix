@@ -46,6 +46,11 @@ type Input struct {
 	// Catalog is injected so tests can supply a fixed catalog. Nil → the embedded
 	// built-in catalog (specialist.Builtin).
 	Catalog *specialist.Catalog
+	// AttackPaths are cross-discipline attack-path narratives (internal/evidence),
+	// built by the caller from findings that carry pivots and passed through to the
+	// consolidated report. Optional: empty means none were supplied (the report
+	// then shows no attack-path section rather than a fabricated one).
+	AttackPaths []AttackPathView
 }
 
 // ToolExecRow is one recorded tool execution, derived from scan events. Only
@@ -191,6 +196,28 @@ type Correlation struct {
 	Note       string          `json:"note"`
 }
 
+// AttackPathStep is one finding in an attack-path narrative.
+type AttackPathStep struct {
+	CapabilityID string `json:"capability_id"`
+	Discipline   string `json:"discipline"`
+	Target       string `json:"target,omitempty"`
+	Severity     string `json:"severity,omitempty"`
+	Title        string `json:"title"`
+	// Via is the pivot reason that led from the previous step to this one; empty
+	// on the first step.
+	Via string `json:"via,omitempty"`
+	// Lateral marks a step that moved to a different target than the previous one.
+	Lateral bool `json:"lateral,omitempty"`
+}
+
+// AttackPathView is one ordered, evidence-backed attack-path narrative across
+// findings (see internal/evidence). CrossDiscipline marks a path that spans more
+// than one discipline — the chained risk a single finding does not show.
+type AttackPathView struct {
+	Steps           []AttackPathStep `json:"steps"`
+	CrossDiscipline bool             `json:"cross_discipline"`
+}
+
 // ConsolidatedReport is the single engagement-level report (master prompt §11.4).
 // It correlates and de-duplicates across specialists WITHOUT discarding the
 // per-specialist originals.
@@ -213,8 +240,9 @@ type ConsolidatedReport struct {
 	CombinedSeverity       reporting.SeverityCounts `json:"combined_severity"`
 	CombinedToolExecutions []ToolExecRow            `json:"combined_tool_executions"`
 
-	Correlations         []Correlation `json:"correlations"`
-	UnattributedFindings []FindingView `json:"unattributed_findings"`
+	Correlations         []Correlation    `json:"correlations"`
+	AttackPaths          []AttackPathView `json:"attack_paths,omitempty"`
+	UnattributedFindings []FindingView    `json:"unattributed_findings"`
 
 	AttackSurface       []string `json:"attack_surface"`
 	CriticalRemediation []string `json:"critical_remediation"`
