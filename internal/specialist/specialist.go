@@ -63,8 +63,12 @@ type Profile struct {
 	ExecutionModes          []string `yaml:"execution_modes"`
 	MandatoryRestrictions   string   `yaml:"mandatory_restrictions"`
 	LocalTestTarget         string   `yaml:"local_test_target"`
-	Gaps                    string   `yaml:"gaps"`
-	NewSkillsNeeded         []string `yaml:"new_skills_needed"`
+	// TargetHint is the example shown in the launcher's empty target field. It is
+	// display-only (never a default value, never in the prompt). A keeps the web
+	// example and C/D use an adapter picker, so those three leave it empty.
+	TargetHint      string   `yaml:"target_hint,omitempty"`
+	Gaps            string   `yaml:"gaps"`
+	NewSkillsNeeded []string `yaml:"new_skills_needed"`
 	// Capabilities is the typed tool-reach layer for this discipline (schema v2).
 	// Each ref names an implemented capability (internal/capability) the agent may
 	// call in place of the free-form shell. Optional: a profile with no

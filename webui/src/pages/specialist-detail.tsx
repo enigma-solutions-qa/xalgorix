@@ -29,6 +29,7 @@ import {
 } from "@/api/queries";
 import type {
   SpecialistExecutionMode,
+  ToolInfo,
   WirelessAdapter,
   WirelessInventory,
 } from "@/types/api";
@@ -56,6 +57,10 @@ const BLUETOOTH_PICKER_SLUGS = new Set<string>([
   "bluetooth-security", // D — Bluetooth and BLE Security (post-split)
   "bluetooth-ble-security", // defensive: alternate slug form
 ]);
+
+// A keeps the web target example and the plain tool list; every other discipline
+// shows its own target hint and its tagged registry entries.
+const WEB_SLUG = "web-application-security";
 
 // The wireless assessment methodology (W1-W3 passive posture) is live: a
 // discipline-C scan runs a deterministic RF posture assessment via the sidecar,
@@ -157,9 +162,15 @@ function intensityFor(mode: string): "passive" | "active" {
 export default function SpecialistDetailPage() {
   const { id = "" } = useParams();
   const wantId = id.toUpperCase();
+  // Keyed so each discipline starts with its own empty form: the route element
+  // is shared, and a typed target or posture would otherwise carry over.
+  return <SpecialistDetail key={wantId} wantId={wantId} />;
+}
+
+function SpecialistDetail({ wantId }: { wantId: string }) {
   const nav = useNavigate();
   const { data, isLoading } = useSpecialists();
-  const { data: toolsCat } = useTools();
+  const { data: toolsCat, isError: toolsFailed } = useTools();
   const startScan = useStartScan();
 
   const [target, setTarget] = useState("");
@@ -179,6 +190,7 @@ export default function SpecialistDetailPage() {
   const isWireless = !!profile && WIRELESS_PICKER_SLUGS.has(profile.slug);
   const isBluetooth = !!profile && BLUETOOTH_PICKER_SLUGS.has(profile.slug);
   const isRadioLauncher = isWireless || isBluetooth;
+  const isWebDiscipline = profile?.slug === WEB_SLUG;
   const adaptersQ = useWirelessAdapters(Boolean(isWireless));
   // C/D also surface host radio-hardware readiness (adapter / HCI), read from
   // the operator console since the SAFE container cannot see USB/HCI. The
@@ -319,6 +331,9 @@ export default function SpecialistDetailPage() {
     );
   }
 
+  const registryTools = (toolsCat?.tools ?? []).filter((t) =>
+    t.disciplines.includes(profile.id),
+  );
   const tools = profile.relevant_tools ?? [];
   const installedTools = tools.filter((t) => installed.has(t));
   const missingTools = tools.filter((t) => !installed.has(t));
@@ -427,7 +442,10 @@ export default function SpecialistDetailPage() {
                   ? "e.g. CorpWiFi, or AA:BB:CC:DD:EE:FF — leave blank to discover all"
                   : isBluetooth
                     ? "e.g. Meeting room 2"
-                    : suggestedTarget || "example.com or https://app.example.com"
+                    : isWebDiscipline
+                      ? suggestedTarget ||
+                        "example.com or https://app.example.com"
+                      : profile.target_hint || "Target for this discipline"
               }
               className="mono text-xs"
             />
@@ -606,7 +624,10 @@ export default function SpecialistDetailPage() {
           <CardTitle className="flex items-center gap-2 text-base">
             <Wrench className="h-4 w-4" /> Tools this assessment runs
             <span className="ml-1 text-[11px] font-normal text-muted-foreground">
-              {installedTools.length}/{tools.length} installed here
+              {isWebDiscipline
+                ? `${installedTools.length}/${tools.length} installed here`
+                : toolsCat &&
+                  `${registryTools.filter((t) => t.installed).length}/${registryTools.length} installed here`}
             </span>
           </CardTitle>
         </CardHeader>
@@ -615,7 +636,13 @@ export default function SpecialistDetailPage() {
             The agent prefers these tool families for this discipline and
             verifies each in the tool registry before use.
           </p>
-          {installedTools.length > 0 && (
+          {!isWebDiscipline && (
+            <RegistryToolList
+              tools={toolsCat ? registryTools : undefined}
+              failed={toolsFailed}
+            />
+          )}
+          {isWebDiscipline && installedTools.length > 0 && (
             <div className="space-y-1">
               <div className="text-[11px] font-medium text-foreground">
                 Installed
@@ -632,7 +659,7 @@ export default function SpecialistDetailPage() {
               </div>
             </div>
           )}
-          {missingTools.length > 0 && (
+          {isWebDiscipline && missingTools.length > 0 && (
             <div className="space-y-1">
               <div className="text-[11px] font-medium text-foreground">
                 Not installed here
@@ -824,6 +851,50 @@ export default function SpecialistDetailPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+// RegistryToolList shows one discipline's registry entries: the executable each
+// label resolved to, or MISSING with the reason the backend gave.
+function RegistryToolList({
+  tools,
+  failed,
+}: {
+  tools: ToolInfo[] | undefined;
+  failed: boolean;
+}) {
+  if (!tools) {
+    return (
+      <p className="text-[11px] text-muted-foreground">
+        {failed
+          ? "Could not read the tool registry, so availability is unknown."
+          : "Checking which tools are installed…"}
+      </p>
+    );
+  }
+  return (
+    <ul className="divide-y divide-border/60">
+      {tools.map((t) => (
+        <li
+          key={t.name}
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[11px]"
+        >
+          <span className="mono text-foreground">{t.name}</span>
+          {t.installed && t.executable && t.executable !== t.name && (
+            <span className="mono text-muted-foreground">{t.executable}</span>
+          )}
+          {!t.installed && t.reason && (
+            <span className="text-muted-foreground">{t.reason}</span>
+          )}
+          <Badge
+            variant={t.installed ? "success" : "warning"}
+            className="ml-auto text-[10px]"
+          >
+            {t.installed ? "installed" : "MISSING"}
+          </Badge>
+        </li>
+      ))}
+    </ul>
   );
 }
 
