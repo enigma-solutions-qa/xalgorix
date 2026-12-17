@@ -61,6 +61,11 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 		return
 	}
 
+	// Record the capability tool names surfaced for this engagement so the
+	// completion gate can count capability calls as real testing (see
+	// ScanState.CapabilityToolNames / hookWorkTracker). seen is exactly that set.
+	a.capabilityToolNames = seen
+
 	ec := capability.EngagementCtx{
 		ContextID: a.scanCtx.ID,
 		Policy: capability.NewEngagementPolicy(cat.EngagementPolicy.ReadOnlyHosts, cat.EngagementPolicy.LabSubstitutes).

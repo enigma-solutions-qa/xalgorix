@@ -324,7 +324,12 @@ type Agent struct {
 	// model schema — so a model that emits the shell name anyway cannot bypass the
 	// typed capability layer. See shouldBlockForShellCutover.
 	shellCutover bool
-	scanBudget   *scanBudget
+	// capabilityToolNames is the set of typed-capability tool names surfaced for
+	// this engagement (populated by registerSpecialistCapabilities). It lets the
+	// completion gate recognise capability calls as real testing when the shell is
+	// cut over, so a capability-first specialist is not told it ran "0 commands".
+	capabilityToolNames map[string]bool
+	scanBudget          *scanBudget
 	lastBudgetTokens  int
 	// lastBudgetCostNanoUSD is this agent's reported cost already folded
 	// into scanBudget.costNanoUSD.
@@ -1954,6 +1959,12 @@ func (a *Agent) Run(targets []string, instruction string) {
 		a.state.MinIterations = a.cfg.MinIterations
 	}
 	a.state.ScanContextID = a.scanCtx.ID
+	// Capability cutover: when the shell is withheld (capability-first engagement),
+	// the completion gate and recon predicate switch to a capability basis — the
+	// typed capabilities are the only reach into the target, so shell-command and
+	// shell/web-recon floors cannot apply. The shell-enabled path is unchanged.
+	a.state.ShellDisabled = a.shellCutover
+	a.state.CapabilityToolNames = a.capabilityToolNames
 	// Recovery nudges word their call instructions for the active channel.
 	a.state.NativeToolCalls = a.nativeToolCalling
 	a.state.DelegatedAgent = a.delegatedAgentID != ""

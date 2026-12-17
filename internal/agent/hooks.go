@@ -117,6 +117,19 @@ type ScanState struct {
 	ScanContextID       string // owning scan-context ID, so hooks can reach shared stores (notes) without an import cycle
 	TerminalCalls       int
 	MeaningfulTestCalls int
+	// ShellDisabled is true when the capability cutover withheld terminal_execute
+	// for this engagement (cfg.SpecialistHideShell → Agent.shellCutover). The
+	// typed capabilities are then the ONLY reach into the target, so the finish
+	// contract and recon predicate switch to a capability basis instead of the
+	// shell-command and shell/web-recon floors.
+	ShellDisabled bool
+	// CapabilityCalls counts typed-capability tool calls (CapabilityToolNames) —
+	// the capability-first equivalent of TerminalCalls, so a shell-disabled
+	// specialist's real work is not read as "0 commands executed".
+	CapabilityCalls int
+	// CapabilityToolNames is the set of typed-capability tool names surfaced for
+	// this engagement (from the Agent). Nil for non-capability scans.
+	CapabilityToolNames map[string]bool
 	SkillsLoaded        int
 	UniqueToolsUsed     map[string]bool
 	ReconDone           bool
@@ -1219,6 +1232,13 @@ func hookWorkTracker(state *ScanState, args map[string]string) HookResult {
 	state.UniqueToolsUsed[toolName] = true
 	if isMeaningfulSecurityTestCall(toolName, args) {
 		state.MeaningfulTestCalls++
+	}
+	// A typed-capability call is real testing work. Counted separately from
+	// TerminalCalls (shell) so the completion gate can recognise a capability-first
+	// (shell-disabled) specialist's work. CapabilityToolNames is nil for scans that
+	// surfaced no capabilities, so this is a no-op there.
+	if state.CapabilityToolNames[toolName] {
+		state.CapabilityCalls++
 	}
 	// OAST coverage belongs to the whole scan, not to whichever delegated
 	// specialist happened to plant the callback. Without this shared marker a
@@ -2903,10 +2923,50 @@ func hookFinishGatekeeper(state *ScanState, args map[string]string) HookResult {
 	return result
 }
 
+// capabilityFinishGate is the finish contract for a capability-first engagement
+// (the shell was cut over, so terminal_execute is withheld). The shell-command
+// and shell/web-recon floors enforced by the main gate cannot be met — the typed
+// capabilities are the only reach into the target — so completion is gated on a
+// floor of real capability calls (the vacuous-pass guard: a finish with little or
+// no testing is still rejected) plus the sanity iteration floor. It never
+// demands a web surface, so a network (or other non-web) specialist can finish
+// once it has exercised its discipline's typed capabilities.
+func capabilityFinishGate(state *ScanState) HookResult {
+	const minCapabilityActions = 3
+	// Shell calls (if any slipped through in a shadow→cutover edge) also count as
+	// testing actions; CapabilityCalls is the capability-first equivalent.
+	actions := state.CapabilityCalls + state.TerminalCalls
+	if actions < minCapabilityActions {
+		return HookResult{
+			Block:       true,
+			BlockReason: fmt.Sprintf("Only %d capability action(s) executed. Run the discipline's typed capabilities (for example host/service discovery and service-specific probes) before finishing.", actions),
+		}
+	}
+	if state.Iteration < 3 {
+		return HookResult{
+			Block:       true,
+			BlockReason: fmt.Sprintf("Only %d iteration(s) completed. Exercise more of the discipline's capabilities before finishing.", state.Iteration+1),
+		}
+	}
+	return HookResult{}
+}
+
 // finishGatekeeperChecks is the finish contract hookFinishGatekeeper enforces
 // below the rejection ceiling: it returns a blocking result naming the work
 // still owed, or an empty result when the finish may go through.
 func finishGatekeeperChecks(state *ScanState, maxRejections int) HookResult {
+	// Capability-first engagement (shell cut over): the typed, gated capabilities
+	// are the ONLY reach into the target, so the shell-command floors and the
+	// shell/web reconnaissance milestones enforced below cannot be met — a network
+	// (or other non-web) specialist that ran its typed capabilities would otherwise
+	// be told it executed "0 commands" and loop until the rejection ceiling. Switch
+	// to a capability contract (vacuous-pass guard preserved). Delegated specialists
+	// keep their own lane contract below, made capability-aware. The shell-enabled
+	// path is entirely unchanged.
+	if state.ShellDisabled && !state.DelegatedAgent {
+		return capabilityFinishGate(state)
+	}
+
 	// Discovery mode (Phase 1 enumeration): allow finish after minimum work
 	if state.DiscoveryMode {
 		if state.TerminalCalls < 3 {
@@ -2944,7 +3004,9 @@ func finishGatekeeperChecks(state *ScanState, maxRejections int) HookResult {
 	// inventory, and 50-iteration gates creates runaway workers that the root can
 	// never collect. Still require a real security action and honor their plan.
 	if state.DelegatedAgent {
-		if state.MeaningfulTestCalls < 1 {
+		// Capability calls count as a security test too, so a shell-disabled
+		// delegated specialist is not stalled for having run "no" shell command.
+		if state.MeaningfulTestCalls < 1 && state.CapabilityCalls < 1 {
 			return HookResult{
 				Block:       true,
 				BlockReason: "Delegated specialist has not performed a security test yet. Exercise or verify at least one assigned hypothesis, record the evidence, then finish.",
