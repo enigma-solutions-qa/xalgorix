@@ -41,6 +41,7 @@ type specialistProfileDTO struct {
 	ExecutionModes        []string `json:"execution_modes"`
 	MandatoryRestrictions string   `json:"mandatory_restrictions"`
 	LocalTestTarget       string   `json:"local_test_target"`
+	TargetHint            string   `json:"target_hint,omitempty"`
 	Gaps                  string   `json:"gaps"`
 	NewSkillsNeeded       []string `json:"new_skills_needed"`
 }
@@ -132,6 +133,7 @@ func buildSpecialistCatalogDTO(cat *specialist.Catalog) specialistCatalogDTO {
 			ExecutionModes:        p.ExecutionModes,
 			MandatoryRestrictions: collapseWS(p.MandatoryRestrictions),
 			LocalTestTarget:       p.LocalTestTarget,
+			TargetHint:            p.TargetHint,
 			Gaps:                  p.Gaps,
 			NewSkillsNeeded:       p.NewSkillsNeeded,
 		})

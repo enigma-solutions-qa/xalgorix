@@ -296,7 +296,9 @@ export interface VersionInfo {
 export interface ToolInfo {
   name: string;
   installed: boolean;
+  executable?: string; // the binary the label resolved to
   path?: string;
+  reason?: string; // why it is missing; absent when installed
   disciplines: string[]; // specialist ids (A–S) that list this tool
 }
 
@@ -449,6 +451,7 @@ export interface SpecialistProfile {
   execution_modes: string[];
   mandatory_restrictions: string;
   local_test_target: string;
+  target_hint?: string; // example for the empty target field (not set for A, C, D)
   gaps: string;
   new_skills_needed: string[];
 }

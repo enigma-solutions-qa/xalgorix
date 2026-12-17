@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -16,8 +15,9 @@ import (
 // The "supported" set is derived from the relevant_tools lists in the embedded
 // A–R specialist catalog (the same catalog S0 serves over /api/specialists), so
 // the toolbox stays in step with what each discipline actually uses — no second
-// hardcoded list to drift. For every tool, installed/missing is probed with
-// exec.LookPath IN THIS CONTAINER, i.e. the real Enigma Security execution
+// hardcoded list to drift. Each label is resolved to its real executable (see
+// tool_resolve.go) and installed/missing is probed with exec.LookPath IN THIS
+// CONTAINER, i.e. the real Enigma Security execution
 // environment, so the UI reports what the agent would actually find on PATH.
 // LookPath only searches PATH; it never executes the tool, so this handler has
 // no side effects and runs no external commands.
@@ -26,8 +26,10 @@ import (
 type toolDTO struct {
 	Name        string   `json:"name"`
 	Installed   bool     `json:"installed"`
+	Executable  string   `json:"executable,omitempty"` // binary the label resolved to
 	Path        string   `json:"path,omitempty"`
-	Disciplines []string `json:"disciplines"` // specialist ids (A–R) that list this tool
+	Reason      string   `json:"reason,omitempty"` // why it is missing; empty when installed
+	Disciplines []string `json:"disciplines"`      // specialist ids (A–S) that list this tool
 }
 
 // toolsCatalogDTO is the envelope for GET /api/tools.
@@ -66,15 +68,16 @@ func buildToolsCatalogDTO(cat *specialist.Catalog) toolsCatalogDTO {
 			discs = append(discs, d)
 		}
 		sort.Strings(discs)
-		path, err := exec.LookPath(name)
-		ok := err == nil
-		if ok {
+		res := resolveTool(name)
+		if res.Path != "" {
 			installed++
 		}
 		tools = append(tools, toolDTO{
 			Name:        name,
-			Installed:   ok,
-			Path:        path,
+			Installed:   res.Path != "",
+			Executable:  res.Executable,
+			Path:        res.Path,
+			Reason:      res.Reason,
 			Disciplines: discs,
 		})
 	}

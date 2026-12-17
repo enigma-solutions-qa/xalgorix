@@ -317,6 +317,7 @@ profiles:
       Masscan / high-volume operations require explicit scope AND rate controls.
       No denial-of-service or stress testing without human approval.
     local_test_target: "host.docker.internal (lab services on 3100/3101/3102/1389)"
+    target_hint: "10.0.0.0/24, 10.0.0.5 or a hostname"
     gaps: "None material."
     new_skills_needed: []
     # Typed capability layer (schema v2 pilot). These replace free-form
@@ -441,6 +442,7 @@ profiles:
       covering the account/subscription. Do not report missing-credential runs as
       successful assessments.
     local_test_target: "host.docker.internal:4566 (localstack, when up)"
+    target_hint: "AWS account ID, cluster API address or registry/image:tag"
     gaps: "K8s-specific (kube-hunter/bench/kubescape) methodology thin vs. cloud IAM."
     new_skills_needed:
       - cloud-container-security/assessing-kubernetes-cluster-security
@@ -475,6 +477,7 @@ profiles:
       Dynamic device testing is ATTENDED-ONLY and requires a suitable device/emulator.
       Do not claim instrumentation ran without a connected device.
     local_test_target: "none (needs APK/IPA or device)"
+    target_hint: "/data/samples/app.apk, or an Android package name"
     gaps: "Only one general mobile skill; APK static-analysis methodology thin."
     new_skills_needed:
       - mobile-application-security/analyzing-android-apk-statically
@@ -508,6 +511,7 @@ profiles:
       uncontrolled password spraying or account-lockout testing. Exploitation that
       modifies target state requires human approval.
     local_test_target: "host.docker.internal:3101 (dvwa brute-force page)"
+    target_hint: "/data/samples/hashes.txt, or host:port of a login service"
     gaps: "Hashcat present; no password-policy / online-auth (hydra) methodology skill."
     new_skills_needed:
       - password-exploitation-security/auditing-passwords-and-controlled-auth-testing
@@ -547,6 +551,7 @@ profiles:
       BENIGN-ONLY. No reverse shells, no evasion, no weaponised document generation.
       Analyse supplied/controlled artifacts only.
     local_test_target: "supplied test PDFs"
+    target_hint: "/data/samples/document.pdf"
     gaps: "Discipline ABSENT from catalog."
     new_skills_needed:
       - document-security/analyzing-pdf-and-document-structure
@@ -586,6 +591,7 @@ profiles:
       Distinguish lab LDAP from real AD/Entra. Credential/privilege attacks need scope
       + approval. Do not write credentials into engagement memory.
     local_test_target: "host.docker.internal:1389 (openldap)"
+    target_hint: "ldap://dc01.corp.example:389, or an AD domain"
     gaps: "None material."
     new_skills_needed: []
     # Typed capability layer. ldap_enum is read-only/active + scope-gated; adcs_assess
@@ -622,6 +628,7 @@ profiles:
       Operates on accessible source/deps/images only. Deduplicate + validate before
       reporting. Mostly passive (no target traffic).
     local_test_target: "attached source / this repo clone"
+    target_hint: "/data/src/project, or a git repository URL"
     gaps: "Strong coverage; semgrep/grype/syft are extended-image-only (verify registry)."
     new_skills_needed: []
     # Typed capability layer — all read-only/passive static analysis, no target
@@ -653,6 +660,7 @@ profiles:
       Preserve originals (work on copies/images). Record hashes. Do not overstate
       certainty.
     local_test_target: "supplied disk/memory images"
+    target_hint: "/data/samples/disk.img, or a memory image"
     gaps: "Discipline ABSENT from catalog."
     new_skills_needed:
       - forensics-dfir/performing-disk-and-memory-forensics
@@ -685,6 +693,7 @@ profiles:
       Analyse supplied/authorised binaries only. Dynamic analysis in an isolated
       sandbox.
     local_test_target: "supplied binaries (radare2 is in base image; ghidra extended-only)"
+    target_hint: "/data/samples/firmware.bin, or a binary to analyse"
     gaps: "Only one binary-exploitation skill; no dedicated static-RE (ghidra/radare2) methodology."
     new_skills_needed:
       - reverse-engineering/analyzing-binaries-with-ghidra-and-radare2
@@ -719,6 +728,7 @@ profiles:
       collection and pretexting require human approval + explicit authorisation. NEVER
       automate delivery to unsuspecting recipients.
     local_test_target: "none (config/audit only without a mail target)"
+    target_hint: "Mail domain to audit, such as corp.example"
     gaps: "Phishing/pretext present; SPF/DKIM/DMARC + gophish-config methodology thin."
     # Typed capability layer. email_auth_audit is a read-only DNS audit; phishing_sim
     # is intrusive + attended + approval and NEVER auto-delivers to recipients.
@@ -752,6 +762,7 @@ profiles:
       Isolated, authorised targets ONLY. PoC validation, not weaponisation against
       third parties. Human approval for anything that modifies target state.
     local_test_target: "supplied vulnerable binaries in a sandbox"
+    target_hint: "/data/samples/vulnerable-binary"
     gaps: "Binary-exploitation present; no dedicated pwntools/ROP exploit-dev workflow skill."
     new_skills_needed:
       - exploit-development/developing-and-validating-memory-corruption-pocs
@@ -794,6 +805,7 @@ profiles:
       Target model != Enigma Security's own agent model. Do not exfiltrate real data during
       tests. Novel/judgement-dependent findings reported as human-assessment items.
     local_test_target: "local AI labs (AIGoat / DVAIA :5100 / Lumen lab) — verify container reachability; Lumen :5183 LIVE = read-only"
+    target_hint: "Model, chat or agent endpoint, such as http://localhost:8000/v1/chat"
     gaps: "Core prompt-injection/MCP strong; no dedicated RAG-retrieval / vector-DB / agent-permission / excessive-agency skills."
     new_skills_needed:
       - ai-llm-security/testing-rag-and-vector-database-security
@@ -838,6 +850,7 @@ profiles:
       Authenticated DB testing within scope. No destructive queries. Do not exfiltrate
       production data.
     local_test_target: "host.docker.internal lab DB services + :1389 openldap"
+    target_hint: "db01.corp.example:5432, or another database host:port"
     gaps: "None material (DB coverage is a catalog strength)."
     new_skills_needed: []
     # Typed capability layer. service_enum is read-only/active + scope-gated;
@@ -871,6 +884,7 @@ profiles:
       Requires explicit hardware + target-specific authorisation. NEVER issue
       potentially disruptive commands to live industrial equipment. Passive != active.
     local_test_target: "none (hardware/simulator-dependent)"
+    target_hint: "PLC or gateway address, such as 10.0.10.5:502"
     gaps: "Only generic IoT; Modbus/BACnet/CAN/firmware methodology ABSENT."
     new_skills_needed:
       - ics-ot-embedded-security/assessing-industrial-protocols-modbus-bacnet-can
@@ -903,6 +917,7 @@ profiles:
       Use local samples by default. Do NOT deploy or interact with third-party
       contracts / mainnet unless specifically authorised. No real transactions.
     local_test_target: "Enigma Security/blockchain-samples/Vulnerable.sol (+ Echidna/Foundry invariant)"
+    target_hint: "/data/samples/Contract.sol, or a contract address (0x…)"
     gaps: "Discipline ABSENT from catalog (extension has samples + xalgorix-test blockchain wrapper but no skill)."
     new_skills_needed:
       - blockchain-smart-contract-security/auditing-solidity-smart-contracts
@@ -940,6 +955,7 @@ profiles:
       Red-team execution + C2 are ATTENDED-ONLY. The chatbot may inventory, plan and
       prepare approved exercises, but must NOT automatically launch C2 / adversary ops.
     local_test_target: "planning/inventory only without an authorised internal range"
+    target_hint: "Exercise name or authorised internal range"
     gaps: "None material; execution stays gated by design."
     new_skills_needed: []
 
