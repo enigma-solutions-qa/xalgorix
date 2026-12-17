@@ -278,7 +278,47 @@ func normalizeNmapVuln(raw ExecResult, in map[string]string) ([]Finding, error) 
 	}
 	flush()
 
+	// §14.13 fail-closed: a scan that did NOT complete must never read as "clean".
+	// A finished `nmap -oN` run always prints an "Nmap done:" trailer; its absence
+	// (a timeout-killed/truncated run, or an executor error) with no findings means
+	// the host was not actually assessed — report not_assessable, never a fake pass.
+	// Partial findings are still real, so this only applies when nothing matched.
+	if len(fs) == 0 {
+		if inc, reason := nmapIncomplete(raw); inc {
+			return scanNotAssessable("Vulnerability scan not assessable (nmap did not complete)", reason, "nmap --script vuln"), nil
+		}
+	}
+
 	return fs, nil
+}
+
+// nmapIncomplete reports whether an nmap NSE run failed to run to completion, so
+// an empty result must be not_assessable rather than a false clean. The "Nmap
+// done:" trailer is nmap's own completion marker and is the authoritative signal,
+// independent of how a given executor surfaces a timeout kill (negative exit on a
+// signal, or a context-deadline error).
+func nmapIncomplete(raw ExecResult) (bool, string) {
+	if raw.Err != nil {
+		return true, "executor error: " + firstLine(raw.Err.Error())
+	}
+	if !strings.Contains(raw.Output, "Nmap done") {
+		detail := "no 'Nmap done' completion marker in output (scan truncated or killed)"
+		if raw.ExitCode != 0 {
+			detail += fmt.Sprintf("; nmap exited %d", raw.ExitCode)
+		}
+		return true, detail
+	}
+	return false, ""
+}
+
+// scanNotAssessable builds the single not_assessable finding a scan normalizer
+// returns when its tool did not complete (§14.13 fail-closed).
+func scanNotAssessable(title, detail, cmd string) []Finding {
+	return []Finding{{
+		Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+		Title: title, Detail: detail,
+		Evidence: []Evidence{{Kind: "command", Detail: cmd}},
+	}}
 }
 
 // uniqueCVEs de-duplicates CVE ids, preserving first-seen order.
@@ -349,6 +389,25 @@ func normalizeNetNuclei(raw ExecResult, in map[string]string) ([]Finding, error)
 			Evidence: []Evidence{{Kind: "artifact", Detail: "nuclei:" + n.TemplateID}},
 			Pivots:   pivots,
 		})
+	}
+	// §14.13 fail-closed: a healthy nuclei run exits 0 (with or without matches).
+	// Any non-zero exit or executor error with no matches means the host was NOT
+	// assessed — a timeout kill, OR a FATAL such as "no templates provided for
+	// scan" when the template corpus is empty — and must be not_assessable, never
+	// a false "clean". The stderr reason is surfaced so an empty-templates / no-
+	// egress install gap is visible rather than hidden behind a green result.
+	if len(fs) == 0 && (raw.Err != nil || raw.ExitCode != 0) {
+		reason := firstLine(raw.Stderr)
+		if reason == "" && raw.Err != nil {
+			reason = firstLine(raw.Err.Error())
+		}
+		if reason == "" {
+			reason = fmt.Sprintf("nuclei exited %d without completing", raw.ExitCode)
+		}
+		if len(reason) > 160 {
+			reason = reason[:160] + "..."
+		}
+		return scanNotAssessable("Nuclei scan not assessable (did not complete)", reason, "nuclei"), nil
 	}
 	return fs, nil
 }
