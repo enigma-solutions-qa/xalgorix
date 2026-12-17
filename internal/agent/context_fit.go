@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/llm"
+	"github.com/xalgord/xalgorix/v4/internal/llm/modelcap"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 )
 
@@ -68,6 +69,33 @@ func (a *Agent) prepareContextWindow() {
 		a.ctxWindow = c
 	}
 	log.Printf("[context-fit] agent %s: model %s has a %d-token window (%s); using %d", a.ID, w.Model, w.Tokens, w.Source, a.ctxWindow)
+
+	a.checkModelCompatibility(w.Model)
+}
+
+// checkModelCompatibility consults the model-capability registry (slice 5) and
+// emits an advisory when the configured model was MEASURED below the bar for an
+// autonomous engagement. It never blocks the scan: the registry is optional
+// state, an unmeasured or unregistered model is run as before, and any error
+// reading it is ignored. The point is an honest, visible warning when a model is
+// known (from probe data) to be unreliable at tool-calling / structured output,
+// so a weak model's thin results are not mistaken for a clean assessment.
+func (a *Agent) checkModelCompatibility(model string) {
+	if a.cfg == nil || model == "" {
+		return
+	}
+	reg, err := modelcap.Load(modelcap.DefaultRegistryPath(a.cfg.DataDir))
+	if err != nil {
+		return // optional state; never fail the scan on a registry read
+	}
+	prof, known := reg.Get(model)
+	if !known || !prof.Measured() {
+		return // unmeasured models run as before, silently
+	}
+	if v := prof.Check(modelcap.DefaultRequirement()); v.Measured && !v.Compatible {
+		log.Printf("[model-compat] agent %s: model %s was measured below the bar for autonomous assessment (%v); proceeding, but findings may be unreliable — consider a more capable model",
+			a.ID, model, v.Reasons)
+	}
 }
 
 func (a *Agent) estimateTokens(n int) int {
