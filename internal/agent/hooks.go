@@ -340,6 +340,18 @@ type ScanState struct {
 	ConsecutiveBlockedCalls int
 	LastBlockedCallHash     string
 
+	// CutoverShellRefusals counts, cumulatively across the whole engagement, the
+	// terminal_execute calls refused by the shell cutover (ShellDisabled). Unlike
+	// ConsecutiveBlockedCalls it is NEVER reset by an interleaved allowed call: a
+	// model told to perform an action with no typed capability in this discipline
+	// (e.g. an online brute-force under the network specialist) alternates blocked
+	// shell attempts with allowed capability re-runs, which resets the consecutive
+	// counter forever and defeats the per-call nudges; on a reachable target the
+	// target-unresponsive breaker never fires either, so the scan loops without
+	// ever calling finish. CutoverShellRefusalKillThreshold bounds it — see
+	// noteCutoverShellRefusal and the dispatch-loop breaker.
+	CutoverShellRefusals int
+
 	// CumulativeRateLimitWait tracks time spent parked in the
 	// provider-rate-limit backoff loop during a CONTINUOUS outage. It bounds an
 	// otherwise-indefinite stall: a persistently 429'd provider would
@@ -676,6 +688,15 @@ const (
 	BlockedCallSoftNudge = 3 // consecutive guard-blocked calls → soft corrective nudge
 	BlockedCallHardNudge = 6 // consecutive guard-blocked calls → hard "stop / pivot / finish" nudge
 
+	// CutoverShellRefusalKillThreshold bounds the capability-cutover
+	// persistent-block loop: once the free-form shell has been refused this many
+	// times CUMULATIVELY in a shell-cutover engagement (ScanState.ShellDisabled),
+	// the scan stops cleanly with its findings preserved instead of looping on a
+	// reachable target it cannot act on with a typed capability. Set above a clean
+	// cutover run's incidental count (a well-behaved specialist pivots to typed
+	// capabilities after the first refusal) so it never trips a healthy scan.
+	CutoverShellRefusalKillThreshold = 5
+
 	// NoToolSoftNudgeAt and the related thresholds govern reasoning-loop
 	// recovery, which is NUDGE-ONLY. A reasoning loop is the model emitting
 	// think-only / prose responses with NO tool call. We do NOT compact the
@@ -734,6 +755,24 @@ func noteBlockedToolCall(state *ScanState, name string, args map[string]string) 
 		return fmt.Sprintf("\n\n⚠️ You have attempted this exact blocked action %d times in a row — it will never be permitted. Stop repeating it and pick a different, in-scope and policy-allowed action.", state.ConsecutiveBlockedCalls)
 	}
 	return fmt.Sprintf("\n\n⚠️ %d of your last actions were blocked by scan guards. Change approach — only in-scope targets and policy-allowed actions will run.", state.ConsecutiveBlockedCalls)
+}
+
+// noteCutoverShellRefusal records a shell-cutover block (the free-form shell
+// refused because the specialist engagement runs under the capability cutover)
+// and reports whether the capability-cutover persistent-block breaker should now
+// stop the scan. It is armed ONLY under the cutover (state.ShellDisabled) and
+// ONLY for the shell-cutover block reason (blockReason carries the guard prefix);
+// any other block reason, or a shell-enabled engagement, records nothing and
+// returns false — so the shell-enabled dispatch path is completely unaffected.
+// The counter is cumulative across the engagement and, unlike ConsecutiveBlocked-
+// Calls, is never reset by an interleaved allowed call: alternating a blocked
+// shell attempt with an allowed capability re-run is exactly the loop it bounds.
+func noteCutoverShellRefusal(state *ScanState, blockReason string) bool {
+	if state == nil || !state.ShellDisabled || !strings.HasPrefix(blockReason, shellCutoverBlockPrefix) {
+		return false
+	}
+	state.CutoverShellRefusals++
+	return state.CutoverShellRefusals >= CutoverShellRefusalKillThreshold
 }
 
 // ── Per-Role Temperatures ────────────────────────────────────────────────────

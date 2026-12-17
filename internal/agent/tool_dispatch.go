@@ -23,6 +23,13 @@ func (a *Agent) normalizeTerminalCommand(command string) (normalized, note strin
 	return normalized, note
 }
 
+// shellCutoverBlockPrefix is the block-message prefix emitted when the free-form
+// shell is refused because the specialist engagement runs under the capability
+// cutover (ScanState.ShellDisabled). It is also how the dispatch loop attributes
+// a block to the cutover for the persistent-block breaker — see
+// noteCutoverShellRefusal.
+const shellCutoverBlockPrefix = "⛔ CAPABILITY CUTOVER — SHELL DISABLED — "
+
 // toolBlockGuard is one pre-execution block guard with the prefix used when it
 // blocks a call.
 type toolBlockGuard struct {
@@ -36,7 +43,7 @@ type toolBlockGuard struct {
 // (the drift that let an earlier batch design bypass scope and rate limits).
 func (a *Agent) toolBlockGuards() []toolBlockGuard {
 	return []toolBlockGuard{
-		{"⛔ CAPABILITY CUTOVER — SHELL DISABLED — ", a.shouldBlockForShellCutover},
+		{shellCutoverBlockPrefix, a.shouldBlockForShellCutover},
 		{"⛔ ACTIVITY POLICY BLOCKED TOOL — ", a.shouldBlockForActivityPolicy},
 		{"⛔ PHASE RESTRICTION BLOCKED TOOL — ", a.shouldBlockForPhaseRestriction},
 		{"⛔ AUTH PREREQUISITE GUARD BLOCKED TOOL — ", a.shouldBlockForMissingAuthPrerequisites},

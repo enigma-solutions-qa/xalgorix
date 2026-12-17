@@ -2650,6 +2650,43 @@ func (a *Agent) Run(targets []string, instruction string) {
 				a.emit(Event{Type: "tool_call", ToolName: tc.Name, ToolArgs: tc.Args})
 				a.emit(Event{Type: "tool_result", ToolName: tc.Name, ToolResult: tools.Result{Output: blockMsg}, TotalTokens: tokenCount()})
 				a.appendToolOutcome(tc, blockMsg)
+
+				// ── Capability-cutover persistent-block breaker ──
+				// Under the shell cutover a model told to perform an action with
+				// no typed capability in this discipline (e.g. an online
+				// credential brute-force — the credentials specialist's attended +
+				// approved capability, not the network specialist's) keeps
+				// attempting the refused shell. The per-call nudges never stop it,
+				// an interleaved allowed capability call resets the consecutive-
+				// block counter, and on a reachable target the target-unresponsive
+				// breaker never fires — so the scan loops without ever calling
+				// finish. Stop cleanly once the cumulative refusals cross the
+				// threshold; findings are preserved — the same honest terminal
+				// state the finish gate reaches when the model concedes.
+				if noteCutoverShellRefusal(a.state, reason) {
+					detail := fmt.Sprintf(
+						"Agent stopped before clean completion: the free-form shell is disabled for this specialist engagement (capability cutover) and it was attempted %d times for an action with no typed capability in this discipline — for example an online credential brute-force, which belongs to the credentials specialist run attended with approval, not the network specialist. The reachable surface was assessed with the discipline's typed capabilities and existing findings are preserved. Re-run that specific action with the owning specialist under approval, or in an attended shell-enabled engagement.",
+						a.state.CutoverShellRefusals)
+					a.emit(Event{Type: "error", Content: "⛔ CAPABILITY ACTION UNAVAILABLE: " + detail, TotalTokens: tokenCount()})
+					safe.IncWatchdogKill()
+					scanID := ""
+					if a.scanCtx != nil {
+						scanID = a.scanCtx.ID
+					}
+					log.Printf("[watchdog] WARN stop scan=%s cutover_shell_refusals=%d reason=capability_action_unavailable",
+						scanID, a.state.CutoverShellRefusals)
+					a.stopped.Store(true)
+					if !a.state.DelegatedAgent {
+						if a.cancel != nil {
+							a.cancel()
+						}
+						if a.scanCtx != nil && a.scanCtx.Terminal != nil {
+							a.scanCtx.Terminal.KillAll()
+						}
+					}
+					a.emit(Event{Type: "finished", Content: detail, TotalTokens: tokenCount(), Aborted: true, AbortReason: "capability_action_unavailable"})
+					return
+				}
 				continue
 			}
 
