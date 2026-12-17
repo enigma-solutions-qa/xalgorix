@@ -283,6 +283,10 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	if sess.llmClient != nil {
 		agentOpts = append(agentOpts, agent.WithLLMClient(sess.llmClient))
 	}
+	// Propagate machine (API-token) origin so the attendance gate never treats an
+	// API-driven scan as human-attended, even if an "attended" specialist mode is
+	// requested (mirrors the !sess.machineOrigin guard on the Bluetooth path).
+	agentOpts = append(agentOpts, agent.WithMachineOrigin(sess.machineOrigin))
 	// Specialist selection: explicit operator choice (manual/multi) or, failing
 	// that, auto-classification from the instruction. A passive specialist mode
 	// is a backend floor applied in the agent; see agent.WithSpecialists.
@@ -493,7 +497,10 @@ func (s *Server) executeScanSession(sess *scanSession) {
 			reportedVulns = len(reporting.GetVulnerabilitiesForContext(sess.sctx.ID))
 		}
 		producedResults := reportedVulns > 0 || len(sess.record.Vulns) > 0 || sess.record.CurrentPhase >= 20 || sess.record.ToolCalls >= 5
-		if !producedResults {
+		// A scan stopped because the model lost its instructions, or never had
+		// room for them, is a failed scan however many calls it made.
+		contextFailure := sess.abortReason == agent.StopReasonContextTruncated || sess.abortReason == agent.StopReasonContextTooSmall
+		if !producedResults || contextFailure {
 			finishedAt := time.Now().Format(time.RFC3339)
 			sess.record.Status = "failed"
 			sess.record.StopReason = sess.abortReason

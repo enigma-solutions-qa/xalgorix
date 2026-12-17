@@ -219,6 +219,9 @@ type Agent struct {
 	// forces the full prompt for one turn after a no-tool/malformed/refusal reply.
 	systemPromptCoreOnly       bool
 	coreSystemPrompt           string
+	sendingCore                bool    // the next request carries coreSystemPrompt
+	ctxWindow                  int     // real model window in tokens; 0 = unknown (see context_fit.go)
+	bytesPerToken              float64 // measured token density of this agent's requests
 	reinjectFullSystemPrompt   bool
 	registry                   *tools.Registry
 	scanCtx                    *scanctx.ScanContext // per-session state (vulns, notes, terminal, browser)
@@ -317,6 +320,13 @@ type Agent struct {
 	// — scope and execution mode are still enforced by the backend guard.
 	specialists    []string
 	specialistMode string
+	// machineOrigin is true when a machine API token (not an interactive
+	// operator) started this engagement. Attendance-gated capabilities must never
+	// treat a machine-origin scan as human-attended, even if specialistMode is
+	// "attended": an API caller cannot stand in for the present operator the
+	// attended mode exists to require. See registerSpecialistCapabilities and the
+	// equivalent !sess.machineOrigin guard on the Bluetooth web path.
+	machineOrigin bool
 	// shellCutover is set by registerSpecialistCapabilities when the operator
 	// opted into the capability cutover (cfg.SpecialistHideShell) AND typed
 	// capabilities were surfaced for this engagement. While true, the
@@ -330,7 +340,7 @@ type Agent struct {
 	// cut over, so a capability-first specialist is not told it ran "0 commands".
 	capabilityToolNames map[string]bool
 	scanBudget          *scanBudget
-	lastBudgetTokens  int
+	lastBudgetTokens    int
 	// lastBudgetCostNanoUSD is this agent's reported cost already folded
 	// into scanBudget.costNanoUSD.
 	lastBudgetCostNanoUSD int64
@@ -389,6 +399,14 @@ func WithBenchmarkIsolation() AgentOption {
 // agents or a parallel tool path, and it cannot widen scope or mode — the backend
 // guard remains the authority. Unknown ids are ignored at prompt time (the
 // selection layer surfaces them to the operator before the agent starts).
+// WithMachineOrigin records that a machine API token (not an interactive
+// operator) started this engagement. It is what lets the attendance gate refuse
+// to treat an autonomous/API-driven scan as human-attended regardless of the
+// selected specialist mode. Default false (interactive operator).
+func WithMachineOrigin(machine bool) AgentOption {
+	return func(a *Agent) { a.machineOrigin = machine }
+}
+
 func WithSpecialists(ids []string, mode string) AgentOption {
 	return func(a *Agent) {
 		a.specialists = ids
@@ -1919,7 +1937,8 @@ func (a *Agent) Run(targets []string, instruction string) {
 	// playbook deferral (mutually exclusive with it) is skipped for the root
 	// agent. Discovery and delegated specialists already run compact prompts.
 	a.systemPromptCoreOnly = a.cfg != nil && a.cfg.SystemPromptCoreOnly && !a.discoveryMode && a.delegatedAgentID == ""
-	systemPrompt := a.buildSystemPrompt(targets, instruction, ratePolicy)
+	a.prepareContextWindow()
+	systemPrompt := a.buildFittedSystemPrompt(targets, instruction, ratePolicy)
 	a.messages = []llm.Message{
 		{Role: "system", Content: systemPrompt},
 	}
@@ -1938,6 +1957,11 @@ func (a *Agent) Run(targets []string, instruction string) {
 	}
 	if a.resumeBriefing != "" {
 		a.messages = append(a.messages, llm.Message{Role: "user", Content: a.resumeBriefing})
+	}
+
+	if why := a.contextTooSmall(); why != "" {
+		a.stopForContext(StopReasonContextTooSmall, why)
+		return
 	}
 
 	// Initialize scan state for hooks (replaces 17+ local tracking variables)
@@ -2125,8 +2149,16 @@ func (a *Agent) Run(targets []string, instruction string) {
 		if a.boundedContextEnabled() {
 			a.ageOutToolOutputs()
 		}
+		// Decided before pruning so that the size checks measure the system
+		// prompt that will really be sent. Counted from where this run began:
+		// a resumed scan has not been given the full prompt yet either.
+		a.sendingCore = a.sendCoreSystemPromptThisIter(iter-a.initialIter) || a.coreNeededForRoom()
 		if a.shouldPruneBeforeLLM() {
 			a.pruneMessages()
+		}
+		if !a.fitRequest() {
+			a.stopForContext(StopReasonContextTooSmall, fmt.Sprintf("the next request does not fit the model's %d-token window even after compaction", a.ctxWindow))
+			return
 		}
 
 		// Snapshot the message buffer under msgMu before handing it to the
@@ -2146,7 +2178,7 @@ func (a *Agent) Run(targets []string, instruction string) {
 		// was delivered during establishment and stays available via read_skill).
 		// Only msgsSnapshot[0] is rewritten; the stored a.messages[0] keeps the
 		// full prompt, so checkpoints and the re-injection below are unaffected.
-		if a.sendCoreSystemPromptThisIter(iter) && len(msgsSnapshot) > 0 && msgsSnapshot[0].Role == "system" {
+		if a.sendingCore && len(msgsSnapshot) > 0 && msgsSnapshot[0].Role == "system" {
 			msgsSnapshot[0].Content = a.coreSystemPrompt
 		}
 
@@ -2162,6 +2194,7 @@ func (a *Agent) Run(targets []string, instruction string) {
 		var response string
 		var usage *llm.TokenUsage
 		var err error
+		callStart := time.Now()
 		if a.nativeToolCalling {
 			// Repair assistant/tool pairing at the boundary so pruning or an
 			// early exit on a previous iteration cannot make the history
@@ -2171,7 +2204,13 @@ func (a *Agent) Run(targets []string, instruction string) {
 		} else {
 			response, usage, err = a.client.ChatWithUsage(msgsSnapshot)
 		}
-		a.recordTokenAttribution(usage, msgsSnapshot, iter, category, 0)
+		a.recordTokenAttribution(usage, msgsSnapshot, iter, category, 0, time.Since(callStart))
+		if cut := a.observePromptUsage(msgsSnapshot, usage); cut != nil {
+			// The answer was produced without the scope and safety rules: do
+			// not act on it.
+			a.stopForContext(StopReasonContextTruncated, cut.Error())
+			return
+		}
 		if usage != nil && usage.TotalTokens > 0 && a.state != nil {
 			a.state.FinishRecoveryPending = false
 		}
@@ -3661,7 +3700,7 @@ func reasoningRequestCategory(state *ScanState) string {
 	return scanctx.CategoryNormalReasoning
 }
 
-func (a *Agent) recordTokenAttribution(usage *llm.TokenUsage, msgs []llm.Message, iter int, category string, retryAttempt int) {
+func (a *Agent) recordTokenAttribution(usage *llm.TokenUsage, msgs []llm.Message, iter int, category string, retryAttempt int, latency time.Duration) {
 	if a == nil || a.scanCtx == nil || a.scanCtx.Tokens == nil {
 		return
 	}
@@ -3702,6 +3741,8 @@ func (a *Agent) recordTokenAttribution(usage *llm.TokenUsage, msgs []llm.Message
 		CompactionCount:         a.compactionCount,
 		AgentCumulativePrompt:   pTokens,
 		AgentCumulativeOutput:   outTokens,
+		LatencyMS:               latency.Milliseconds(),
+		ContextWindow:           a.ctxWindow,
 		Timestamp:               time.Now(),
 	}
 	if usage != nil {

@@ -1274,11 +1274,11 @@ func executeCommandWithContextID(contextID string, args map[string]string) (tool
 
 	// Block destructive commands
 	if reason := isBlockedCommand(command); reason != "" {
-		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Destructive command rejected: %s. Enigma Security is read-only — it tests for vulnerabilities without causing damage.", reason)}, nil
+		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Destructive command rejected: %s. Enigma Security is read-only — it tests for vulnerabilities without causing damage.", reason), Metadata: blockedMeta(reason)}, nil
 	}
 	// Block commands aimed at processes or services outside this scan.
 	if reason := processGuardReason(command, processIsolationAvailable()); reason != "" {
-		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Command rejected: %s. Scan commands may only act on processes this scan started. To stop one of your own background processes, kill it by PID or with pkill -f <its command line>.", reason)}, nil
+		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Command rejected: %s. Scan commands may only act on processes this scan started. To stop one of your own background processes, kill it by PID or with pkill -f <its command line>.", reason), Metadata: blockedMeta(reason)}, nil
 	}
 	// Task 2B: when XALGORIX_AGENT_SHELL=restricted, the raw shell fallback may
 	// only invoke allow-listed registry tools and may not use command/process
@@ -1286,7 +1286,7 @@ func executeCommandWithContextID(contextID string, args map[string]string) (tool
 	// layer is the sanctioned path; this keeps terminal_execute from being an
 	// arbitrary shell. No-op when the env var is unset.
 	if reason := restrictedShellReason(command); reason != "" {
-		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Restricted shell mode: %s. Use a capability or invoke an allow-listed tool directly.", reason)}, nil
+		return tools.Result{Output: fmt.Sprintf("[BLOCKED] Restricted shell mode: %s. Use a capability or invoke an allow-listed tool directly.", reason), Metadata: blockedMeta(reason)}, nil
 	}
 
 	// Pre-check: install missing tools BEFORE running the command.
@@ -1320,7 +1320,7 @@ func executeCommandWithContextID(contextID string, args map[string]string) (tool
 				if retryExit != 0 {
 					combined += fmt.Sprintf("\n[exit code: %d]", retryExit)
 				}
-				return tools.Result{Output: combined}, nil
+				return tools.Result{Output: combined, Metadata: completionMeta(retryOutput, retryExit), Success: completed(retryOutput, retryExit)}, nil
 			}
 		}
 	}
@@ -1330,7 +1330,49 @@ func executeCommandWithContextID(contextID string, args map[string]string) (tool
 		output = fmt.Sprintf("[pre-installed: %s]\n%s", strings.Join(preInstalled, ", "), output)
 	}
 
-	return tools.Result{Output: output}, nil
+	return tools.Result{Output: output, Metadata: completionMeta(output, exitCode), Success: completed(output, exitCode)}, nil
+}
+
+// completionMeta reports, in machine-readable form, whether a guarded command
+// actually ran to completion. The capability completion gate (internal/
+// capability.Run) reads these so a command that was blocked, timed out,
+// canceled, or whose tool was missing can never be normalized into a "clean"
+// security result. The Output text (for the model) is unchanged; this is purely
+// additive structured signal derived from the same markers the terminal already
+// emits.
+func completionMeta(output string, exitCode int) map[string]any {
+	timedOut := strings.Contains(output, "[TIMEOUT]")
+	canceled := strings.Contains(output, "Command canceled.")
+	notFound := exitCode == 127 || isCommandNotFound(output)
+	m := map[string]any{
+		"exit_code":         exitCode,
+		"timed_out":         timedOut,
+		"canceled":          canceled,
+		"command_not_found": notFound,
+		"completed":         exitCode == 0 && !timedOut && !canceled && !notFound,
+	}
+	return m
+}
+
+// completed is true only when the command ran to a normal termination. A
+// non-zero exit on its own does NOT mean the assessment failed (many read-only
+// tools exit non-zero on "nothing found"), so it is not reported as a blocker
+// here; the three unambiguous "did not run / did not finish" signals —
+// timeout, cancellation, missing tool — are what the gate treats as incomplete.
+func completed(output string, exitCode int) bool {
+	return !strings.Contains(output, "[TIMEOUT]") &&
+		!strings.Contains(output, "Command canceled.") &&
+		exitCode != 127 && !isCommandNotFound(output)
+}
+
+// blockedMeta marks a command the guard refused before it ever ran, so the
+// capability gate records a refusal rather than a clean pass.
+func blockedMeta(reason string) map[string]any {
+	return map[string]any{
+		"blocked":      true,
+		"block_reason": reason,
+		"completed":    false,
+	}
 }
 
 // ExecuteCommandForContext runs a single shell command through the full guarded

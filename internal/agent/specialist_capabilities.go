@@ -30,6 +30,15 @@ import (
 // disciplines has implemented capabilities, so non-specialist scans (and
 // specialists without a capability catalog yet) are byte-for-byte unchanged —
 // and the hide never fires in those cases because no capability was registered.
+// attendedHumanPresent reports whether the engagement may satisfy the
+// attendance prerequisite of attended-only capabilities. It requires BOTH that
+// the operator selected the attended execution mode AND that the scan was not
+// started by a machine API token — an API caller cannot stand in for the
+// present operator that attended mode exists to require.
+func (a *Agent) attendedHumanPresent() bool {
+	return !a.machineOrigin && a.specialistMode == string(specialist.ModeAttended)
+}
+
 func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 	if a == nil || reg == nil || len(a.specialists) == 0 {
 		return
@@ -73,7 +82,11 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 		// Attended capabilities (e.g. network.capture) require an operator present; in an
 		// autonomous scan that holds only when the operator explicitly selected the
 		// attended execution mode. Otherwise the gate returns not_assessable.
-		HumanPresent: a.specialistMode == string(specialist.ModeAttended),
+		// A machine (API-token) origin can never satisfy attendance: an API caller
+		// is not the present operator the attended mode exists to require, so the
+		// attended claim is refused regardless of the selected mode (mirrors the
+		// !sess.machineOrigin guard on the Bluetooth web path).
+		HumanPresent: a.attendedHumanPresent(),
 		// Bluetooth runs only in the dedicated Bluetooth scan, which reaches the
 		// adapter through the wireless sidecar. This container has no adapter, so
 		// say so instead of letting the tools fail here. Other hardware kinds keep

@@ -147,11 +147,42 @@ type Input struct {
 
 // ExecResult is the raw output of running a capability's argv through the host
 // Executor.
+//
+// The completion signals (Blocked/TimedOut/Canceled/CommandNotFound) let Run
+// distinguish "the command ran and found nothing" from "the command never ran
+// to completion". Only the former may normalize to StatusClean; the latter is
+// reported StatusNotAssessable (or StatusRefused when the guard blocked it) so a
+// skipped, blocked, timed-out or missing-tool run is never a clean security
+// result. A plain non-zero ExitCode is NOT treated as incomplete on its own,
+// because many read-only tools exit non-zero on "nothing found".
 type ExecResult struct {
 	Output   string
 	Stderr   string
 	ExitCode int
 	Err      error
+
+	Blocked         bool   // a guard refused the command before it ran
+	BlockReason     string // why it was blocked (for the report)
+	TimedOut        bool   // killed by the time budget (partial output only)
+	Canceled        bool   // canceled by Stop/watchdog (partial output only)
+	CommandNotFound bool   // the tool binary was absent (exit 127 / not found)
+}
+
+// Incomplete reports whether the command failed to run to completion, with a
+// short reason for the report. Blocked is handled separately (it is a refusal,
+// not an inconclusive assessment), so it is not flagged here.
+func (r ExecResult) Incomplete() (bool, string) {
+	switch {
+	case r.TimedOut:
+		return true, "command exceeded its time budget and was killed; output is partial"
+	case r.Canceled:
+		return true, "command was canceled before completion; output is partial"
+	case r.CommandNotFound:
+		return true, "the required tool is not installed in this environment"
+	case r.Err != nil:
+		return true, "execution error: " + r.Err.Error()
+	}
+	return false, ""
 }
 
 // Executor runs capability-owned argv through the host's guarded execution path.

@@ -2175,6 +2175,11 @@ START with a quick technology fingerprint (curl -sI, whatweb), then load relevan
 
 func (a *Agent) buildInitialUserMessage(targets []string, instruction string) string {
 	briefing := a.authGuidance() + a.whiteboxGuidance()
+	if instruction != "" && a.ctxWindow > 0 && a.systemPromptCoreOnly {
+		// The instruction is already in every system prompt this agent sends;
+		// a second copy here would stay in the window for the whole scan.
+		return fmt.Sprintf("Begin. Your PRIMARY MISSION is the operator instruction in your system prompt.\n\nTarget(s): %s\n%s\nStart with a quick technology fingerprint, then go straight to what the mission asks for.", strings.Join(targets, ", "), briefing)
+	}
 	if instruction != "" {
 		return fmt.Sprintf("Your PRIMARY MISSION: %s\n\nTarget(s): %s\n%s\nStart by loading the relevant skills (read_skill), doing a quick technology fingerprint (curl -sI), then immediately focus on the vulnerability class described in your mission. Use the terminal_execute tool to start.", instruction, strings.Join(targets, ", "), briefing)
 	}

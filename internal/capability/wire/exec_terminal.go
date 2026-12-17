@@ -19,7 +19,21 @@ import (
 func NewTerminalExecutor() capability.Executor {
 	return func(contextID string, argv []string) (capability.ExecResult, error) {
 		res, err := terminal.ExecuteCommandForContext(contextID, shellQuote(argv))
-		return capability.ExecResult{Output: res.Output, Stderr: res.Error}, err
+		out := capability.ExecResult{Output: res.Output, Stderr: res.Error, Err: err}
+		// Carry the terminal's structured completion signals (set in
+		// executeCommandWithContextID) into the capability layer so Run can tell
+		// a genuine clean result from a command that never ran to completion.
+		if m := res.Metadata; m != nil {
+			if v, ok := m["exit_code"].(int); ok {
+				out.ExitCode = v
+			}
+			out.Blocked, _ = m["blocked"].(bool)
+			out.BlockReason, _ = m["block_reason"].(string)
+			out.TimedOut, _ = m["timed_out"].(bool)
+			out.Canceled, _ = m["canceled"].(bool)
+			out.CommandNotFound, _ = m["command_not_found"].(bool)
+		}
+		return out, err
 	}
 }
 

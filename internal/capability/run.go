@@ -61,6 +61,24 @@ func Run(c *Capability, args map[string]string, ec EngagementCtx, exec Executor)
 	if err != nil {
 		return single(c, target, StatusError, "execution failed", err.Error(), dec)
 	}
+	// Completion gate: a command the guard refused, or one that timed out, was
+	// canceled, or whose tool was missing, never ran to a conclusion — so it must
+	// not be normalized into a clean pass. A blocked command is a refusal; an
+	// incomplete one is not assessable. This is the deterministic guarantee that
+	// a skipped/blocked/timed-out test can never be reported as a clean security
+	// result, independent of what the per-tool parser would have made of the
+	// partial output.
+	if raw.Blocked {
+		reason := raw.BlockReason
+		if reason == "" {
+			reason = "the command was blocked by a safety guard before it ran"
+		}
+		return single(c, target, StatusRefused, "refused", reason,
+			Decision{Action: ActRefuse, Target: target, Reason: reason})
+	}
+	if incomplete, reason := raw.Incomplete(); incomplete {
+		return single(c, target, StatusNotAssessable, "not assessable", reason, dec)
+	}
 	findings, nerr := c.Normalize(raw, in)
 	if nerr != nil {
 		return single(c, target, StatusError, "normalize error", nerr.Error(), dec)

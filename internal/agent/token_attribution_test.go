@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
@@ -392,9 +393,9 @@ func TestRecordTokenAttributionDoesNotMutateMessages(t *testing.T) {
 		PromptTokensDetails: &llm.PromptTokensDetails{CachedTokens: 1000},
 	}
 
-	agnt.recordTokenAttribution(usage, msgs, 7, scanctx.CategoryNormalReasoning, 0)
+	agnt.recordTokenAttribution(usage, msgs, 7, scanctx.CategoryNormalReasoning, 0, 1500*time.Millisecond)
 	// Also verify a failed-request record (nil usage) is harmless.
-	agnt.recordTokenAttribution(nil, msgs, 8, scanctx.CategoryRetry, 1)
+	agnt.recordTokenAttribution(nil, msgs, 8, scanctx.CategoryRetry, 1, 0)
 
 	if len(msgs) != len(before) {
 		t.Fatalf("message count changed: %d → %d", len(before), len(msgs))
@@ -414,6 +415,9 @@ func TestRecordTokenAttributionDoesNotMutateMessages(t *testing.T) {
 	}
 	if !recs[0].CacheReported || recs[0].CachedInputTokens != 1000 {
 		t.Fatalf("cache attribution broken: %+v", recs[0])
+	}
+	if recs[0].LatencyMS != 1500 {
+		t.Fatalf("latency = %d, want 1500", recs[0].LatencyMS)
 	}
 	if recs[1].PromptTokens != 0 {
 		t.Fatalf("failed request should record zero usage: %+v", recs[1])

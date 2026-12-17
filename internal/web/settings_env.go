@@ -212,6 +212,7 @@ func allEnvSettingDefinitions() []envSettingDefinition {
 		{Key: "XALGORIX_BROWSER_PATH", Label: "Browser path", Category: "Runtime", Description: "Custom Chrome/Chromium executable path.", InputType: "path"},
 		{Key: "XALGORIX_ALLOW_AUTO_INSTALL", Label: "Allow auto-install", Category: "Runtime", Description: "Permit the agent to auto-install missing packages.", DefaultValue: autoInstallDefault, InputType: "boolean"},
 		{Key: "XALGORIX_AUTO_INSTALL_SUDO", Label: "Allow sudo auto-install", Category: "Runtime", Description: "Permit sudo-prefixed auto-installs.", DefaultValue: "false", InputType: "boolean"},
+		{Key: "XALGORIX_CONTEXT_FIT", Label: "Fit the model's context window", Category: "Runtime", Description: "For Ollama models, read the window the model really has, use a shorter form of the instructions when they would fill it, and stop the scan if the server cuts a prompt.", DefaultValue: "true", InputType: "boolean"},
 		{Key: "XALGORIX_PHASE_PLAYBOOKS", Label: "Phase playbooks", Category: "Runtime", Description: "Send each large methodology phase to the model only while it is in use (an active task, a class being tested, or next in the plan) instead of on every call. Cuts tokens per call; A/B-test findings before relying on it.", DefaultValue: "false", InputType: "boolean"},
 		{Key: "XALGORIX_SYSTEM_PROMPT_CORE_ONLY", Label: "Always-on core system prompt", Category: "Runtime", Description: "After a short establishment window, send only a compact core of the system prompt (persona, authorization, target scope, read-only safety, proof standards, tool/workspace contract, rate policy, tool schema and targets) on each call instead of the full ~30K-token methodology body. The full prompt is re-injected for one turn whenever the model returns no tool call (a refusal or malformed output). Roughly halves per-call tokens; A/B-test findings before relying on it.", DefaultValue: "false", InputType: "boolean"},
 		{Key: "XALGORIX_PROCESS_ISOLATION", Label: "Process isolation", Category: "Runtime", Description: "Run each scan's commands in their own PID namespace, so they can only see and signal that scan's processes (Linux, needs root).", DefaultValue: "true", InputType: "boolean"},
@@ -932,6 +933,8 @@ func (s *Server) applyEnvironmentToRuntimeConfig(values map[string]string) {
 			s.cfg.AllowAutoInstall = parseBoolSetting(value, os.Getuid() == 0)
 		case "XALGORIX_AUTO_INSTALL_SUDO":
 			s.cfg.AllowAutoInstallSudo = parseBoolSetting(value, false)
+		case "XALGORIX_CONTEXT_FIT":
+			s.cfg.ContextFit = parseBoolSetting(value, true)
 		case "XALGORIX_PHASE_PLAYBOOKS":
 			s.cfg.PhasePlaybooks = parseBoolSetting(value, false)
 		case "XALGORIX_SYSTEM_PROMPT_CORE_ONLY":
@@ -1111,6 +1114,8 @@ func (s *Server) envSettingValue(key string) string {
 		return strconv.FormatBool(s.cfg.AllowAutoInstall)
 	case "XALGORIX_AUTO_INSTALL_SUDO":
 		return strconv.FormatBool(s.cfg.AllowAutoInstallSudo)
+	case "XALGORIX_CONTEXT_FIT":
+		return strconv.FormatBool(s.cfg.ContextFit)
 	case "XALGORIX_PHASE_PLAYBOOKS":
 		return strconv.FormatBool(s.cfg.PhasePlaybooks)
 	case "XALGORIX_SYSTEM_PROMPT_CORE_ONLY":

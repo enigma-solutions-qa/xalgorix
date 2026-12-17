@@ -256,6 +256,13 @@ type Config struct {
 	// window is actually filling up instead of compacting far too early.
 	LLMContextWindow int
 
+	// ContextFit asks a local (Ollama) server for the window the model really
+	// has and keeps every request inside it: it picks a shorter form of the
+	// system prompt when the configured one would fill the window, compacts the
+	// conversation in time, and stops the scan if the server cut a prompt.
+	// No effect on other providers. XALGORIX_CONTEXT_FIT, default true (on).
+	ContextFit bool
+
 	// ContextCompactRatio is the fraction of LLMContextWindow at which
 	// window-relative auto-compaction triggers (only used when
 	// ContextCompactTokens is in auto mode). XALGORIX_CONTEXT_COMPACT_RATIO,
@@ -626,6 +633,7 @@ func load() *Config {
 		ToolArchiveActiveWindow:  envOrInt("XALGORIX_TOOL_ARCHIVE_ACTIVE_WINDOW", 8),
 		ToolArchiveSmartStub:     envOrBool("XALGORIX_TOOL_ARCHIVE_SMART_STUB", false),
 		LLMContextWindow:         envOrInt("XALGORIX_LLM_CONTEXT_WINDOW", 128000),
+		ContextFit:               envOrBool("XALGORIX_CONTEXT_FIT", true),
 		ContextCompactRatio:      envOrFloat("XALGORIX_CONTEXT_COMPACT_RATIO", 0.75),
 		LLMTimeoutSeconds:        envOrInt("XALGORIX_LLM_TIMEOUT_SECONDS", 600),
 		NativeToolCalls:          envOrBool("XALGORIX_NATIVE_TOOL_CALLS", false),

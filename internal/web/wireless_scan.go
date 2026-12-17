@@ -68,10 +68,12 @@ func (s *Server) runWirelessAssessment(sess *scanSession) {
 	out, code, err := brokerExec(ctx, agent, token, iface, "iw dev "+iface+" scan", 55)
 	if err != nil {
 		emit(1, fmt.Sprintf("[WIRELESS] RF scan failed on %s: %v", iface, err))
+		s.recordWirelessScanFailureDisposition(sess, iface, err.Error())
 		return
 	}
 	if code != 0 {
 		emit(1, fmt.Sprintf("[WIRELESS] `iw dev %s scan` exited %d: %s", iface, code, firstLines(out, 4)))
+		s.recordWirelessScanFailureDisposition(sess, iface, fmt.Sprintf("scan command exited %d", code))
 		return
 	}
 
@@ -124,6 +126,41 @@ func (s *Server) runWirelessAssessment(sess *scanSession) {
 		"7": "completed",
 	}
 	sess.record.PhasesWorked = []int{1, 2, 3, 7}
+	sess.record.CurrentPhase = 7
+	sess.record.WirelessMethodology = true
+	s.saveScanRecordTo(sess.record, sess.scanDir)
+}
+
+// recordWirelessScanFailureDisposition records an honest FAILED disposition for a
+// Wi-Fi/Bluetooth scan whose RF scan could not complete — the broker call errored
+// or the scan command exited non-zero. Without it the function would return with
+// no abortReason set and (a wireless scan sets no sess.agent) reach
+// finalizeScanSessionRecord, which would then record Completion="full": a failed
+// scan read as a complete assessment. The passive posture phases (W1-W3) are
+// marked failed with the cause, and abortReason carries the reason so the record
+// finalizes as partial/failed rather than a coverage-success claim.
+func (s *Server) recordWirelessScanFailureDisposition(sess *scanSession, iface, cause string) {
+	if sess == nil || sess.record == nil {
+		return
+	}
+	reason := fmt.Sprintf("wireless RF scan failed on %s: %s", iface, cause)
+	sess.abortReason = reason
+	sess.record.PhaseStatus = map[string]string{
+		"1": "failed",
+		"2": "failed",
+		"3": "failed",
+		"4": "not_selected",
+		"5": "not_selected",
+		"6": "not_selected",
+		"7": "completed",
+	}
+	if sess.record.PhaseReasons == nil {
+		sess.record.PhaseReasons = map[string]string{}
+	}
+	sess.record.PhaseReasons["1"] = reason
+	sess.record.PhaseReasons["2"] = reason
+	sess.record.PhaseReasons["3"] = reason
+	sess.record.PhasesWorked = []int{7}
 	sess.record.CurrentPhase = 7
 	sess.record.WirelessMethodology = true
 	s.saveScanRecordTo(sess.record, sess.scanDir)

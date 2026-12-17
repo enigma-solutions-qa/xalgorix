@@ -125,20 +125,26 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 			return reporting.VerificationVerdict{Inconclusive: true, Reason: "verification exceeded time budget"}
 		}
 
+		callStart := time.Now()
 		resp, usage, err := a.client.ChatWithUsage(msgs)
-		a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, 0)
+		a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, 0, time.Since(callStart))
 		if err != nil {
 			// One retry is enough for a transient transport failure. More retries
 			// multiply provider usage while the main scan is already blocked on
 			// report_vulnerability.
 			for retry := 0; retry < 1 && err != nil; retry++ {
 				time.Sleep(500 * time.Millisecond)
+				callStart = time.Now()
 				resp, usage, err = a.client.ChatWithUsage(msgs)
-				a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, retry+1)
+				a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, retry+1, time.Since(callStart))
 			}
 			if err != nil {
 				return reporting.VerificationVerdict{Inconclusive: true, Reason: "verifier LLM error: " + err.Error()}
 			}
+		}
+
+		if cut := a.observeVerifierUsage(msgs, usage); cut != nil {
+			return reporting.VerificationVerdict{Inconclusive: true, Reason: cut.Error()}
 		}
 
 		clean := stripThink(resp)
@@ -187,8 +193,9 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 		// real findings), make the verifier commit to a verdict from what it has
 		// already observed. No tools — decision only.
 		msgs = append(msgs, llm.Message{Role: "user", Content: "Your re-testing budget is exhausted — do NOT run any more tools. Based ONLY on what you have already observed, call submit_verdict NOW: 'confirmed' if you reproduced real impact, 'rejected' only if you positively DISPROVED it, otherwise 'inconclusive'."})
-		if resp, usage, err := a.client.ChatWithUsage(msgs); err == nil {
-			a.recordTokenAttribution(usage, msgs, verifierMaxTurns, scanctx.CategoryVerifier, 0)
+		callStart := time.Now()
+		if resp, usage, err := a.client.ChatWithUsage(msgs); err == nil && a.observeVerifierUsage(msgs, usage) == nil {
+			a.recordTokenAttribution(usage, msgs, verifierMaxTurns, scanctx.CategoryVerifier, 0, time.Since(callStart))
 			for _, tc := range llm.ParseToolCalls(stripThink(resp)) {
 				if tc.Name == "submit_verdict" {
 					_, _ = vreg.Execute(tc.Name, tc.Args)
