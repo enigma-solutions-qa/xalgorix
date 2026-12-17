@@ -398,6 +398,16 @@ type Config struct {
 	// XALGORIX_SCAN_HEADERS_FILE (one per line); repeatable -H on the CLI.
 	ScanHeaders []string
 
+	// ScanUserAgent is the User-Agent used for all TARGET-facing scan traffic:
+	// the agent's own HTTP client and browser, and the httpx/nuclei/curl/wget/
+	// ffuf/katana/feroxbuster commands it runs (whose native User-Agents would
+	// otherwise announce the tool). It defaults to a realistic browser string
+	// (DefaultScanUserAgent) so a scan is anonymous out of the box. Set it to
+	// identify the scan instead (e.g. a bug-bounty handle). A "User-Agent"
+	// entry in ScanHeaders, or a User-Agent the agent sets on a request or
+	// command itself, still wins over this default. XALGORIX_SCAN_USER_AGENT.
+	ScanUserAgent string
+
 	// Per-scan resource budgets with graceful early-stopping (MAPTA §2.7/§3.3).
 	// A scan halts cleanly (keeping findings already reported) once any cap is
 	// hit. 0 = unlimited (default), so behavior is unchanged unless configured.
@@ -669,6 +679,7 @@ func load() *Config {
 		SourceRepo:              envOr("XALGORIX_SOURCE_REPO", ""),
 		ScanContext:             envOr("XALGORIX_SCAN_CONTEXT", ""),
 		ScanHeaders:             loadScanHeaders(),
+		ScanUserAgent:           strings.TrimSpace(envOr("XALGORIX_SCAN_USER_AGENT", "")),
 		MaxToolCalls:            envOrInt("XALGORIX_MAX_TOOL_CALLS", 0),
 		MaxDurationSec:          envOrInt("XALGORIX_MAX_DURATION", 0),
 		MaxTokens:               envOrInt("XALGORIX_MAX_TOKENS", 0),
@@ -784,6 +795,37 @@ func (c *Config) ResolveModel() string {
 		return ""
 	}
 	return model
+}
+
+// DefaultScanUserAgent is the User-Agent used for target-facing scan traffic
+// when the operator has not configured one. It is a current, realistic desktop
+// Chrome string so the scan blends in with ordinary browser traffic rather
+// than announcing a security tool. Kept in one place so the HTTP client, the
+// raw sender, the headless browser, and the external-tool command rewriter all
+// present the same identity.
+const DefaultScanUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+// EffectiveScanUserAgent returns the User-Agent for target-facing scan traffic:
+// a "User-Agent" entry in ScanHeaders when the operator configured one (the
+// HTTP client and the command rewriter already let it win), then
+// XALGORIX_SCAN_USER_AGENT, otherwise DefaultScanUserAgent. Paths that do not
+// apply ScanHeaders themselves, such as the headless browser, rely on this
+// order to present the same identity. It never returns empty.
+func (c *Config) EffectiveScanUserAgent() string {
+	if c != nil {
+		for _, h := range c.ScanHeaders {
+			name, value, ok := strings.Cut(h, ":")
+			if ok && strings.EqualFold(strings.TrimSpace(name), "User-Agent") {
+				if ua := strings.TrimSpace(value); ua != "" {
+					return ua
+				}
+			}
+		}
+		if ua := strings.TrimSpace(c.ScanUserAgent); ua != "" {
+			return ua
+		}
+	}
+	return DefaultScanUserAgent
 }
 
 // WorkspacePath resolves a path relative to the workspace root.

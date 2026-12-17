@@ -1354,7 +1354,7 @@ func hookWorkTracker(state *ScanState, args map[string]string) HookResult {
 			strings.Contains(cmd, "sleep(") || strings.Contains(cmd, "alert(") ||
 			strings.Contains(cmd, "<script>") || strings.Contains(cmd, "' or ") ||
 			strings.Contains(cmd, "' and ") || strings.Contains(cmd, "{{7*7}}") ||
-			strings.Contains(cmd, "etc/passwd") || strings.Contains(cmd, "xalg0r1x") ||
+			strings.Contains(cmd, "etc/passwd") ||
 			strings.Contains(cmd, "$ne") || strings.Contains(cmd, "$gt") ||
 			strings.Contains(cmd, "__proto__") || strings.Contains(cmd, "%0d%0a") ||
 			(strings.Contains(cmd, "content-length") && strings.Contains(cmd, "transfer-encoding"))
@@ -2018,7 +2018,8 @@ func extractHostFromCmd(cmd string) string {
 
 // ── hookCurlPreference ───────────────────────────────────────────────────────
 // Enforces the policy: prefer curl (via terminal_execute) for all HTTP requests.
-// send_request truncates responses at 10KB and doesn't track endpoints.
+// send_request shows only the first 10KB of a response and doesn't track
+// endpoints.
 // browser_action is slow and heavyweight — only justified for auth flows,
 // dynamic JS rendering, or form interaction.
 func hookCurlPreference(state *ScanState, args map[string]string) HookResult {
@@ -2074,7 +2075,7 @@ Switch to curl now — it's faster and gives you full response bodies.`,
 		if !hasAuthHeaders && state.SendRequestCalls == 1 {
 			return HookResult{
 				Nudge: fmt.Sprintf(`💡 TIP: Prefer curl over send_request for %s requests.
-send_request truncates responses at 10KB — JS bundles, API responses, and HTML pages are often 50-500KB.
+send_request shows only the first 10KB of a response (the full body goes to a file you then have to grep) — JS bundles, API responses, and HTML pages are often 50-500KB.
 Use instead: curl -sk -X %s <URL> -H "header: value"
 Reserve send_request for short authenticated requests (session cookies or auth headers).`, method, method),
 			}
@@ -2083,7 +2084,7 @@ Reserve send_request for short authenticated requests (session cookies or auth h
 		// 3 uses without auth context: stronger warning once
 		if !hasAuthHeaders && state.SendRequestCalls == 3 {
 			return HookResult{
-				Nudge: fmt.Sprintf(`⛔ STOP using send_request (%d calls) — you are missing data due to 10KB truncation.
+				Nudge: fmt.Sprintf(`⛔ STOP using send_request (%d calls) — it shows only the first 10KB of each response; curl gives you the whole body.
 Switch to curl immediately:
   curl -sk -X %s <URL> -H "Content-Type: application/json" -d '{"key":"value"}'
   mkdir -p tmp && curl -sk <URL> -o tmp/response.html && wc -c tmp/response.html
