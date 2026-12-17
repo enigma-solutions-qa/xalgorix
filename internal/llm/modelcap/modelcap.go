@@ -55,10 +55,11 @@ type Profile struct {
 // Requirement is the minimum a given engagement needs from its model. Zero
 // values mean "do not require this dimension", so a caller opts in to each bar.
 type Requirement struct {
-	MinToolCalling    Reliability // 0 = not required
-	MinStructuredJSON Reliability
-	MinPlanning       Reliability
-	MinContextWindow  int // tokens; 0 = not required
+	MinToolCalling     Reliability // 0 = not required
+	MinStructuredJSON  Reliability
+	MinPlanning        Reliability
+	MinFindingAnalysis Reliability
+	MinContextWindow   int // tokens; 0 = not required
 }
 
 // DefaultRequirement is a sensible floor for an autonomous engagement: the model
@@ -103,6 +104,9 @@ func (p Profile) Check(req Requirement) Verdict {
 	}
 	if req.MinPlanning > 0 && p.Planning < req.MinPlanning {
 		reasons = append(reasons, fmt.Sprintf("planning reliability %.0f%% < required %.0f%%", 100*p.Planning, 100*req.MinPlanning))
+	}
+	if req.MinFindingAnalysis > 0 && p.FindingAnalysis < req.MinFindingAnalysis {
+		reasons = append(reasons, fmt.Sprintf("finding-analysis reliability %.0f%% < required %.0f%%", 100*p.FindingAnalysis, 100*req.MinFindingAnalysis))
 	}
 	if req.MinContextWindow > 0 && p.ContextWindow > 0 && p.ContextWindow < req.MinContextWindow {
 		reasons = append(reasons, fmt.Sprintf("context window %d tokens < required %d", p.ContextWindow, req.MinContextWindow))

@@ -7,8 +7,11 @@ import (
 )
 
 func measured(model string, tc, sj, pl Reliability, ctx int) Profile {
+	// FindingAnalysis tracks planning here so a well-rounded fixture model also
+	// satisfies the verifier role's finding-analysis bar; tests that need a
+	// specific finding-analysis score set it on the returned profile.
 	return Profile{Model: model, Capabilities: Capabilities{
-		ToolCalling: tc, StructuredJSON: sj, Planning: pl, ContextWindow: ctx,
+		ToolCalling: tc, StructuredJSON: sj, Planning: pl, FindingAnalysis: pl, ContextWindow: ctx,
 		SampleSize: 10, MeasuredAt: time.Now(),
 	}}
 }

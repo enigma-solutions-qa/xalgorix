@@ -93,9 +93,32 @@ func (a *Agent) checkModelCompatibility(model string) {
 		return // unmeasured models run as before, silently
 	}
 	if v := prof.Check(modelcap.DefaultRequirement()); v.Measured && !v.Compatible {
-		log.Printf("[model-compat] agent %s: model %s was measured below the bar for autonomous assessment (%v); proceeding, but findings may be unreliable — consider a more capable model",
-			a.ID, model, v.Reasons)
+		suggestion := a.suggestFallbackModel(model)
+		log.Printf("[model-compat] agent %s: model %s was measured below the bar for autonomous assessment (%v); proceeding, but findings may be unreliable%s",
+			a.ID, model, v.Reasons, suggestion)
 	}
+}
+
+// suggestFallbackModel consults the operator's role roster (if present) for a
+// measured-compatible executor model other than the one in use, and returns a
+// " — consider <model>" clause for the advisory. It returns the generic clause
+// when no roster or no better model is available. Read-only and best-effort.
+func (a *Agent) suggestFallbackModel(current string) string {
+	if a.cfg == nil {
+		return " — consider a more capable model"
+	}
+	rt, err := modelcap.LoadRoster(modelcap.DefaultRosterPath(a.cfg.DataDir))
+	if err != nil {
+		return " — consider a more capable model"
+	}
+	reg, err := modelcap.Load(modelcap.DefaultRegistryPath(a.cfg.DataDir))
+	if err != nil {
+		return " — consider a more capable model"
+	}
+	if sel, ok := rt.Select(modelcap.RoleExecutor, reg, map[string]bool{current: true}); ok && sel.Model != "" {
+		return " — the roster has a compatible fallback: " + sel.Model
+	}
+	return " — consider a more capable model"
 }
 
 func (a *Agent) estimateTokens(n int) int {
