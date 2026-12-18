@@ -56,6 +56,12 @@ type Enforcement struct {
 	// says — a scope entry cannot turn the scanner on itself. nil skips the check
 	// (the agent always supplies it).
 	LocalGuard func(target string) bool
+	// HumanPresent, when non-nil, reports whether an operator is present to
+	// attend the scan (an attended specialist scan not started by an API token).
+	// The typed gate takes this from the capability EngagementCtx; the shell gate
+	// reads it here to hold radio tools to the same attendance. nil means no one
+	// is present.
+	HumanPresent func() bool
 }
 
 // Record is one line of the capability execution audit log.
@@ -89,30 +95,39 @@ func (e *Enforcement) Authorize(c *capability.Capability, target string) (bool, 
 	if e != nil && e.Passive != nil && e.Passive() {
 		return false, capability.PassiveRefusal(c)
 	}
+	return e.authorizeTarget(describe(c), target)
+}
+
+// authorizeTarget is the authorization every action on a target goes through,
+// whether it is a typed capability (Authorize) or a shell command (JudgeShell):
+// the operator's own machine, then an authorized, active engagement with a
+// non-empty scope, then the target's membership of that scope. what names the
+// action in the refusal text.
+func (e *Enforcement) authorizeTarget(what, target string) (bool, string) {
 	target = strings.TrimSpace(target)
 	if target != "" && e != nil && e.LocalGuard != nil && e.LocalGuard(target) {
 		return false, "target " + target + " is the operator's own machine or the dashboard's listener, which is never a scan target"
 	}
 
 	if e == nil || e.Engagement == nil {
-		return false, "no authorized engagement covers this scan, so " + describe(c) + " is refused: it acts on the target, which needs a recorded authorization. " +
+		return false, "no authorized engagement covers this scan, so " + what + " is refused: it acts on the target, which needs a recorded authorization. " +
 			"Launch the scan with an authorization (authorized_by + attestation) and its in-scope targets to run active, approval or attended capabilities; passive capabilities are unaffected"
 	}
 	eng := e.Engagement
 	switch {
 	case eng.Status != engagement.StatusActive:
-		return false, "engagement " + eng.ID + " is " + string(eng.Status) + ", not active, so it authorizes nothing: " + describe(c) + " is refused"
+		return false, "engagement " + eng.ID + " is " + string(eng.Status) + ", not active, so it authorizes nothing: " + what + " is refused"
 	case !eng.Authorization.Valid():
-		return false, "engagement " + eng.ID + " has no valid authorization (an authorizer and an attestation are required): " + describe(c) + " is refused"
+		return false, "engagement " + eng.ID + " has no valid authorization (an authorizer and an attestation are required): " + what + " is refused"
 	case !eng.Scope.NonEmpty():
-		return false, "engagement " + eng.ID + " has no in-scope target: " + describe(c) + " is refused"
+		return false, "engagement " + eng.ID + " has no in-scope target: " + what + " is refused"
 	}
 
 	if target == "" {
 		return true, "" // nothing to scope-check (hardware, cloud-credential, no-target capability)
 	}
 	if v := eng.Scope.Contains(target); !v.In {
-		return false, "target " + target + " is outside the authorized scope of engagement " + eng.ID + ": " + v.Reason + ". " + describe(c) + " is refused"
+		return false, "target " + target + " is outside the authorized scope of engagement " + eng.ID + ": " + v.Reason + ". " + what + " is refused"
 	}
 	return true, ""
 }

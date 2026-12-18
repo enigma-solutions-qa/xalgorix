@@ -345,6 +345,14 @@ type Agent struct {
 	// model schema — so a model that emits the shell name anyway cannot bypass the
 	// typed capability layer. See shouldBlockForShellCutover.
 	shellCutover bool
+	// shellGateBase / shellGatePassive / shellGateHuman carry the shell reach gate
+	// to a delegated agent: the parent scan's authorization context, its live
+	// passive floor and its operator attendance. A specialist scan arms the gate
+	// through a.specialists; its children, which carry no specialist selection,
+	// through these. See shell_gate.go.
+	shellGateBase    *enforce.Enforcement
+	shellGatePassive func() bool
+	shellGateHuman   func() bool
 	// capabilityToolNames is the set of typed-capability tool names surfaced for
 	// this engagement (populated by registerSpecialistCapabilities). It lets the
 	// completion gate recognise capability calls as real testing when the shell is
@@ -809,6 +817,7 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 			}
 			subAgent.SetActivityPolicy(a.reconMode, a.scanIntensity, a.activityHosts)
 			a.inheritScanInputs(subAgent)
+			a.inheritShellGate(subAgent)
 			if a.discoveryMode {
 				subAgent.SetDiscoveryMode(true)
 			}
@@ -2705,7 +2714,7 @@ func (a *Agent) Run(targets []string, instruction string) {
 			// auth prerequisite, out-of-scope, target boundary). The ordered
 			// list lives in tool_dispatch.go so batch_exec evaluates the exact
 			// same guards per sub-command and cannot drift from this loop.
-			if reason, blocked := a.firstToolBlockReason(tc.Name, tc.Args); blocked {
+			if reason, blocked := a.guardToolCall(tc.Name, tc.Args); blocked {
 				blockMsg := reason + noteBlockedToolCall(a.state, tc.Name, tc.Args)
 				a.emit(Event{Type: "tool_call", ToolName: tc.Name, ToolArgs: tc.Args})
 				a.emit(Event{Type: "tool_result", ToolName: tc.Name, ToolResult: tools.Result{Output: blockMsg}, TotalTokens: tokenCount()})
@@ -2799,6 +2808,10 @@ func (a *Agent) Run(targets []string, instruction string) {
 				ToolName: tc.Name,
 				ToolArgs: tc.Args,
 			})
+
+			// The shell gate's release is recorded here, at the point of execution:
+			// a call a hook above skipped never ran.
+			a.releaseShellCall(tc.Name, tc.Args)
 
 			// Execute tool ASYNC with heartbeat monitoring
 			result, err := a.executeToolAsync(tc.Name, tc.Args)

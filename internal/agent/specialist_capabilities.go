@@ -3,8 +3,6 @@ package agent
 import (
 	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/capability/wire"
-	"github.com/xalgord/xalgorix/v4/internal/enforce"
-	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 	"github.com/xalgord/xalgorix/v4/internal/specialist"
 	"github.com/xalgord/xalgorix/v4/internal/tools"
 )
@@ -113,20 +111,7 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 	// capabilities need an operator approval. With no enforcement supplied the
 	// gate is fail-closed (deny-all for non-passive), never fail-open. Passive
 	// capabilities are never asked: passive recon stays open with no engagement.
-	enf := enforce.Enforcement{}
-	if a.enforcement != nil {
-		enf = *a.enforcement // a copy: the per-agent guards below must not leak into a shared instance
-	}
-	if enf.ScanID == "" && a.scanCtx != nil {
-		enf.ScanID = a.scanCtx.ID
-	}
-	if enf.LocalGuard == nil {
-		guard := a.localGuard
-		enf.LocalGuard = func(target string) bool { return scopeguard.IsLocalOrListener(guard, target) }
-	}
-	// The activity policy (scan intensity) is applied AFTER capabilities are
-	// registered, so read it at call time rather than capturing it here.
-	enf.Passive = a.activityIsPassive
+	enf := a.enforcementForScan()
 	ec = enf.Apply(ec, a.specialistModeIsPassive())
 
 	exec := a.capabilityExecutor

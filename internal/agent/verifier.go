@@ -249,10 +249,19 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 			"\nIf the finding depends on it, it is outside this scan — submit an 'inconclusive' verdict."}
 	}
 
+	// The free-form shell reaches a target without any of the guards above, so a
+	// scan that is not passive holds the verifier's shell to the same gate as the
+	// main agent's. A refusal is an Error, not Output, so it never counts as an
+	// independent re-test.
+	if reason, blocked := a.guardShellOnly(name, args); blocked {
+		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
+	}
+
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return tools.Result{Error: "[verifier deadline reached]"}
 	}
+	a.releaseShellCall(name, args)
 	resultCh := make(chan tools.Result, 1)
 	go func() {
 		defer func() {

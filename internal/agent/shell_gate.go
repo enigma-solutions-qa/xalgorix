@@ -1,0 +1,231 @@
+package agent
+
+import (
+	"strings"
+
+	"github.com/xalgord/xalgorix/v4/internal/enforce"
+	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
+	"github.com/xalgord/xalgorix/v4/internal/shellgate"
+)
+
+// The shell reach gate.
+//
+// A specialist scan that is not passive reaches its target through typed
+// capabilities, and the capability gate refuses each one unless the scan runs
+// under an authorized, active engagement whose scope contains the target. The
+// free-form shell (terminal_execute, batch_exec, python_action) is the other way
+// to reach a target, and the legacy guards on it are heuristics: a model refused
+// net_port_scan could run nmap. This gate holds the shell to the same
+// authorization (see enforce.JudgeShell) and writes the same audit trail.
+//
+// It is armed by default for every specialist scan that is not passive, and is
+// inherited by the agents the scan delegates to and by the verifier. A passive
+// scan keeps the passive floor it has always had; a scan with no specialist
+// selected has no authorization context and is not covered.
+//
+// It runs after the capability cutover guard (which, when the operator opts in,
+// refuses the shell outright) and before every legacy guard, so it composes with
+// all of them and widens none: a command must pass the gate AND each legacy guard.
+
+// shellGateBlockPrefix is the block-message prefix of the shell reach gate.
+const shellGateBlockPrefix = "⛔ SHELL GATE — "
+
+// shellGateNote is appended to every refusal: the policy is deterministic, so the
+// model gains nothing by rephrasing.
+const shellGateNote = "\nThis is a fixed policy applied to the command's text, not a judgement: rephrasing the command, running it through another shell or interpreter, or moving it into a script does not change it. " +
+	"Use the typed capability for this discipline where one exists, process what you already have locally, or record what could not be tested."
+
+// shellGateArmed reports whether this agent's shell is under the gate: a
+// specialist scan, or an agent a specialist scan delegated to.
+func (a *Agent) shellGateArmed() bool {
+	return a != nil && (len(a.specialists) > 0 || a.shellGateBase != nil)
+}
+
+// shellGatePassiveNow reports whether the scan is currently floored at passive,
+// whether by this agent's own activity policy or by the scan it was delegated by.
+func (a *Agent) shellGatePassiveNow() bool {
+	if a.activityIsPassive() {
+		return true
+	}
+	return a.shellGatePassive != nil && a.shellGatePassive()
+}
+
+// enforcementForScan returns this agent's copy of the scan's authorization
+// context, for the typed capability gate and the shell gate alike. It is a copy
+// because the per-agent seams set below must not leak into a shared instance. With
+// no enforcement attached it is the zero value, which is fail-closed.
+func (a *Agent) enforcementForScan() enforce.Enforcement {
+	enf := enforce.Enforcement{}
+	switch {
+	case a.enforcement != nil:
+		enf = *a.enforcement
+	case a.shellGateBase != nil:
+		enf = *a.shellGateBase
+	}
+	if enf.ScanID == "" && a.scanCtx != nil {
+		enf.ScanID = a.scanCtx.ID
+	}
+	if enf.LocalGuard == nil {
+		guard := a.localGuard
+		enf.LocalGuard = func(target string) bool { return scopeguard.IsLocalOrListener(guard, target) }
+	}
+	// The activity policy (scan intensity) is applied AFTER capabilities are
+	// registered, so read it at call time rather than capturing it here.
+	enf.Passive = a.activityIsPassive
+	if enf.HumanPresent == nil {
+		enf.HumanPresent = a.attendedHumanPresent
+	}
+	return enf
+}
+
+// shellGateHumanNow reports whether an operator attends the scan: this agent's
+// own selection, or that of the scan it was delegated by.
+func (a *Agent) shellGateHumanNow() bool {
+	if a.attendedHumanPresent() {
+		return true
+	}
+	return a.shellGateHuman != nil && a.shellGateHuman()
+}
+
+// shellGateEnforcement is the enforcement the shell gate judges with: the scan's
+// own, plus the passive floor and the operator attendance of the scan this agent
+// was delegated by.
+func (a *Agent) shellGateEnforcement() *enforce.Enforcement {
+	enf := a.enforcementForScan()
+	if inherited := a.shellGatePassive; inherited != nil {
+		own := enf.Passive
+		enf.Passive = func() bool { return own() || inherited() }
+	}
+	if inherited := a.shellGateHuman; inherited != nil {
+		own := enf.HumanPresent
+		enf.HumanPresent = func() bool { return (own != nil && own()) || inherited() }
+	}
+	return &enf
+}
+
+// inheritShellGate arms a delegated agent with this agent's gate. The child shares
+// the parent's engagement and audit sink and reads the parent's passive floor live.
+func (a *Agent) inheritShellGate(sub *Agent) {
+	if sub == nil || !a.shellGateArmed() {
+		return
+	}
+	base := a.enforcement
+	if base == nil {
+		base = a.shellGateBase
+	}
+	if base == nil {
+		base = &enforce.Enforcement{} // armed with nothing attached: fail closed for the child too
+	}
+	sub.shellGateBase = base
+	sub.shellGatePassive = a.shellGatePassiveNow
+	sub.shellGateHuman = a.shellGateHumanNow
+}
+
+type shellJudgment struct {
+	tool    string
+	text    string
+	verdict enforce.ShellVerdict
+}
+
+// shellTexts returns the text(s) a shell-like tool call will run: the parameter
+// the tool takes, and the raw text the registry maps onto it when it is absent.
+func shellTexts(args map[string]string, keys ...string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, k := range append(keys, "_raw") {
+		if t := args[k]; strings.TrimSpace(t) != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// judgeShellCall judges every text the call would run. It returns nothing for a
+// tool that is not a shell, or when the gate does not apply (not armed, or the
+// scan is passive and keeps its own floor). It has no side effects.
+func (a *Agent) judgeShellCall(toolName string, toolArgs map[string]string) []shellJudgment {
+	if !a.shellGateArmed() || a.shellGatePassiveNow() {
+		return nil
+	}
+	tool := strings.ToLower(strings.TrimSpace(toolName))
+	var texts []string
+	var read func(string) shellgate.Result
+	switch tool {
+	case "terminal_execute":
+		texts, read = shellTexts(toolArgs, "command"), shellgate.Analyze
+	case "python_action":
+		texts, read = shellTexts(toolArgs, "code", "script"), shellgate.AnalyzePython
+	default:
+		// batch_exec's sub-commands are judged one by one, as terminal_execute.
+		return nil
+	}
+	enf := a.shellGateEnforcement()
+	out := make([]shellJudgment, 0, len(texts))
+	for _, t := range texts {
+		out = append(out, shellJudgment{tool: tool, text: t, verdict: enf.JudgeShell(tool, read(t))})
+	}
+	return out
+}
+
+// shouldBlockForShellReach is the guard in the tool-block chain.
+func (a *Agent) shouldBlockForShellReach(toolName string, toolArgs map[string]string) (bool, string) {
+	for _, j := range a.judgeShellCall(toolName, toolArgs) {
+		if !j.verdict.Allowed {
+			return true, j.verdict.Reason + shellGateNote
+		}
+	}
+	return false, ""
+}
+
+// auditShellVerdicts writes the gate's verdicts on one call to the audit trail:
+// the refusals (refused=true) or the releases (refused=false).
+func (a *Agent) auditShellVerdicts(toolName string, toolArgs map[string]string, refused bool) {
+	js := a.judgeShellCall(toolName, toolArgs)
+	if len(js) == 0 {
+		return
+	}
+	enf := a.shellGateEnforcement()
+	contextID := ""
+	if a.scanCtx != nil {
+		contextID = a.scanCtx.ID
+	}
+	for _, j := range js {
+		if j.verdict.Allowed == refused {
+			continue
+		}
+		enf.AuditShell(j.tool, j.text, contextID, j.verdict)
+	}
+}
+
+// guardToolCall is the tool-block chain plus the audit of the shell gate's
+// refusals: the single entry point the dispatch loop and batch_exec use. A
+// refusal is final, so it is recorded here. A call another guard refused is not
+// recorded (the gate did not judge it to the end, and that guard's own refusal is
+// what the model sees).
+func (a *Agent) guardToolCall(toolName string, toolArgs map[string]string) (string, bool) {
+	reason, blocked := a.firstToolBlockReason(toolName, toolArgs)
+	if blocked && strings.HasPrefix(reason, shellGateBlockPrefix) {
+		a.auditShellVerdicts(toolName, toolArgs, true)
+	}
+	return reason, blocked
+}
+
+// releaseShellCall records that the gate released a call that every guard let
+// through. It is called at the point of execution, not at the guard: a call a
+// later hook skips or a deadline stops must not be recorded as run. Local
+// commands are not recorded.
+func (a *Agent) releaseShellCall(toolName string, toolArgs map[string]string) {
+	a.auditShellVerdicts(toolName, toolArgs, false)
+}
+
+// guardShellOnly applies the shell gate to a call that does not pass through the
+// whole chain, such as a verifier re-test. A refusal is audited here.
+func (a *Agent) guardShellOnly(toolName string, toolArgs map[string]string) (string, bool) {
+	blocked, why := a.shouldBlockForShellReach(toolName, toolArgs)
+	if !blocked {
+		return "", false
+	}
+	a.auditShellVerdicts(toolName, toolArgs, true)
+	return shellGateBlockPrefix + why, true
+}
