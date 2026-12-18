@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { Download, ExternalLink, FileText, Search, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +13,7 @@ import { useI18n } from "@/i18n";
 
 export default function ReportsPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const { data: scans, isLoading } = useScansList();
   const del = useDeleteScan();
   const [query, setQuery] = useState("");
@@ -104,8 +106,14 @@ export default function ReportsPage() {
                     variant="ghost"
                     className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
                     disabled={del.isPending}
-                    onClick={() => {
-                      if (window.confirm(t("reports.confirmDelete"))) {
+                    onClick={async () => {
+                      if (
+                        await confirm({
+                          title: t("reports.confirmDelete"),
+                          destructive: true,
+                          confirmLabel: t("common.delete"),
+                        })
+                      ) {
                         del.mutate(s.id);
                       }
                     }}

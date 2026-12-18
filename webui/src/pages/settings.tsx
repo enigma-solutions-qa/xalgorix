@@ -9,6 +9,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useConfirm } from "@/components/ui/confirm";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -1860,6 +1861,7 @@ function BackupMigrationCard({
   onRestartRequired: (required: boolean) => void;
 }) {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const importSettings = useImportSettings();
   const fileRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -1896,7 +1898,14 @@ function BackupMigrationCard({
         `${backup.profiles?.length ?? 0} profiles`,
         `${backup.llm_keys?.length ?? 0} provider keys`,
       ].join(", ");
-      if (!window.confirm(`${t("settings.backup.confirm")}\n${counts}`)) return;
+      if (
+        !(await confirm({
+          title: t("settings.backup.confirm"),
+          description: counts,
+          confirmLabel: "Import",
+        }))
+      )
+        return;
       const res: SettingsImportResult = await importSettings.mutateAsync(backup);
       const bits = [
         `${res.env_applied} env vars`,

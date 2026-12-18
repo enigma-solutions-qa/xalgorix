@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { useI18n } from "@/i18n"
 import { Link } from "react-router-dom"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { useConfirm } from "@/components/ui/confirm"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -282,6 +283,7 @@ function InstanceCard({ instance }: { instance: ScanInstance }) {
   const start = useStartSavedInstance()
   const restart = useRestartInstance()
   const del = useDeleteScan()
+  const confirm = useConfirm()
   const status = (instance.status || "").toLowerCase()
   const canPause = status === "running"
   const canResume = status === "paused"
@@ -289,11 +291,19 @@ function InstanceCard({ instance }: { instance: ScanInstance }) {
   const canStart = status === "saved" || status === "stopped" || status === "failed" || status === "finished"
   const isActive = status === "running" || status === "pending" || status === "paused"
 
-  function handleDelete() {
+  async function handleDelete() {
     const label = isActive
       ? "This instance is still active. Deleting it will stop the scan and permanently remove the instance and its saved data. Continue?"
       : "Permanently delete this instance and its saved data?"
-    if (!window.confirm(label)) return
+    if (
+      !(await confirm({
+        title: "Delete instance?",
+        description: label,
+        destructive: true,
+        confirmLabel: "Delete",
+      }))
+    )
+      return
     del.mutate(instance.id)
   }
 

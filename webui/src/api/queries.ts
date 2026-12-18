@@ -271,7 +271,10 @@ export function useStopInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.stopInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -279,7 +282,10 @@ export function usePauseInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.pauseInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -287,7 +293,10 @@ export function useResumeInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.resumeInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -295,7 +304,10 @@ export function useRestartInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.restartInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -303,7 +315,10 @@ export function useStartSavedInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.startSavedInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 

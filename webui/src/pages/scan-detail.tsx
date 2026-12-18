@@ -15,6 +15,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -96,6 +97,7 @@ import type { SubScanSummary, VulnSummary, WSEvent } from "@/types/api";
 
 export default function ScanDetailPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const { scanId } = useParams<{ scanId: string }>();
   const id = scanId ?? "";
@@ -331,11 +333,13 @@ export default function ScanDetailPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
-                  "Permanently delete this scan and all its events?",
-                )
+                await confirm({
+                  title: "Permanently delete this scan and all its events?",
+                  destructive: true,
+                  confirmLabel: "Delete",
+                })
               ) {
                 del.mutate(scan.id, {
                   onSuccess: () => {
@@ -757,6 +761,7 @@ function FindingsTab({
   scanId: string;
 }) {
   const del = useDeleteVuln();
+  const confirm = useConfirm();
   const [selected, setSelected] = useState<VulnSummary | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const sorted = useMemo(
@@ -814,7 +819,8 @@ function FindingsTab({
       unique.size === 1
         ? "Permanently delete this finding?"
         : `Permanently delete ${unique.size} selected findings?`;
-    if (!window.confirm(label)) return;
+    if (!(await confirm({ title: label, destructive: true, confirmLabel: "Delete" })))
+      return;
     for (const identity of unique.values()) {
       await del.mutateAsync(identity);
     }

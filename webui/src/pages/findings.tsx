@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ interface SeverityCounts {
 
 export default function FindingsPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const { data: scans } = useScansList();
   const del = useDeleteVuln();
@@ -177,7 +179,8 @@ export default function FindingsPage() {
       unique.length === 1
         ? "Permanently delete this finding?"
         : `Permanently delete ${unique.length} selected findings?`;
-    if (!window.confirm(label)) return;
+    if (!(await confirm({ title: label, destructive: true, confirmLabel: "Delete" })))
+      return;
     for (const key of unique) {
       const [scanId, vulnId] = key.split(":");
       if (scanId && vulnId) {
@@ -225,7 +228,7 @@ export default function FindingsPage() {
           </p>
         </div>
         <div className="flex flex-col items-stretch gap-2 sm:items-end">
-          <div className="grid grid-cols-5 gap-1.5 sm:flex sm:gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-1.5 sm:flex sm:gap-2">
             {(["critical", "high", "medium", "low", "info"] as const).map((s) => {
               const dot =
                 s === "critical"
