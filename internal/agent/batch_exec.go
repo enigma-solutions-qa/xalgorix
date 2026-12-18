@@ -98,7 +98,7 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 	}
 
 	var out strings.Builder
-	ran, blocked := 0, 0
+	ran, blocked, gateRefused := 0, 0, 0
 	for i, it := range items {
 		cmd := strings.TrimSpace(it.Command)
 		label := strings.TrimSpace(it.Label)
@@ -128,6 +128,7 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 		// the agent's per-call consecutive-blocked-call counter.
 		if reason, isBlocked := a.guardToolCall("terminal_execute", runArgs); isBlocked {
 			blocked++
+			gateRefused += a.gateRefusalsInBlockedCall("terminal_execute", runArgs, reason)
 			out.WriteString(batchExecCap(reason, batchExecPerOutputCap) + "\n\n")
 			continue
 		}
@@ -142,7 +143,7 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 		out.WriteString(batchExecCap(body, batchExecPerOutputCap) + "\n\n")
 	}
 
-	return tools.Result{
+	res := tools.Result{
 		Output: strings.TrimRight(out.String(), "\n"),
 		Metadata: map[string]any{
 			"batch_exec": true,
@@ -150,7 +151,13 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 			"ran":        ran,
 			"blocked":    blocked,
 		},
-	}, nil
+	}
+	if gateRefused > 0 {
+		// Sub-commands the shell gate refused in a scan with no authorization:
+		// the run loop counts them toward ending it (authorization_stop.go).
+		res.Metadata[batchExecGateRefusedKey] = gateRefused
+	}
+	return res, nil
 }
 
 // batchExecFirstLine returns the first line of s, trimmed to max runes with an

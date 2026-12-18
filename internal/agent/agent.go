@@ -2734,6 +2734,19 @@ func (a *Agent) Run(targets []string, instruction string) {
 				a.emit(Event{Type: "tool_result", ToolName: tc.Name, ToolResult: tools.Result{Output: blockMsg}, TotalTokens: tokenCount()})
 				a.appendToolOutcome(tc, blockMsg)
 
+				// ── No authorization: end the scan ──
+				// A specialist scan that is not passive and has no operational
+				// engagement can reach nothing: it is ended once the gates have
+				// refused AuthorizationRefusalLimit of its calls (see
+				// authorization_stop.go). Checked before the cutover breaker, so
+				// a scan that would trip both ends for the reason that matters;
+				// for every other scan this is a no-op and the breaker below
+				// runs exactly as before.
+				if a.authorizationStopDue(a.gateRefusalsInBlockedCall(tc.Name, tc.Args, reason)) &&
+					a.stopForMissingAuthorization(false, tokenCount()) {
+					return
+				}
+
 				// ── Capability-cutover persistent-block breaker ──
 				// Under the shell cutover a model told to perform an action with
 				// no typed capability in this discipline (e.g. an online
@@ -2840,6 +2853,13 @@ func (a *Agent) Run(targets []string, instruction string) {
 				ToolResult:  result,
 				TotalTokens: tokenCount(),
 			})
+			// A typed capability is refused by its own gate inside the call, not
+			// by the guard chain above, so the refusal is read from the result
+			// here and counted toward the same limit (see authorization_stop.go).
+			if a.authorizationStopDue(gateRefusalsInResult(tc.Name, result)) &&
+				a.stopForMissingAuthorization(false, tokenCount()) {
+				return
+			}
 			if deadline, ok := a.scanDeadline(); ok && !time.Now().Before(deadline) {
 				a.stopForHook(HookResult{StopReason: "resource_budget", EmitMessage: "Scan stopped: duration budget exhausted during tool execution; saved findings are preserved."})
 				return
@@ -2914,6 +2934,14 @@ func (a *Agent) Run(targets []string, instruction string) {
 
 			// ── Hook: OnFinishAttempt ──
 			if tc.Name == "finish" || (result.Metadata != nil && result.Metadata["finished"] == true) {
+				// A scan with no operational engagement cannot do anything the
+				// finish gate would ask for, because every call that reaches
+				// its target is refused: its finish ends it at once, with the
+				// reason (see authorization_stop.go). Every other scan goes to
+				// the finish gate exactly as before.
+				if a.stopForMissingAuthorization(true, tokenCount()) {
+					return
+				}
 				finishResult := a.hooks.Fire(OnFinishAttempt, a.state, nil)
 				if finishResult.Block {
 					noteFinishRejected(a.state)

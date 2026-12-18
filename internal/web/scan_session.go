@@ -89,6 +89,27 @@ func truncateForNotification(s string, maxBytes int) string {
 	return s[:cut] + "\n... (truncated)"
 }
 
+// abortedScanProducedResults reports whether a scan that ended on an abort did
+// enough to be recorded as a partial completion with a report, rather than as a
+// failed scan: it saved findings, reached the reporting phases, or made at least
+// five tool calls.
+//
+// A scan ended for want of an authorization (agent.StopReasonAuthorizationRequired)
+// is the exception to the last two: it reached no target, however many calls it
+// made and whichever phase its text mentioned, so only findings it saved (from
+// passive lookups, which need no authorization) make it a partial result. With
+// none it is a failed scan with that stop reason, not a completed scan with an
+// empty report.
+func abortedScanProducedResults(abortReason string, savedFindings, currentPhase, toolCalls int) bool {
+	if savedFindings > 0 {
+		return true
+	}
+	if abortReason == agent.StopReasonAuthorizationRequired {
+		return false
+	}
+	return currentPhase >= 20 || toolCalls >= 5
+}
+
 // shouldFailInstanceOnAbort reports whether an LLM-abort (no-tool / empty /
 // repeated-error / rate-limit) in THIS session may mark the whole scan
 // instance failed.
@@ -507,7 +528,7 @@ func (s *Server) executeScanSession(sess *scanSession) {
 		if sess.sctx != nil {
 			reportedVulns = len(reporting.GetVulnerabilitiesForContext(sess.sctx.ID))
 		}
-		producedResults := reportedVulns > 0 || len(sess.record.Vulns) > 0 || sess.record.CurrentPhase >= 20 || sess.record.ToolCalls >= 5
+		producedResults := abortedScanProducedResults(sess.abortReason, reportedVulns+len(sess.record.Vulns), sess.record.CurrentPhase, sess.record.ToolCalls)
 		// A scan stopped because the model lost its instructions, or never had
 		// room for them, is a failed scan however many calls it made.
 		contextFailure := sess.abortReason == agent.StopReasonContextTruncated || sess.abortReason == agent.StopReasonContextTooSmall

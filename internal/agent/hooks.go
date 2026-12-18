@@ -353,6 +353,13 @@ type ScanState struct {
 	// noteCutoverShellRefusal and the dispatch-loop breaker.
 	CutoverShellRefusals int
 
+	// AuthorizationRefusals counts, cumulatively, the calls the gates (typed
+	// capabilities, the shell, the request tools) refused while this agent's
+	// scan had no operational engagement. It stays 0 for an authorized scan, a
+	// passive scan and a scan with no specialist. AuthorizationRefusalLimit
+	// bounds it: see authorization_stop.go.
+	AuthorizationRefusals int
+
 	// CumulativeRateLimitWait tracks time spent parked in the
 	// provider-rate-limit backoff loop during a CONTINUOUS outage. It bounds an
 	// otherwise-indefinite stall: a persistently 429'd provider would
