@@ -60,6 +60,7 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 	vreg.SetScanContextID(a.scanCtx.ID)
 	vreg.SetRequestGuard(a.checkHTTPHop)
 	vreg.SetDialGuard(a.checkDialAddr)
+	vreg.SetDestinationGuard(a.checkBrowserDestination)
 	terminal.Register(vreg)
 	httpclient.Register(vreg)
 	browser.Register(vreg)
@@ -254,6 +255,12 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 	// main agent's. A refusal is an Error, not Output, so it never counts as an
 	// independent re-test.
 	if reason, blocked := a.guardShellOnly(name, args); blocked {
+		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
+	}
+	// The request tools are the third way to a target, held to the same
+	// authorization (request_gate.go), with the refusal an Error for the same
+	// reason.
+	if reason, blocked := a.guardRequestOnly(name, args); blocked {
 		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
 	}
 

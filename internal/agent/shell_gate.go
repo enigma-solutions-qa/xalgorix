@@ -198,15 +198,18 @@ func (a *Agent) auditShellVerdicts(toolName string, toolArgs map[string]string, 
 	}
 }
 
-// guardToolCall is the tool-block chain plus the audit of the shell gate's
-// refusals: the single entry point the dispatch loop and batch_exec use. A
+// guardToolCall is the tool-block chain plus the audit of the shell and request
+// gates' refusals: the single entry point the dispatch loop and batch_exec use. A
 // refusal is final, so it is recorded here. A call another guard refused is not
 // recorded (the gate did not judge it to the end, and that guard's own refusal is
 // what the model sees).
 func (a *Agent) guardToolCall(toolName string, toolArgs map[string]string) (string, bool) {
 	reason, blocked := a.firstToolBlockReason(toolName, toolArgs)
-	if blocked && strings.HasPrefix(reason, shellGateBlockPrefix) {
+	switch {
+	case blocked && strings.HasPrefix(reason, shellGateBlockPrefix):
 		a.auditShellVerdicts(toolName, toolArgs, true)
+	case blocked && strings.HasPrefix(reason, requestGateBlockPrefix):
+		a.auditRequestVerdict(toolName, toolArgs, true)
 	}
 	return reason, blocked
 }
@@ -217,6 +220,10 @@ func (a *Agent) guardToolCall(toolName string, toolArgs map[string]string) (stri
 // commands are not recorded.
 func (a *Agent) releaseShellCall(toolName string, toolArgs map[string]string) {
 	a.auditShellVerdicts(toolName, toolArgs, false)
+	// The request gate's release, on the same terms (request_gate.go). A
+	// verify/probe tool is audited request by request where it sends them.
+	a.auditRequestVerdict(toolName, toolArgs, false)
+	a.noteRequestTool(toolName)
 }
 
 // guardShellOnly applies the shell gate to a call that does not pass through the

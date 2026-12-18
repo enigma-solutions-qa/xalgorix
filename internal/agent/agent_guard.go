@@ -563,7 +563,8 @@ func (a *Agent) checkHTTPHop(rawURL string) error {
 				host, pinnedPortList(pins[host]))
 		}
 	}
-	return nil
+	// A scan under the request gate also holds the hop to its engagement scope.
+	return a.gateRedirectHop(rawURL)
 }
 
 // checkDialAddr is the dial guard the agent installs on its tool registries
@@ -634,6 +635,11 @@ func (a *Agent) operatorTargets() []string {
 // sendRaw is httpclient.SendRaw with the agent's dial guard, for the probe and
 // verify tools that check a host by name before sending to it.
 func (a *Agent) sendRaw(req httpclient.RawRequest) (*httpclient.RawResponse, error) {
+	// The request gate judges the URL the tool resolved, which the tool's
+	// arguments do not always show (request_gate.go).
+	if err := a.gateRawRequest(req); err != nil {
+		return nil, err
+	}
 	req.DialGuard = a.checkDialAddr
 	return httpclient.SendRaw(req)
 }

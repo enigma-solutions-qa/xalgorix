@@ -39,6 +39,9 @@ type LoginInput struct {
 	// so a login does not inherit a previous identity's session. Used for the
 	// second account (role B) so its capture is clean.
 	ClearCookiesFirst bool
+	// DestinationGuard, when set, is the scan's check on the destination names
+	// the login browser asks for (see bindDestinationGuard).
+	DestinationGuard tools.DestinationGuard
 }
 
 func (in LoginInput) valid() bool {
@@ -89,6 +92,7 @@ func LoginAndCaptureCookies(ctxID string, guard tools.DialGuard, in LoginInput) 
 		// Apply the scan's local-network guard to this scan's browser store
 		// before it launches, exactly as browserActionForRegistry does.
 		bindDialGuard(ctxID, guard)
+		bindDestinationGuard(ctxID, in.DestinationGuard)
 
 		if _, e := launchBrowser(ctxID, in.LoginURL, ""); e != nil {
 			return tools.Result{}, fmt.Errorf("launch login browser: %w", e)

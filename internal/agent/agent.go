@@ -353,6 +353,11 @@ type Agent struct {
 	shellGateBase    *enforce.Enforcement
 	shellGatePassive func() bool
 	shellGateHuman   func() bool
+	// requestTool is the verify/probe tool running now, for the audit record of
+	// each request it sends; browserRefused de-duplicates the audit of
+	// destinations the scan's browser was refused. See request_gate.go.
+	requestTool    atomic.Value
+	browserRefused browserRefusals
 	// capabilityToolNames is the set of typed-capability tool names surfaced for
 	// this engagement (populated by registerSpecialistCapabilities). It lets the
 	// completion gate recognise capability calls as real testing when the shell is
@@ -616,6 +621,9 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 	// local-machine check on the address it actually dials.
 	reg.SetRequestGuard(a.checkHTTPHop)
 	reg.SetDialGuard(a.checkDialAddr)
+	// The scan's browser asks about every destination a page names, so a page
+	// cannot reach what a direct request is refused (request_gate.go).
+	reg.SetDestinationGuard(a.checkBrowserDestination)
 	if cfg.IterationDelaySec > 0 {
 		a.iterationDelayMs.Store(int64(cfg.IterationDelaySec * 1000))
 	}
@@ -2809,8 +2817,8 @@ func (a *Agent) Run(targets []string, instruction string) {
 				ToolArgs: tc.Args,
 			})
 
-			// The shell gate's release is recorded here, at the point of execution:
-			// a call a hook above skipped never ran.
+			// The shell and request gates' release is recorded here, at the point
+			// of execution: a call a hook above skipped never ran.
 			a.releaseShellCall(tc.Name, tc.Args)
 
 			// Execute tool ASYNC with heartbeat monitoring
@@ -3272,6 +3280,7 @@ func (a *Agent) credentialLogin(label string, spec *LoginSpec, clearFirst bool, 
 		PasswordSelector:  spec.PasswordSelector,
 		SubmitSelector:    spec.SubmitSelector,
 		ClearCookiesFirst: clearFirst,
+		DestinationGuard:  a.checkBrowserDestination,
 	})
 	if err != nil || cookie == "" {
 		reason := "no session cookie was set"

@@ -82,6 +82,13 @@ func workspaceRootForContext(contextID string) string {
 	return "."
 }
 
+// ResolvePathForContext returns the file a path argument of the file tools
+// names for a scan: the path the tools would read or write, or an error when
+// they would refuse it. A guard that judges a write judges this path.
+func ResolvePathForContext(contextID, rawPath string) (string, error) {
+	return resolvePathForContext(contextID, rawPath)
+}
+
 func resolvePathForContext(contextID, rawPath string) (string, error) {
 	root := workspaceRootForContext(contextID)
 	path := strings.TrimSpace(rawPath)

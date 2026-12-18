@@ -75,7 +75,10 @@ type browserStore struct {
 	// dialGuard is the scan's local-network guard (see bindDialGuard). When
 	// set, the browser is launched behind egress, which applies it to every
 	// connection Chromium makes.
-	dialGuard     tools.DialGuard
+	dialGuard tools.DialGuard
+	// destGuard is the scan's check on destination names (see
+	// bindDestinationGuard), applied by egress next to dialGuard.
+	destGuard     tools.DestinationGuard
 	egress        *egressproxy.GuardedLocal
 	controlGuard  *controlEndpointGuard // registered DevTools port, released with egress
 	lease         *resources.ToolLease
@@ -291,9 +294,10 @@ ACTIONS:
 			{Name: "proxy", Description: "Optional browser proxy: 'caido', 'none', or a proxy URL", Required: false},
 		},
 		Execute: func(args map[string]string) (tools.Result, error) {
-			ctxID, guard := r.GetScanContextID(), r.DialGuard()
+			ctxID, guard, dest := r.GetScanContextID(), r.DialGuard(), r.DestinationGuard()
 			return withBrowserTransportRecovery(ctxID, func() (tools.Result, error) {
 				bindDialGuard(ctxID, guard)
+				bindDestinationGuard(ctxID, dest)
 				return discoverClientRoutesAtURLAction(ctxID, args["url"], args["proxy"])
 			})
 		},
@@ -531,7 +535,7 @@ func ensureBrowser(ctxID, proxy string) error {
 			return fmt.Errorf("browser egress guard: %w", err)
 		}
 		controlGuard = newControlEndpointGuard(s.dialGuard)
-		egress, err = startEgressGuard(up, controlGuard.check, bridgeAddr)
+		egress, err = startEgressGuard(up, controlGuard.check, s.destGuard, bridgeAddr)
 		if err != nil {
 			return fmt.Errorf("browser egress guard: %w", err)
 		}
@@ -725,9 +729,10 @@ func setupConsoleHandler(ctxID string, p *rod.Page) {
 // The registry's dial guard is bound to the store while the action lock is
 // held, so the store it lands on is the one the action then uses.
 func browserActionForRegistry(reg *tools.Registry, args map[string]string) (tools.Result, error) {
-	ctxID, guard := reg.GetScanContextID(), reg.DialGuard()
+	ctxID, guard, dest := reg.GetScanContextID(), reg.DialGuard(), reg.DestinationGuard()
 	return withBrowserTransportRecovery(ctxID, func() (tools.Result, error) {
 		bindDialGuard(ctxID, guard)
+		bindDestinationGuard(ctxID, dest)
 		return dispatchBrowserAction(ctxID, args)
 	})
 }

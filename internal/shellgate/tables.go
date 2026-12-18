@@ -309,6 +309,12 @@ func isDangerousEnv(name string) bool {
 // redirect a later command's traffic or run code; writing one is refused.
 var sensitiveWriteNames = set(".curlrc _curlrc .wgetrc wgetrc .netrc _netrc hosts resolv.conf nsswitch.conf ssh_config proxychains.conf proxychains4.conf .proxychains .bashrc .profile .bash_profile .bash_login .bash_logout .zshrc .zshenv .gitconfig .torrc")
 
+// SensitiveWritePath reports whether p names a client configuration or shell
+// start-up file (see sensitiveWriteNames). It is the list the shell gate refuses
+// writes to, exported so that another write door (the file-edit tool) is held to
+// the same list.
+func SensitiveWritePath(p string) bool { return sensitiveWritePath(p) }
+
 func sensitiveWritePath(p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" {

@@ -131,6 +131,9 @@ type Registry struct {
 	// dialGuard is consulted by the HTTP tools for every direct connection
 	// (see request_guard.go).
 	dialGuard DialGuard
+	// destinationGuard is consulted by the browser's egress proxy for every
+	// destination a page asks for, by name (see request_guard.go).
+	destinationGuard DestinationGuard
 }
 
 // NewRegistry creates a new tool registry.
@@ -325,23 +328,10 @@ func (e *MissingParamsError) Error() string {
 	}
 }
 
-// Execute runs a tool by name with the given arguments.
-// Note: the caller's args map is never mutated — Execute works on a copy.
-func (r *Registry) Execute(name string, args map[string]string) (Result, error) {
-	// Check circuit breaker
-	if r.circuitBreaker.IsOpen(name) {
-		recoveryTime := r.circuitBreaker.GetRecoveryTime(name)
-		return Result{
-			Error:   fmt.Sprintf("Circuit breaker OPEN for '%s' — too many failures. Try again in %d seconds.", name, recoveryTime),
-			Success: false,
-		}, nil
-	}
-
-	tool, ok := r.Get(name)
-	if !ok {
-		return Result{}, fmt.Errorf("unknown tool: %s", name)
-	}
-
+// effectiveArgs returns the arguments tool is executed with: a copy of args in
+// which the raw text of a call made without parameter tags (_raw) stands in for
+// every required parameter the call left out.
+func effectiveArgs(tool *Tool, args map[string]string) map[string]string {
 	// Defensive copy — agents/loggers may retain a reference to the original
 	// args map and we don't want to surface or hide _raw / required-param
 	// substitutions back to them.
@@ -361,6 +351,42 @@ func (r *Registry) Execute(name string, args map[string]string) (Result, error) 
 		}
 		delete(localArgs, "_raw")
 	}
+	return localArgs
+}
+
+// EffectiveArgs returns the arguments the named tool would be executed with for
+// a call carrying args (see effectiveArgs). A guard that reads a call's
+// destination reads it from these, so it judges what the tool will act on. For a
+// tool that is not registered it returns a plain copy.
+func (r *Registry) EffectiveArgs(name string, args map[string]string) map[string]string {
+	if tool, ok := r.Get(name); ok {
+		return effectiveArgs(tool, args)
+	}
+	out := make(map[string]string, len(args))
+	for k, v := range args {
+		out[k] = v
+	}
+	return out
+}
+
+// Execute runs a tool by name with the given arguments.
+// Note: the caller's args map is never mutated — Execute works on a copy.
+func (r *Registry) Execute(name string, args map[string]string) (Result, error) {
+	// Check circuit breaker
+	if r.circuitBreaker.IsOpen(name) {
+		recoveryTime := r.circuitBreaker.GetRecoveryTime(name)
+		return Result{
+			Error:   fmt.Sprintf("Circuit breaker OPEN for '%s' — too many failures. Try again in %d seconds.", name, recoveryTime),
+			Success: false,
+		}, nil
+	}
+
+	tool, ok := r.Get(name)
+	if !ok {
+		return Result{}, fmt.Errorf("unknown tool: %s", name)
+	}
+
+	localArgs := effectiveArgs(tool, args)
 
 	// Validate required parameters. Collect ALL missing ones and report them in
 	// a single error, rather than failing on the first — otherwise a tool with

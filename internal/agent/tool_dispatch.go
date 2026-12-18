@@ -45,6 +45,7 @@ func (a *Agent) toolBlockGuards() []toolBlockGuard {
 	return []toolBlockGuard{
 		{shellCutoverBlockPrefix, a.shouldBlockForShellCutover},
 		{shellGateBlockPrefix, a.shouldBlockForShellReach},
+		{requestGateBlockPrefix, a.shouldBlockForRequestReach},
 		{"⛔ ACTIVITY POLICY BLOCKED TOOL — ", a.shouldBlockForActivityPolicy},
 		{"⛔ PHASE RESTRICTION BLOCKED TOOL — ", a.shouldBlockForPhaseRestriction},
 		{"⛔ AUTH PREREQUISITE GUARD BLOCKED TOOL — ", a.shouldBlockForMissingAuthPrerequisites},
@@ -55,8 +56,8 @@ func (a *Agent) toolBlockGuards() []toolBlockGuard {
 
 // firstToolBlockReason returns the block message (guard prefix + reason) from the
 // first guard that refuses (name, args), and whether any guard blocked. It has NO
-// side effects, the shell gate's audit trail included: that is written by
-// guardToolCall, once the whole chain has decided. A caller that wants the
+// side effects, the shell and request gates' audit trail included: that is
+// written by guardToolCall, once the whole chain has decided. A caller that wants the
 // consecutive-blocked-call streak updated (the main dispatch loop does this once
 // per tool call) appends noteBlockedToolCall itself. batch_exec checks many
 // sub-commands in one tool call, so it must NOT bump that per-call streak counter

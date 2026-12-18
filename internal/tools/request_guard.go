@@ -83,6 +83,31 @@ func (r *Registry) DialGuard() DialGuard {
 	return r.dialGuard
 }
 
+// DestinationGuard reports why the scan's browser must not connect to
+// destination, the "host:port" a page asked for (a name or an address, exactly
+// as requested and before DNS resolution), or nil when it may. A DialGuard
+// sees addresses after resolution, so it cannot hold a policy on names; a
+// browser also chooses its own destinations (redirects, subresources, scripts,
+// links), so the URL a browser tool is called with says nothing about them.
+// The agent installs one to hold those connections to the engagement scope.
+type DestinationGuard func(destination string) error
+
+// SetDestinationGuard installs the guard the browser of this registry applies
+// to every destination a page asks for. A nil guard leaves them to the dial
+// guard alone.
+func (r *Registry) SetDestinationGuard(g DestinationGuard) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.destinationGuard = g
+}
+
+// DestinationGuard returns the guard installed with SetDestinationGuard, or nil.
+func (r *Registry) DestinationGuard() DestinationGuard {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.destinationGuard
+}
+
 // dialTimeout and dialKeepAlive match http.DefaultTransport's dialer.
 const (
 	dialTimeout   = 30 * time.Second
