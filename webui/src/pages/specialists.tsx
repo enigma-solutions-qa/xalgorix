@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useSpecialists, useTools } from "@/api/queries";
+import { modeTooltip } from "@/lib/execution-modes";
 import type { SpecialistProfile } from "@/types/api";
 
 // Specialist Assessments (P2.4): a browsable catalog of the 19 A–S disciplines
@@ -204,11 +205,7 @@ function SpecialistCard({
                 {p.execution_modes.map((m) => (
                   <span
                     key={m}
-                    title={
-                      m === "passive"
-                        ? "Backend-enforced floor"
-                        : "Agent-guided posture (not hard-enforced)"
-                    }
+                    title={modeTooltip(m)}
                     className={cn(
                       "rounded-sm border px-1 py-0.5 text-[10px]",
                       m === "passive"

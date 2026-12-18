@@ -213,7 +213,85 @@ const en: Dict = {
   "newScan.btn.saveForLater": "Save for later",
   "newScan.btn.startScan": "Start scan",
 
+  // Authorization section (New Scan, quick-scan dialog, specialist launcher).
+  // The server records it as the scan's engagement; see internal/web/scan_engagement.go.
+  "auth.title": "Authorization",
+  "auth.badge.required": "Required",
+  "auth.intro":
+    "Active, approval and attended modes act on the target, so their typed capabilities only run under a recorded authorization. Say who authorized this test and what that rests on. It is saved with the scan, and every capability call — run or refused — is written to the audit log.",
+  "auth.label.by": "Authorized by",
+  "auth.hint.by": "The person or team who authorized testing these targets. Up to 200 characters.",
+  "auth.placeholder.by": "e.g. Dana Ops, Head of Security",
+  "auth.label.ref": "Authorization reference",
+  "auth.hint.ref":
+    "The ticket, rules-of-engagement document or written approval this rests on. Up to 1000 characters.",
+  "auth.placeholder.ref": "e.g. RoE-2026-17 / CHG-4412, or a link to the written approval",
+  "auth.scope.title": "What this authorizes",
+  "auth.scope.exact":
+    "The scope is exactly the targets entered above, nothing else, and it cannot be widened after the scan starts. Any other host, port or domain is refused.",
+  "auth.scope.port":
+    "A port in a target pins the scope to that port: juice-shop:3000 does not cover juice-shop:8080. Leave the port off to cover that host on every port.",
+  "auth.scope.wildcard":
+    "A Wildcard scan also covers the target's root domain and its subdomains.",
+  "auth.scope.domain":
+    "Outside Single target mode, a bare domain such as example.com also covers its subdomains.",
+  "auth.scope.covers": "Covers",
+  "auth.scope.portOnly": "port {port} only",
+  "auth.scope.more": "+{n} more",
+  "auth.passive":
+    "Passive scans need no authorization: in passive mode nothing is sent to the target.",
+  "auth.floor":
+    "Testing phases is set to Passive only, so this scan stays passive whatever the execution mode says. No authorization is needed and none is sent.",
+  "auth.saved":
+    "Save for later keeps no authorization. A saved scan that is started later runs without one, so its active, approval and attended capabilities are refused. Start the scan from here with the authorization instead.",
+  "auth.counter": "{used}/{max}",
+
+  // Execution-mode honesty (what is enforced and what is not)
+  "modes.passive":
+    "Passive is a hard floor: nothing that touches the target runs, and no authorization is needed.",
+  "modes.gated":
+    "Active, approval and attended are enforced for the typed capabilities only. Each needs a recorded authorization with the target in scope, mutating ones wait for your approval, and intrusive ones also need attended mode with you present.",
+  "modes.shell":
+    "Not covered: the free-form shell. Unless an administrator withholds it from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), it still follows only the agent's instructions and the legacy scope guard, so these modes are hard limits on the typed tools, not on everything the agent can run.",
+  "modes.default":
+    "Profile default sends no authorization, so typed capabilities that are not passive are refused. Choose active, approval or attended to authorize the scan.",
+  "modes.default.noauth":
+    "Profile default sends no authorization, so typed capabilities that are not passive are refused when the scan runs.",
+  "modes.badge.passive": "Hard floor: nothing that touches the target runs",
+  "modes.badge.other":
+    "Typed capabilities need an authorization, scope and (for held actions) your approval; the free-form shell is still agent-guided only",
+  "modes.option.passive": "hard floor",
+  "modes.option.other": "typed tools gated, shell agent-guided",
+
+  // Approvals panel (pending operator approvals for held capabilities)
+  "approvals.title": "Waiting for your approval",
+  "approvals.count.one": "1 action is on hold",
+  "approvals.count.many": "{n} actions are on hold",
+  "approvals.hint":
+    "A scan asked to do something that can change the target. It stays on hold until you decide. Approval covers exactly this capability on exactly this target for this scan, and the scan's agent then has to repeat the call for it to run.",
+  "approvals.ended":
+    "This scan has ended, so nothing is waiting on this request any more. Deny it to clear it from the list.",
+  "approvals.show": "Show",
+  "approvals.hide": "Hide",
+  "approvals.approve": "Approve",
+  "approvals.deny": "Deny",
+  "approvals.field.target": "Target",
+  "approvals.field.why": "Why it is held",
+  "approvals.field.scan": "Scan",
+  "approvals.field.capability": "Capability",
+  "approvals.waiting": "waiting {age}",
+  "approvals.confirm.approve.title": "Approve {tool}?",
+  "approvals.confirm.approve.body":
+    "{tool} ({effect}) may act on {target}.\nThis covers exactly this capability on exactly this target for this scan. The scan's agent still has to repeat the call for it to run. A decision cannot be changed afterwards.",
+  "approvals.confirm.deny.title": "Deny {tool}?",
+  "approvals.confirm.deny.body":
+    "{tool} stays refused on {target} for this scan.\nA decision cannot be changed afterwards. If the agent asks again, a new request will appear here.",
+  "approvals.toast.approved": "Approved. The scan can repeat the call now.",
+  "approvals.toast.denied": "Denied. If the agent asks again, a new request will appear here.",
+
   // Schedules page
+  "schedules.authorization.note":
+    "A schedule cannot hold an authorization yet, so each scheduled run starts without one: its active, approval and attended typed capabilities are refused. Only passive capabilities work from a schedule. To run active testing, start the scan from New Scan with the authorization filled in.",
   "schedules.title": "Schedules",
   "schedules.subtitle": "Manage automated recurring scans running on configured intervals.",
   "schedules.new": "New schedule",

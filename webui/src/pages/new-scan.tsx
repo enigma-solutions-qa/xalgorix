@@ -29,13 +29,24 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { PHASES } from "@/components/phase-progress";
-import { api } from "@/api/client";
+import { api, serverErrorText } from "@/api/client";
 import { useAuthProfiles, useLLMSettings, useProviders, useSpecialists, useStartScan } from "@/api/queries";
 import { cn } from "@/lib/utils";
 import {
   SpecialistSelect,
   type SpecialistSelection,
 } from "@/components/specialist-select";
+import {
+  AuthorizationFields,
+  authorizationFieldId,
+  type AuthorizationError,
+} from "@/components/authorization-fields";
+import {
+  EMPTY_AUTHORIZATION,
+  authorizationForLaunch,
+  modeNeedsAuthorization,
+  type AuthorizationDraft,
+} from "@/lib/authorization";
 import type { LoginConfig, SpecialistProfile } from "@/types/api";
 
 // loginConfig builds a credential-login payload from the form fields, or
@@ -160,6 +171,10 @@ export default function NewScanPage() {
   const [loginUserB, setLoginUserB] = useState("");
   const [loginPassB, setLoginPassB] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Authorization for active / approval / attended modes (sent as
+  // `authorization` on POST /api/scan; the server records it as the engagement).
+  const [authDraft, setAuthDraft] = useState<AuthorizationDraft>(EMPTY_AUTHORIZATION);
+  const [authError, setAuthError] = useState<AuthorizationError | null>(null);
 
   const targets = useMemo(
     () =>
@@ -169,6 +184,13 @@ export default function NewScanPage() {
         .filter(Boolean),
     [targetsText],
   );
+
+  // The Authorization section is for the modes that act on the target. "Testing
+  // phases: Passive only" floors the scan at passive whatever the mode says, so
+  // then there is nothing to authorize and nothing is sent.
+  const authSection = modeNeedsAuthorization(specialistSel.specialist_mode);
+  const passiveFloor = scanIntensity === "passive";
+  const authApplies = authSection && !passiveFloor;
 
   // Profile picker source. Profiles drive the picker; the catalog
   // (separate query) supplies the human-readable displayName per
@@ -265,6 +287,24 @@ export default function NewScanPage() {
       setError("At least one target is required.");
       return;
     }
+    // Authorization: validate it the way the server will, and never send one
+    // with a saved scan (the server answers 400: a saved scan carries none).
+    const launch = authorizationForLaunch({
+      applies: authApplies,
+      draft: authDraft,
+      saveOnly,
+    });
+    if (!launch.ok) {
+      setAuthError({ field: launch.field, message: launch.message });
+      setError(launch.message);
+      if (launch.field) {
+        document
+          .getElementById(authorizationFieldId("scan-auth", launch.field))
+          ?.focus();
+      }
+      return;
+    }
+    setAuthError(null);
     try {
       const res = await startScan.mutateAsync({
         targets,
@@ -288,6 +328,7 @@ export default function NewScanPage() {
         target_auth_b: targetAuthB.trim() || undefined,
         target_login: loginConfig(loginUrlA, loginUserA, loginPassA),
         target_login_b: loginConfig(loginUrlB, loginUserB, loginPassB),
+        authorization: launch.authorization,
         save_only: saveOnly || undefined,
       });
       const id =
@@ -296,13 +337,16 @@ export default function NewScanPage() {
       if (id) nav(`/scans/${id}`);
       else nav("/scans");
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : saveOnly
-            ? "Failed to save scan"
-            : "Failed to start scan",
+      // Show the server's own words (a 400 names exactly what to fix), not the
+      // "HTTP 400 Bad Request:" envelope.
+      const text = serverErrorText(
+        err,
+        saveOnly ? "Failed to save scan" : "Failed to start scan",
       );
+      setError(text);
+      if (authApplies && /^authorization\b/i.test(text)) {
+        setAuthError({ field: null, message: text });
+      }
     }
   }
 
@@ -326,7 +370,7 @@ export default function NewScanPage() {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground text-pretty">
           {scopedProfiles.length
-            ? "Launch a scoped assessment for the discipline below. These options configure the engagement; the agent's scope and safety restrictions stay enforced by the backend."
+            ? "Launch a scoped assessment for the discipline below. These options configure the engagement. The typed capabilities run under the execution mode and authorization you set; the free-form shell is still guided by the agent's instructions and the legacy scope guard."
             : "Configure target, scope, and methodology phases. Enigma Security orchestrates recon and active probes, then synthesizes findings with the agent."}
         </p>
       </div>
@@ -346,8 +390,8 @@ export default function NewScanPage() {
                       key={m}
                       title={
                         m === "passive"
-                          ? "Backend-enforced floor"
-                          : "Agent-guided posture (not hard-enforced)"
+                          ? t("modes.badge.passive")
+                          : t("modes.badge.other")
                       }
                       className={cn(
                         "rounded-sm border px-1 py-0.5 text-[10px]",
@@ -1004,8 +1048,10 @@ export default function NewScanPage() {
             <p className="text-[11px] text-muted-foreground">
               Pick the penetration-testing discipline(s) that guide the agent, or
               let it auto-detect from your instruction. Selection shapes the
-              agent's system prompt and preferred skills — scope and safety stay
-              enforced by the backend.
+              agent&apos;s system prompt and preferred skills. The execution mode
+              below decides what its typed capabilities may do; the free-form
+              shell is still guided only by the agent&apos;s instructions and the
+              legacy scope guard.
             </p>
             <SpecialistSelect
               value={specialistSel}
@@ -1016,8 +1062,29 @@ export default function NewScanPage() {
           </CardContent>
         </Card>
 
+        {authSection && (
+          <AuthorizationFields
+            idPrefix="scan-auth"
+            mode={specialistSel.specialist_mode}
+            targets={targets}
+            scanMode={scanMode}
+            passiveFloor={passiveFloor}
+            showSavedNote
+            value={authDraft}
+            onChange={(next) => {
+              setAuthDraft(next);
+              setAuthError(null);
+              setError(null);
+            }}
+            error={authError}
+          />
+        )}
+
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div
+            role="alert"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
             {error}
           </div>
         )}
