@@ -374,10 +374,10 @@ export interface ScanRequest {
   // non-empty the backend validates + uses them (manual/multi); when empty it
   // auto-classifies instruction+target. specialist_mode is the execution mode
   // applied to all selected profiles; empty = each profile's own default.
-  // "passive" is a hard floor. active/approval/attended are enforced for the
-  // typed capabilities only — they run solely under a recorded `authorization`
-  // with the target in scope (mutating ones wait for an operator approval);
-  // the free-form shell stays agent-guided. Mirrors
+  // "passive" is a hard floor. In active/approval/attended a specialist scan's
+  // typed capabilities, shell commands, HTTP requests and browser reach the
+  // target solely under a recorded `authorization` with the target in scope
+  // (typed capabilities that change it also wait for an operator approval). Mirrors
   // ScanRequest.Specialists/SpecialistMode, already wired into scan execution.
   specialists?: string[];
   specialist_mode?: SpecialistExecutionMode | "";
@@ -397,9 +397,11 @@ export interface ScanRequest {
   // The recorded authorization for this scan: who authorized it and the ticket /
   // rules-of-engagement / written approval behind it. The server persists an
   // active engagement scoped to exactly the targets above and binds the scan to
-  // it; without one the scan runs, but every typed capability that is not purely
-  // passive and read-only is refused at execution. Not accepted with save_only
-  // (400): a saved scan carries none. Mirrors ScanRequest.Authorization.
+  // it; without one a specialist scan still runs, but every typed capability
+  // that is not purely passive and read-only, every shell command that can reach
+  // a target, and every HTTP request and browser call is refused at execution.
+  // Not accepted with save_only (400): a saved scan carries none. Mirrors
+  // ScanRequest.Authorization.
   authorization?: ScanAuthorization;
 }
 
@@ -479,11 +481,13 @@ export interface WirelessInventory {
 
 // SpecialistExecutionMode is an operator-selectable execution posture. "passive"
 // is a hard backend floor (agent.WithSpecialists forces passive scan intensity).
-// "active"/"approval"/"attended" are enforced for the typed capabilities only:
-// each needs a recorded authorization with the target in scope, held ones need an
-// operator approval, intrusive ones also need attended mode. They are NOT a
-// control on the free-form shell (terminal_execute), which stays agent-guided —
-// never present these modes as fully hard-enforced. The `enforced` flag from
+// In "active"/"approval"/"attended" three backend gates hold a specialist scan's
+// typed capabilities, shell commands, and HTTP requests and browser to a recorded
+// authorization with the target in scope. Typed capabilities that change the
+// target also need an operator approval, intrusive ones attended mode. The shell
+// and request gates read the command or URL text (not a sandbox) and hold nothing
+// for approval, and a scan with no specialist is under none of them — so never
+// present these modes as fully hard-enforced. The `enforced` flag from
 // /api/specialists is true only for passive and is unchanged on purpose.
 export type SpecialistExecutionMode = "passive" | "active" | "approval" | "attended";
 

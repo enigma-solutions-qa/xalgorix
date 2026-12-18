@@ -198,14 +198,59 @@ func (a *Agent) auditShellVerdicts(toolName string, toolArgs map[string]string, 
 	}
 }
 
+// auditShellCutoverRefusal records a shell call the capability cutover refused.
+// The cutover guard runs before the shell gate, so the gate never judges such a
+// call and would leave no trace of it, yet under the cutover that refusal is
+// the one every shell attempt gets. The record is the gate's own kind
+// (shell.exec or shell.python, refused, not executed). The gate's analyzer reads
+// the command only to name its destination in the record: the verdict is the
+// cutover's, whatever the analyzer would have said. As for the gate itself, a
+// passive scan keeps its own floor and nothing is written.
+func (a *Agent) auditShellCutoverRefusal(toolName string, toolArgs map[string]string, why string) {
+	if !a.shellGateArmed() || a.shellGatePassiveNow() {
+		return
+	}
+	tool := strings.ToLower(strings.TrimSpace(toolName))
+	var texts []string
+	var read func(string) shellgate.Result
+	switch tool {
+	case "terminal_execute":
+		texts, read = shellTexts(toolArgs, "command"), shellgate.Analyze
+	case "batch_exec":
+		// Refused as a whole, before its sub-commands are split out: one
+		// record that carries the batch as it was written.
+		texts = shellTexts(toolArgs, "commands")
+	case "python_action":
+		texts, read = shellTexts(toolArgs, "code", "script"), shellgate.AnalyzePython
+	default:
+		return
+	}
+	enf := a.shellGateEnforcement()
+	contextID := ""
+	if a.scanCtx != nil {
+		contextID = a.scanCtx.ID
+	}
+	for _, t := range texts {
+		var v enforce.ShellVerdict
+		if read != nil {
+			v = enf.JudgeShell(tool, read(t))
+		}
+		v.Allowed, v.Audited, v.Reason = false, true, why
+		enf.AuditShell(tool, t, contextID, v)
+	}
+}
+
 // guardToolCall is the tool-block chain plus the audit of the shell and request
 // gates' refusals: the single entry point the dispatch loop and batch_exec use. A
 // refusal is final, so it is recorded here. A call another guard refused is not
 // recorded (the gate did not judge it to the end, and that guard's own refusal is
-// what the model sees).
+// what the model sees), with one exception: the capability cutover's refusal of
+// a shell call, which stands in for the gate's whenever the cutover is on.
 func (a *Agent) guardToolCall(toolName string, toolArgs map[string]string) (string, bool) {
 	reason, blocked := a.firstToolBlockReason(toolName, toolArgs)
 	switch {
+	case blocked && strings.HasPrefix(reason, shellCutoverBlockPrefix):
+		a.auditShellCutoverRefusal(toolName, toolArgs, strings.TrimPrefix(reason, shellCutoverBlockPrefix))
 	case blocked && strings.HasPrefix(reason, shellGateBlockPrefix):
 		a.auditShellVerdicts(toolName, toolArgs, true)
 	case blocked && strings.HasPrefix(reason, requestGateBlockPrefix):

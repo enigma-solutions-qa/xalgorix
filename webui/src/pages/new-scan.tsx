@@ -370,7 +370,7 @@ export default function NewScanPage() {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground text-pretty">
           {scopedProfiles.length
-            ? "Launch a scoped assessment for the discipline below. These options configure the engagement. The typed capabilities run under the execution mode and authorization you set; the free-form shell is still guided by the agent's instructions and the legacy scope guard."
+            ? "Launch a scoped assessment for the discipline below. These options configure the engagement. In the active, approval and attended modes the agent's tools reach the target only under the authorization you record: typed capabilities, shell commands, HTTP requests and the browser are all held to it and to its scope."
             : "Configure target, scope, and methodology phases. Enigma Security orchestrates recon and active probes, then synthesizes findings with the agent."}
         </p>
       </div>
@@ -1049,9 +1049,10 @@ export default function NewScanPage() {
               Pick the penetration-testing discipline(s) that guide the agent, or
               let it auto-detect from your instruction. Selection shapes the
               agent&apos;s system prompt and preferred skills. The execution mode
-              below decides what its typed capabilities may do; the free-form
-              shell is still guided only by the agent&apos;s instructions and the
-              legacy scope guard.
+              below decides what the scan may do to the target: outside passive,
+              its typed capabilities, shell commands, HTTP requests and browser
+              all need the authorization. A scan that ends up with no discipline
+              is not held to these checks.
             </p>
             <SpecialistSelect
               value={specialistSel}

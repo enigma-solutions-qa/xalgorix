@@ -252,7 +252,8 @@ export function SpecialistSelect({
         </Select>
         {/* What each mode really enforces — and what it does not. The `enforced`
             flag from /api/specialists is true only for passive and stays that way
-            on purpose; the typed-capability gate does the rest (see modes.* copy). */}
+            on purpose; the typed-capability, shell and request gates do the rest,
+            within the limits modes.limits states (see modes.* copy). */}
         <div
           className="flex items-start gap-1.5 text-[10px] text-muted-foreground"
           data-testid="mode-enforcement-copy"
@@ -261,7 +262,7 @@ export function SpecialistSelect({
           <div className="space-y-1">
             <p>{t("modes.passive")}</p>
             <p>{t("modes.gated")}</p>
-            <p>{t("modes.shell")}</p>
+            <p>{t("modes.limits")}</p>
             {!value.specialist_mode && (
               <p>{t(authorizationAvailable ? "modes.default" : "modes.default.noauth")}</p>
             )}

@@ -207,6 +207,12 @@ export function AuthorizationFields({
                 {t("auth.scope.domain")}
               </p>
             ) : null}
+            <p
+              className="text-[11px] text-muted-foreground text-pretty"
+              data-testid="authorization-browser-scope"
+            >
+              {t("auth.scope.browser")}
+            </p>
             <p className="text-[11px] text-muted-foreground text-pretty">{t("auth.passive")}</p>
           </div>
 

@@ -668,9 +668,9 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
           <p className="text-[11px] text-muted-foreground">
             Starts a scan scoped to this discipline and opens its live view. The
             agent runs the discipline&apos;s tools. In the active, approval and
-            attended postures the typed capabilities run only under the
-            authorization above; the free-form shell is still guided only by the
-            agent&apos;s instructions and the legacy scope guard.
+            attended postures they reach the target only under the authorization
+            above: typed capabilities, shell commands, HTTP requests and the
+            browser are all held to it and to its scope.
           </p>
         </CardContent>
       </Card>

@@ -218,7 +218,7 @@ const en: Dict = {
   "auth.title": "Authorization",
   "auth.badge.required": "Required",
   "auth.intro":
-    "Active, approval and attended modes act on the target, so their typed capabilities only run under a recorded authorization. Say who authorized this test and what that rests on. It is saved with the scan, and every capability call — run or refused — is written to the audit log.",
+    "Active, approval and attended modes act on the target, so no tool the scan's agent calls may reach it without a recorded authorization: not a typed capability, not a shell command, not an HTTP request, not the browser. Say who authorized this test and what that rests on. It is saved with the scan, and every call that reaches for the target, run or refused, is written to the audit log.",
   "auth.label.by": "Authorized by",
   "auth.hint.by": "The person or team who authorized testing these targets. Up to 200 characters.",
   "auth.placeholder.by": "e.g. Dana Ops, Head of Security",
@@ -235,33 +235,35 @@ const en: Dict = {
     "A Wildcard scan also covers the target's root domain and its subdomains.",
   "auth.scope.domain":
     "Outside Single target mode, a bare domain such as example.com also covers its subdomains.",
+  "auth.scope.browser":
+    "The scan's browser is held to the same scope, so a page loads only from these hosts. Whatever it pulls from another host (a CDN script or font, an analytics tag, a third-party sign-in page) is refused unless that host is also a target. Add a host as a target only if you are authorized to test it: a target can be attacked, not just loaded.",
   "auth.scope.covers": "Covers",
   "auth.scope.portOnly": "port {port} only",
   "auth.scope.more": "+{n} more",
   "auth.passive":
-    "Passive scans need no authorization: in passive mode nothing is sent to the target.",
+    "Passive scans need no authorization: in passive mode the agent's tools send nothing to the target.",
   "auth.floor":
     "Testing phases is set to Passive only, so this scan stays passive whatever the execution mode says. No authorization is needed and none is sent.",
   "auth.saved":
-    "Save for later keeps no authorization. A saved scan that is started later runs without one, so its active, approval and attended capabilities are refused. Start the scan from here with the authorization instead.",
+    "Save for later keeps no authorization. A saved scan that is started later runs without one, so in active, approval and attended modes none of its tools can reach the target. Start the scan from here with the authorization instead.",
   "auth.counter": "{used}/{max}",
 
   // Execution-mode honesty (what is enforced and what is not)
   "modes.passive":
     "Passive is a hard floor: nothing that touches the target runs, and no authorization is needed.",
   "modes.gated":
-    "Active, approval and attended are enforced for the typed capabilities only. Each needs a recorded authorization with the target in scope, mutating ones wait for your approval, and intrusive ones also need attended mode with you present.",
-  "modes.shell":
-    "Not covered: the free-form shell. Unless an administrator withholds it from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), it still follows only the agent's instructions and the legacy scope guard, so these modes are hard limits on the typed tools, not on everything the agent can run.",
+    "Active, approval and attended are enforced on the tools a specialist scan's agent uses to reach the target: typed capabilities, shell commands, HTTP requests and the browser. Each needs a recorded authorization with the target in scope. Typed capabilities that change the target also wait for your approval, and intrusive ones need attended mode with you present. Where an administrator withholds the shell from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), a discipline with typed capabilities gets no shell at all, whatever the authorization.",
+  "modes.limits":
+    "Limits: the shell and request checks read the text of the command or URL. They are not a sandbox, so in an authorized scan a script file, or a program the check does not recognize, can still reach a host outside the scope. Shell commands and HTTP requests are not held for approval or attended mode (radio tools in the shell do need you present). A scan that runs with no discipline is outside these checks.",
   "modes.default":
-    "Profile default sends no authorization, so typed capabilities that are not passive are refused. Choose active, approval or attended to authorize the scan.",
+    "Profile default sends no authorization, so a specialist scan's tools cannot reach the target: typed capabilities, shell commands, HTTP requests and the browser are refused, while passive lookups, notes and local file work still run. Choose active, approval or attended to authorize the scan.",
   "modes.default.noauth":
-    "Profile default sends no authorization, so typed capabilities that are not passive are refused when the scan runs.",
+    "Profile default sends no authorization, so a specialist scan's tools cannot reach the target when it runs: typed capabilities, shell commands, HTTP requests and the browser are refused.",
   "modes.badge.passive": "Hard floor: nothing that touches the target runs",
   "modes.badge.other":
-    "Typed capabilities need an authorization, scope and (for held actions) your approval; the free-form shell is still agent-guided only",
+    "Typed capabilities, shell commands, HTTP requests and the browser need a recorded authorization with the target in scope; typed capabilities that change the target also wait for your approval",
   "modes.option.passive": "hard floor",
-  "modes.option.other": "typed tools gated, shell agent-guided",
+  "modes.option.other": "authorization and scope required",
 
   // Approvals panel (pending operator approvals for held capabilities)
   "approvals.title": "Waiting for your approval",
@@ -291,7 +293,7 @@ const en: Dict = {
 
   // Schedules page
   "schedules.authorization.note":
-    "A schedule cannot hold an authorization yet, so each scheduled run starts without one: its active, approval and attended typed capabilities are refused. Only passive capabilities work from a schedule. To run active testing, start the scan from New Scan with the authorization filled in.",
+    "A schedule cannot hold an authorization yet, so each scheduled run starts without one. In active, approval and attended modes a specialist scan's tools then cannot reach the target: typed capabilities, shell commands, HTTP requests and the browser are refused. Passive work still runs from a schedule. To run active testing, start the scan from New Scan with the authorization filled in.",
   "schedules.title": "Schedules",
   "schedules.subtitle": "Manage automated recurring scans running on configured intervals.",
   "schedules.new": "New schedule",

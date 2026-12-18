@@ -1,0 +1,77 @@
+// The execution-mode and authorization copy states what the backend enforces.
+// These tests pin the claims that must stay true to the three gates (typed
+// capabilities, shell, request tools) and catch a key a component asks for
+// that the English dictionary does not have.
+//   npm test            (node:22, type stripping)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { translations } from "../src/i18n/translations.ts";
+
+const en = translations.en;
+const SRC = join(import.meta.dirname, "..", "src");
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...sourceFiles(p));
+    else if (/\.tsx?$/.test(name) && !p.endsWith(join("i18n", "translations.ts"))) out.push(p);
+  }
+  return out;
+}
+
+test("every modes.* and auth.* key a component asks for exists in English", () => {
+  const asked = new Set<string>();
+  // Both the hook form t("key") and the plain translate(lang, "key") form, and
+  // keys picked by a ternary: any quoted modes.* / auth.* literal counts.
+  const keyRe = /"((?:modes|auth)\.[A-Za-z0-9_.]+)"/g;
+  for (const file of sourceFiles(SRC)) {
+    const text = readFileSync(file, "utf8");
+    for (const m of text.matchAll(keyRe)) asked.add(m[1]);
+  }
+  assert.ok(asked.has("modes.limits"), "the mode selector should render modes.limits");
+  assert.ok(asked.has("auth.scope.browser"), "the authorization card should render auth.scope.browser");
+  const missing = [...asked].filter((k) => !(k in en)).sort();
+  assert.deepEqual(missing, [], "keys used in components but missing from the English dictionary");
+});
+
+test("the retired shell-only caveat is gone and nothing calls the shell agent-guided", () => {
+  assert.equal("modes.shell" in en, false, "modes.shell was replaced by modes.limits");
+  for (const [key, text] of Object.entries(en)) {
+    assert.doesNotMatch(text, /agent-guided|agent guided/i, `${key} still calls a tool agent-guided`);
+    assert.doesNotMatch(
+      text,
+      /agent's instructions and the legacy scope guard/i,
+      `${key} still says the shell follows only the agent's instructions`,
+    );
+  }
+});
+
+test("the gated-mode copy names every door the gates hold", () => {
+  for (const key of ["modes.gated", "modes.badge.other", "modes.default", "auth.intro"]) {
+    const text = en[key].toLowerCase();
+    for (const door of ["typed capabilit", "shell command", "http request", "browser"]) {
+      assert.ok(text.includes(door), `${key} should mention "${door}"`);
+    }
+  }
+  assert.match(en["modes.gated"], /recorded authorization with the target in scope/);
+});
+
+test("the limits copy does not claim more than the gates do", () => {
+  const limits = en["modes.limits"];
+  assert.match(limits, /not a sandbox/, "the shell and request checks read text");
+  assert.match(limits, /not held for approval/, "no approval step for shell commands or requests");
+  assert.match(limits, /no discipline/, "scans without a specialist are outside the gates");
+  for (const key of ["modes.gated", "modes.badge.other", "modes.option.other"]) {
+    assert.doesNotMatch(en[key], /hard-enforced|fully enforced/i, `${key} overstates the gates`);
+  }
+});
+
+test("the authorization card tells the operator the browser is held to the scope", () => {
+  const text = en["auth.scope.browser"];
+  assert.match(text, /browser/);
+  assert.match(text, /refused unless that host is also a target/);
+  assert.match(text, /authorized to test it/, "naming a host as a target makes it attackable");
+});
