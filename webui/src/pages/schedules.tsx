@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useI18n } from "@/i18n";
+import { modeNeedsAuthorization } from "@/lib/authorization";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { useConfirm } from "@/components/ui/confirm";
@@ -768,7 +769,16 @@ export default function SchedulesPage() {
                 onChange={setSpecialistSel}
                 instruction={instruction}
                 target={targetsText}
+                authorizationAvailable={false}
               />
+              {modeNeedsAuthorization(specialistSel.specialist_mode) && (
+                <p
+                  data-testid="schedule-authorization-note"
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 text-pretty"
+                >
+                  {t("schedules.authorization.note")}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

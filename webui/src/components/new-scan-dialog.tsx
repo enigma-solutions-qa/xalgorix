@@ -19,10 +19,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useStartScan } from "@/api/queries";
+import { serverErrorText } from "@/api/client";
 import {
   SpecialistSelect,
   type SpecialistSelection,
 } from "@/components/specialist-select";
+import {
+  AuthorizationFields,
+  authorizationFieldId,
+  type AuthorizationError,
+} from "@/components/authorization-fields";
+import {
+  EMPTY_AUTHORIZATION,
+  authorizationForLaunch,
+  modeNeedsAuthorization,
+  type AuthorizationDraft,
+} from "@/lib/authorization";
 
 type ActivityMode = "active" | "passive";
 
@@ -45,7 +57,14 @@ export default function NewScanDialog({
   });
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Authorization for active / approval / attended modes (see lib/authorization).
+  const [authDraft, setAuthDraft] = useState<AuthorizationDraft>(EMPTY_AUTHORIZATION);
+  const [authError, setAuthError] = useState<AuthorizationError | null>(null);
   const mutation = useStartScan();
+
+  const authSection = modeNeedsAuthorization(specialistSel.specialist_mode);
+  const passiveFloor = scanIntensity === "passive";
+  const authApplies = authSection && !passiveFloor;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -58,6 +77,22 @@ export default function NewScanDialog({
       setError("Provide at least one target.");
       return;
     }
+    const launch = authorizationForLaunch({
+      applies: authApplies,
+      draft: authDraft,
+      saveOnly: false,
+    });
+    if (!launch.ok) {
+      setAuthError({ field: launch.field, message: launch.message });
+      setError(launch.message);
+      if (launch.field) {
+        document
+          .getElementById(authorizationFieldId("dialog-auth", launch.field))
+          ?.focus();
+      }
+      return;
+    }
+    setAuthError(null);
     try {
       const res = await mutation.mutateAsync({
         targets: list,
@@ -70,6 +105,7 @@ export default function NewScanDialog({
           : undefined,
         specialist_mode: specialistSel.specialist_mode || undefined,
         name: name.trim() || undefined,
+        authorization: launch.authorization,
       });
       onOpenChange(false);
       setTargets("");
@@ -78,15 +114,20 @@ export default function NewScanDialog({
       setName("");
       setReconMode("active");
       setScanIntensity("active");
+      setAuthDraft(EMPTY_AUTHORIZATION);
       if (res?.instance_id) navigate(`/instances`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to start scan");
+      const text = serverErrorText(err, "Failed to start scan");
+      setError(text);
+      if (authApplies && /^authorization\b/i.test(text)) {
+        setAuthError({ field: null, message: text });
+      }
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New scan</DialogTitle>
           <DialogDescription>
@@ -193,8 +234,31 @@ export default function NewScanDialog({
               target={targets}
             />
           </div>
+          {authSection && (
+            <AuthorizationFields
+              compact
+              idPrefix="dialog-auth"
+              mode={specialistSel.specialist_mode}
+              targets={targets
+                .split(/[\n,]/)
+                .map((t) => t.trim())
+                .filter(Boolean)}
+              scanMode={scanMode}
+              passiveFloor={passiveFloor}
+              value={authDraft}
+              onChange={(next) => {
+                setAuthDraft(next);
+                setAuthError(null);
+                setError(null);
+              }}
+              error={authError}
+            />
+          )}
           {error && (
-            <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
               {error}
             </div>
           )}
