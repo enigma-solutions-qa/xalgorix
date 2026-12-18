@@ -292,6 +292,11 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	// is a backend floor applied in the agent; see agent.WithSpecialists.
 	if specIDs, specMode := resolveScanSpecialists(sess.specialists, sess.specialistMode, sess.instruction, sess.target); len(specIDs) > 0 {
 		agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
+		// Hard enforcement of authorization and scope for the typed capabilities this
+		// selection surfaces: the scan's engagement (resolved by instance id, so a
+		// resumed scan finds it), the approval queue and the audit log. A scan with
+		// no authorization is fail-closed: passive capabilities only.
+		agentOpts = append(agentOpts, agent.WithEnforcement(s.scanEnforcement(sess.instanceID)))
 	}
 	agnt := agent.NewAgent(sess.cfg, "EnigmaSecurityAgent", events, scopeguard.Config{
 		BindAddr:           s.cfg.BindAddr,

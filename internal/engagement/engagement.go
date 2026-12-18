@@ -68,6 +68,7 @@ type Engagement struct {
 	ScanIDs       []string       `json:"scan_ids,omitempty"` // the discipline runs that belong here
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
+	Origin        string         `json:"origin,omitempty"` // how the authorization was attested: "operator" (dashboard session) or "machine" (API token); audit only, grants nothing
 }
 
 // Authorized reports whether the engagement may run intrusive work: it needs a
@@ -75,6 +76,14 @@ type Engagement struct {
 // runtime should consult before allowing anything beyond read-only assessment.
 func (e *Engagement) Authorized() bool {
 	return e != nil && e.Authorization.Valid() && e.Scope.NonEmpty()
+}
+
+// Operational reports whether the engagement may be relied on AT EXECUTION TIME:
+// it is Active (not Draft, Completed or Aborted) and Authorized. Authorized alone
+// is not enough for the runtime — a completed or aborted engagement must stop
+// authorizing new work even though its record keeps its authorization.
+func (e *Engagement) Operational() bool {
+	return e != nil && e.Status == StatusActive && e.Authorized()
 }
 
 var (

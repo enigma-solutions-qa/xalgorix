@@ -91,12 +91,39 @@ func NewEngagementPolicy(readOnly []string, labSub map[string]string) Engagement
 // wires InScope to scopeguard and ApprovalGranted to the approval store; tests
 // supply fakes. All funcs are optional — a nil InScope skips the scope check, a
 // nil ApprovalGranted means "no approval on file".
+//
+// The live scan path does NOT rely on InScope: it wires Authority (engagement
+// authorization + scope), RequireAuthority (fail closed), PassiveOnly, Audit and
+// RequestApproval below, which together make the gate hard-enforcing. A nil
+// InScope is a skipped check — that is what made scope advisory before — so any
+// caller that must be fail-closed sets RequireAuthority.
 type EngagementCtx struct {
 	ContextID       string
 	Policy          EngagementPolicy
 	HumanPresent    bool
 	InScope         func(target string) bool
 	ApprovalGranted func(capID, target string) bool
+	// Authority, when non-nil, is consulted before every capability that needs
+	// authorization (see requiresAuthority): an authorized, active engagement and,
+	// for a capability with a target, a target inside its scope. A refusal is final.
+	Authority Authority
+	// RequireAuthority makes the gate fail CLOSED when no Authority is wired: a
+	// capability that needs authorization is refused instead of run unchecked. The
+	// live agent path always sets it. The zero value keeps the historical behaviour
+	// for harnesses that gate on InScope/ApprovalGranted alone.
+	RequireAuthority bool
+	// PassiveOnly floors the scan at passive: any capability that needs
+	// authorization is refused, whatever the engagement says. Only purely passive,
+	// read-only capabilities run. It mirrors the agent's passive activity floor.
+	PassiveOnly bool
+	// Audit, when non-nil, receives one AuditRecord per capability call — every
+	// verdict, refusals included — from Run.
+	Audit func(AuditRecord)
+	// RequestApproval, when non-nil, is called when the gate holds a capability for
+	// explicit approval (ActRequireApproval). It queues the request for an operator
+	// and returns a short note for the refusal reason ("approval request … queued").
+	// It never grants anything: approval is only ever read back via ApprovalGranted.
+	RequestApproval func(c *Capability, target, reason string) string
 	// HardwarePresent, when non-nil, reports whether a class of local hardware
 	// (e.g. "bluetooth", "wifi-monitor", "can") is attached and usable. A nil hook
 	// means presence is unknown here, so a hardware-dependent capability relies on
@@ -153,6 +180,29 @@ type Decision struct {
 // prerequisites first (can it even run), then scope (is the target allowed),
 // then effect-vs-policy (live-vs-lab), then mode (attendance/approval).
 func Decide(c *Capability, target string, ec EngagementCtx) Decision {
+	// 0. Authorization and the passive floor — before anything else, so a refusal
+	// for policy is never masked as a coverage gap (not_assessable) by an unmet
+	// prereq. Everything except a purely passive, read-only capability needs an
+	// authorized engagement, and a capability with a target needs that target
+	// inside the engagement's scope. Passive capabilities stay open: they send
+	// nothing to a target and change nothing.
+	if requiresAuthority(c) {
+		if ec.PassiveOnly {
+			return Decision{Action: ActRefuse, Target: target, Reason: PassiveRefusal(c)}
+		}
+		switch {
+		case ec.Authority != nil:
+			if ok, reason := ec.Authority.Authorize(c, target); !ok {
+				if reason == "" {
+					reason = "authorization refused for " + c.ToolName
+				}
+				return Decision{Action: ActRefuse, Target: target, Reason: reason}
+			}
+		case ec.RequireAuthority:
+			return Decision{Action: ActRefuse, Target: target, Reason: "no authorization source is wired for this scan, so " + c.ToolName + " is refused (fail-closed)"}
+		}
+	}
+
 	// 1. Prerequisites — an unmet, checkable prereq means the test cannot run.
 	for _, pr := range c.Prereqs {
 		if pr.Check == nil {

@@ -30,6 +30,12 @@ var reservedTopLevelNames = map[string]struct{}{
 	"auth-profiles.json.lock": {},
 	"llm_keys.json":           {},
 	".legacy-imported":        {},
+	// Scan authorization state: the engagement records that authorize a scan, the
+	// operator approval queue, and the append-only capability audit log. Deleting
+	// any of them would erase the very record of what was authorized and run.
+	"engagements":    {},
+	"approvals.json": {},
+	"audit":          {},
 }
 
 // reservedTopLevelEntry reports whether name is a Reserved_Entry: an exact

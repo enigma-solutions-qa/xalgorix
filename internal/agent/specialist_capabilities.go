@@ -3,6 +3,8 @@ package agent
 import (
 	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/capability/wire"
+	"github.com/xalgord/xalgorix/v4/internal/enforce"
+	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 	"github.com/xalgord/xalgorix/v4/internal/specialist"
 	"github.com/xalgord/xalgorix/v4/internal/tools"
 )
@@ -37,6 +39,13 @@ import (
 // present operator that attended mode exists to require.
 func (a *Agent) attendedHumanPresent() bool {
 	return !a.machineOrigin && a.specialistMode == string(specialist.ModeAttended)
+}
+
+// activityIsPassive reports whether the scan's activity policy is currently
+// floored at passive (a passive specialist mode, or a passive scan intensity set
+// by SetActivityPolicy). It is read at call time by the capability gate.
+func (a *Agent) activityIsPassive() bool {
+	return a.specialistModeIsPassive() || a.scanIntensity == activityModePassive
 }
 
 func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
@@ -92,14 +101,39 @@ func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {
 		// say so instead of letting the tools fail here. Other hardware kinds keep
 		// the "unknown, let the tool decide" behaviour of a nil hook.
 		HardwarePresent: func(kind string) bool { return kind != "bluetooth" },
-		// InScope is left unset deliberately: authorised scope is enforced
-		// downstream by the guarded terminal path and the dial guard (exactly as
-		// for terminal_execute today). The agent's IsLocalOrListener predicate is a
-		// local/SSRF check, not an authorised-scope check, so wiring it here would
-		// wrongly refuse legitimate remote targets.
+		// InScope stays unset: the legacy hook is a bare predicate whose nil value
+		// SKIPS the check, which is how authorised scope used to be advisory here.
+		// Scope and authorization are enforced by the Authority wired just below.
 	}
 
-	capability.RegisterProfile(reg, caps, ec, wire.NewTerminalExecutor())
+	// Hard enforcement. The scan's authorization context (engagement + scope,
+	// approval queue, audit sink) is wired into the gate so that anything that is
+	// not purely passive is refused AT EXECUTION unless the scan runs under an
+	// active, authorized engagement whose scope contains the target, and held
+	// capabilities need an operator approval. With no enforcement supplied the
+	// gate is fail-closed (deny-all for non-passive), never fail-open. Passive
+	// capabilities are never asked: passive recon stays open with no engagement.
+	enf := enforce.Enforcement{}
+	if a.enforcement != nil {
+		enf = *a.enforcement // a copy: the per-agent guards below must not leak into a shared instance
+	}
+	if enf.ScanID == "" && a.scanCtx != nil {
+		enf.ScanID = a.scanCtx.ID
+	}
+	if enf.LocalGuard == nil {
+		guard := a.localGuard
+		enf.LocalGuard = func(target string) bool { return scopeguard.IsLocalOrListener(guard, target) }
+	}
+	// The activity policy (scan intensity) is applied AFTER capabilities are
+	// registered, so read it at call time rather than capturing it here.
+	enf.Passive = a.activityIsPassive
+	ec = enf.Apply(ec, a.specialistModeIsPassive())
+
+	exec := a.capabilityExecutor
+	if exec == nil {
+		exec = wire.NewTerminalExecutor()
+	}
+	capability.RegisterProfile(reg, caps, ec, exec)
 
 	// Cutover (opt-in): now that the engagement reaches the target through typed
 	// capabilities, withhold terminal_execute from the model's schema. Merge with

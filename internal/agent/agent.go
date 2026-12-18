@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/attacksurface"
+	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/config"
+	"github.com/xalgord/xalgorix/v4/internal/enforce"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
 	"github.com/xalgord/xalgorix/v4/internal/safe"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
@@ -327,6 +329,15 @@ type Agent struct {
 	// attended mode exists to require. See registerSpecialistCapabilities and the
 	// equivalent !sess.machineOrigin guard on the Bluetooth web path.
 	machineOrigin bool
+	// enforcement is the scan's authorization context (engagement + scope,
+	// approval queue, audit sink) that registerSpecialistCapabilities wires into
+	// the typed capability gate. nil is the fail-closed default: no engagement,
+	// so every capability that needs authorization is refused. See WithEnforcement.
+	enforcement *enforce.Enforcement
+	// capabilityExecutor runs capability argv. nil (production) means the guarded
+	// terminal executor; tests inject a fake so the gate is exercised without
+	// executing anything.
+	capabilityExecutor capability.Executor
 	// shellCutover is set by registerSpecialistCapabilities when the operator
 	// opted into the capability cutover (cfg.SpecialistHideShell) AND typed
 	// capabilities were surfaced for this engagement. While true, the
@@ -405,6 +416,16 @@ func WithBenchmarkIsolation() AgentOption {
 // selected specialist mode. Default false (interactive operator).
 func WithMachineOrigin(machine bool) AgentOption {
 	return func(a *Agent) { a.machineOrigin = machine }
+}
+
+// WithEnforcement hands the agent the scan's authorization context. The typed
+// capability gate then refuses — at execution time, with an audited reason — any
+// capability that is not purely passive unless the scan runs under an active,
+// authorized engagement whose scope contains the target (and, for held
+// capabilities, an operator approval). Omitting it (or passing nil) is the
+// fail-closed default: only passive capabilities run.
+func WithEnforcement(e *enforce.Enforcement) AgentOption {
+	return func(a *Agent) { a.enforcement = e }
 }
 
 func WithSpecialists(ids []string, mode string) AgentOption {

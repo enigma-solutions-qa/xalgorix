@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/agent"
+	"github.com/xalgord/xalgorix/v4/internal/approval"
 	"github.com/xalgord/xalgorix/v4/internal/auth"
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
@@ -458,6 +459,11 @@ type ScanRequest struct {
 	// backend passive floor (see internal/specialist and agent.WithSpecialists).
 	Specialists    []string `json:"specialists,omitempty"`
 	SpecialistMode string   `json:"specialist_mode,omitempty"`
+	// Authorization records who authorized the test and the reference behind it.
+	// It is what lets the scan run active, approval or attended capabilities: it
+	// becomes an active engagement scoped to Targets (see scan_engagement.go).
+	// Without it the scan runs fail-closed — passive capabilities only.
+	Authorization *ScanAuthorization `json:"authorization,omitempty"`
 	// WirelessInterface names the radio adapter (e.g. "wlan0", "wlx00c0...") the
 	// Wi-Fi/Bluetooth specialist (discipline C) assesses. When set, the agent's
 	// radio tool commands (aircrack-ng, wifite, kismet, …) are routed to the
@@ -989,6 +995,8 @@ var dashboardRoutes = []string{
 	"/api/stop",
 	"/api/restart",
 	"/api/status",
+	"/api/approvals",
+	"/api/approvals/decide",
 	"/api/findings/summary",
 	"/api/findings",
 	"/api/findings/",
@@ -1063,6 +1071,10 @@ type Server struct {
 	// stub so the force path can be exercised without exec'ing the process.
 	forceRestartFn         func()
 	dataDir                string
+	// approvals is the operator approval queue for capabilities the gate holds
+	// for approval; opened lazily by approvalQueue() (see scan_engagement.go).
+	approvalsMu            sync.Mutex
+	approvals              *approval.Queue
 	currentScanDir         string
 	currentScanID          string
 	discordWebhook         string
@@ -1475,6 +1487,8 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/stop", s.handleStop)
 	mux.HandleFunc("/api/restart", s.handleRestart)
 	mux.HandleFunc("/api/status", s.handleStatus)
+	mux.HandleFunc("/api/approvals", s.handleApprovals)
+	mux.HandleFunc("/api/approvals/decide", s.handleApprovalDecide)
 	mux.HandleFunc("/api/findings/summary", s.handleFindingsSummary)
 	mux.HandleFunc("/api/findings", s.handleFindingsList)
 	// Read-only exploit-candidate lookup: GET /api/findings/{id}/exploit-candidates
@@ -2106,6 +2120,15 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	scanCfg := *s.cfg // shallow copy
 	applyScanLLMOverrides(&scanCfg, req)
 
+	// Authorization: validate it (400 on a malformed or unstorable one) and derive
+	// the engagement scope BEFORE anything is reserved. It is persisted below, once
+	// the scan has an instance id. No authorization means the scan runs fail-closed.
+	engPlan, engErr := planScanEngagement(req, &scanCfg)
+	if engErr != nil {
+		http.Error(w, engErr.Error(), http.StatusBadRequest)
+		return
+	}
+
 	// Save-only mode: create a persistent scan config without starting execution
 	if req.SaveOnly {
 		instanceID := randomSlug()
@@ -2236,6 +2259,19 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = strings.TrimSpace(req.Name) // propagate name to running scans too
 	req.InstanceID = instanceID
+	// Persist the scan's authorization before it can run (or retire a stale one
+	// under a reused dispatch id). If that fails the scan must NOT start: starting
+	// it would silently drop the authorization the operator supplied.
+	if err := s.commitScanEngagement(engPlan, instanceID); err != nil {
+		log.Printf("[scan] could not record the authorization for %s: %v", instanceID, err)
+		if abortErr := s.abortPendingDispatchSnapshot(instanceID, "engagement_persist_failed"); abortErr != nil {
+			log.Printf("[scan] failed to terminalize dispatch %s after engagement error: %v", instanceID, abortErr)
+		}
+		ownership.release()
+		s.releaseDispatchID(instanceID)
+		http.Error(w, "could not record the scan's authorization", http.StatusInternalServerError)
+		return
+	}
 	if err := s.saveQueueStateDurable(0, req); err != nil {
 		if abortErr := s.abortPendingDispatchSnapshot(instanceID, "queue_state_persist_failed"); abortErr != nil {
 			log.Printf("[scan] failed to terminalize dispatch %s after queue-state error: %v", instanceID, abortErr)
