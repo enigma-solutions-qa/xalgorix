@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { ErrorState } from "@/components/states";
 import { useTokenUsage } from "@/api/queries";
 import { useI18n } from "@/i18n";
+import { normalizeTokenUsage } from "@/lib/token-usage";
 import type {
   TokenAgentBreakdown,
   TokenDiagnostics,
@@ -265,7 +266,13 @@ export function TokenUsageTab({ scanId, running }: { scanId: string; running: bo
     );
   }
 
-  return <TokenUsageBody resp={data} filter={filter} setFilter={setFilter} />;
+  return (
+    <TokenUsageBody
+      resp={normalizeTokenUsage(data)}
+      filter={filter}
+      setFilter={setFilter}
+    />
+  );
 }
 
 function TokenUsageBody({
