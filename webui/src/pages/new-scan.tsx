@@ -1,5 +1,5 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n";
 import {
   ChevronLeft,
@@ -282,7 +282,13 @@ export default function NewScanPage() {
     await submitScan(false);
   }
 
+  // A second click or Enter can arrive before React has re-rendered the
+  // disabled button (isPending is state). This ref is set in the same tick as
+  // the first submit, so a double click sends one request and starts one scan.
+  const submitting = useRef(false);
+
   async function submitScan(saveOnly: boolean) {
+    if (submitting.current) return;
     setError(null);
     if (!targets.length) {
       setError("At least one target is required.");
@@ -306,6 +312,7 @@ export default function NewScanPage() {
       return;
     }
     setAuthError(null);
+    submitting.current = true;
     try {
       const res = await startScan.mutateAsync({
         targets,
@@ -349,6 +356,9 @@ export default function NewScanPage() {
       // page-dependency hosts goes to that field.
       const authRefusal = authApplies ? authorizationServerError(text) : null;
       if (authRefusal) setAuthError(authRefusal);
+    } finally {
+      // After a refusal the operator can correct the form and submit again.
+      submitting.current = false;
     }
   }
 
@@ -908,7 +918,7 @@ export default function NewScanPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {PHASES.map((p) => {
                 const active = selectedPhases.includes(p.id);
                 return (
@@ -917,7 +927,7 @@ export default function NewScanPage() {
                     key={p.id}
                     onClick={() => togglePhase(p.id)}
                     className={cn(
-                      "flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left text-xs transition-colors",
+                      "flex min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left text-xs transition-colors",
                       "hover:border-foreground/30",
                       active &&
                         "border-primary/70 bg-primary/5 text-foreground",

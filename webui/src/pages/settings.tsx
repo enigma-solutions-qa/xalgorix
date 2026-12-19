@@ -1475,6 +1475,17 @@ export default function SettingsPage() {
   );
 }
 
+// resolveModel maps a configured model name onto a discovered one, tolerating
+// Ollama's implicit ":latest" tag. Returns "" when nothing matches.
+function resolveModel(models: string[], value: string): string {
+  if (!value) return "";
+  if (models.includes(value)) return value;
+  const alt = value.endsWith(":latest")
+    ? value.slice(0, -":latest".length)
+    : `${value}:latest`;
+  return models.includes(alt) ? alt : "";
+}
+
 function CatalogModelField({
   provider,
   value,
@@ -1505,9 +1516,8 @@ function CatalogModelField({
         {
           onSuccess: (result) => {
             setDiscoveredModels(result.models);
-            if (result.models.length > 0 && !result.models.includes(value)) {
-              onChange(result.models[0]);
-            }
+            const match = resolveModel(result.models, value);
+            if (match && match !== value) onChange(match);
           },
         },
       );
@@ -1521,9 +1531,13 @@ function CatalogModelField({
     label: model,
     value: model,
   }));
-  const selected = options.some((option) => option.value === value)
-    ? value
-    : options[0]?.value;
+  // Never silently substitute: a configured model that discovery does not
+  // list stays selectable as an explicit option.
+  const resolved = resolveModel(models, value);
+  if (value && !resolved) {
+    options.unshift({ label: `${value} (configured)`, value });
+  }
+  const selected = resolved || value || options[0]?.value;
 
   return (
     <div className="space-y-2">
@@ -1594,9 +1608,8 @@ function CatalogModelField({
                   onSuccess: (result) => {
                     setDiscoveredModels(result.models);
                     setManualEntry(false);
-                    if (result.models.length > 0 && !result.models.includes(value)) {
-                      onChange(result.models[0]);
-                    }
+                    const match = resolveModel(result.models, value);
+                    if (match && match !== value) onChange(match);
                   },
                 },
               );

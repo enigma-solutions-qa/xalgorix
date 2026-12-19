@@ -282,6 +282,7 @@ export default function AssistantPage() {
                   onClick={() => void send()}
                   disabled={!draft.trim() || sending || !selected}
                   className="shrink-0"
+                  aria-label="Send message"
                 >
                   {sending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

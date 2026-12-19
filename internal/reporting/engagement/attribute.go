@@ -55,15 +55,17 @@ func kindFor(a attribution) Attribution {
 	}
 }
 
-// normalizeIdentity mirrors the canonical finding-identity normalisation used by
-// internal/tools/reporting.FindingIdentity (lower-cased, whitespace-collapsed,
-// over id + title + target + endpoint + method + cve). Kept as a tiny local
-// helper so this package does not pull in the live finding store; the rule is
-// intentionally identical so correlation agrees with the store's dedup.
+// normalizeIdentity is the canonical finding identity used for de-duplication
+// and for retest matching: lower-cased, whitespace-collapsed title + target +
+// endpoint + method + cve. The finding ID is deliberately NOT part of it: IDs
+// ("XALG-1", "XALG-2", …) are assigned sequentially per scan, so the same
+// weakness found again in a retest carries a different ID, and two different
+// weaknesses in two scans can share one. Matching on the ID reported a
+// persisting finding as "not reproduced" and mislabelled unrelated findings.
 func normalizeIdentity(v reporting.Vuln) string {
 	norm := func(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
 	return strings.Join([]string{
-		norm(v.ID), norm(v.Title), norm(v.Target), norm(v.Endpoint), norm(v.Method), norm(v.CVE),
+		norm(v.Title), norm(v.Target), norm(v.Endpoint), norm(v.Method), norm(v.CVE),
 	}, "\x1f")
 }
 
