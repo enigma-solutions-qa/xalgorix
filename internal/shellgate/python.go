@@ -16,7 +16,9 @@ func AnalyzePython(code string) Result {
 		a.opaque("the program is too long to analyse")
 		return a.res
 	}
+	end := a.begin("python", RunPython, nil)
 	a.python(code)
+	end()
 	return a.res
 }
 

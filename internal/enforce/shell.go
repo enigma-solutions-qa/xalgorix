@@ -29,12 +29,12 @@ import (
 //     engagement: only those two kinds of command run, and Python never does
 //     (it cannot be shown to stay off the network).
 //
-// It deliberately does not classify a tool by what it does to the target: an
-// intrusive tool such as sqlmap needs no operator approval on the shell path.
-// That is the typed layer's job and a separate, larger piece of work. The one
-// exception is the Wi-Fi and Bluetooth radio tools, which the typed layer makes
-// attended-only and which are held to the same attendance here. See the
-// hand-over note.
+// JudgeShell decides where a command may reach, not what it may do there. A
+// command that changes state on a target, or runs an exploitation tool, is held
+// for an operator by the effect hold (effect.go, with the tool-to-effect table
+// in shellgate/effects.go), which the agent consults for every command this gate
+// releases. The Wi-Fi and Bluetooth radio tools, which the typed layer makes
+// attended-only, are held to that attendance here.
 
 // Audit identifiers of a shell command (capability.AuditRecord.Capability).
 const (
@@ -59,6 +59,12 @@ type ShellVerdict struct {
 	// Audited says the verdict belongs in the audit trail: everything except a
 	// command that is purely local.
 	Audited bool
+	// Effect is the effect class the hold read from the command ("read-only",
+	// "mutating", "intrusive") and Approval the operator approval request that
+	// released a held one, for the audit record. They are labels: JudgeShell
+	// does not set or read them.
+	Effect   string
+	Approval string
 
 	detail string
 }
@@ -218,17 +224,19 @@ func (e *Enforcement) AuditShell(tool, command, contextID string, v ShellVerdict
 	case "opaque":
 		mode = "unreadable"
 	}
+	effectLabel, mode := AuditEffect(v.Effect, mode, v.Allowed && mode == "active")
 	rec := capability.AuditRecord{
 		Time:       time.Now().UTC(),
 		ContextID:  contextID,
 		Capability: id,
 		Tool:       tool,
 		Discipline: "shell",
-		Effect:     "unclassified",
+		Effect:     effectLabel,
 		Mode:       mode,
 		Target:     v.Target,
 		Executed:   v.Allowed,
 		Argv:       []string{RedactCommand(command)},
+		ApprovalID: v.Approval,
 	}
 	if v.Allowed {
 		rec.Action, rec.Status, rec.Reason = "allow", "allowed", v.detail

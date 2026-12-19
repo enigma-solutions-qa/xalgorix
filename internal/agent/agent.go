@@ -363,6 +363,14 @@ type Agent struct {
 	// guard asks the request gate, from its own goroutines, whether the scan is
 	// passive now.
 	passiveReconGuardLive atomic.Bool
+	// The effect hold (effect_hold.go). hopTool is the HTTP tool running now,
+	// so a redirect hop it follows is held under its name; heldNotes are the
+	// holds raised while a verify/probe tool ran, for its result; effectPolicy
+	// replaces the catalog's live-versus-lab rule (tests only, nil in
+	// production).
+	hopTool      atomic.Value
+	heldNotes    holdNotes
+	effectPolicy *capability.EngagementPolicy
 	// capabilityToolNames is the set of typed-capability tool names surfaced for
 	// this engagement (populated by registerSpecialistCapabilities). It lets the
 	// completion gate recognise capability calls as real testing when the shell is
@@ -2729,7 +2737,7 @@ func (a *Agent) Run(targets []string, instruction string) {
 			// list lives in tool_dispatch.go so batch_exec evaluates the exact
 			// same guards per sub-command and cannot drift from this loop.
 			if reason, blocked := a.guardToolCall(tc.Name, tc.Args); blocked {
-				blockMsg := reason + noteBlockedToolCall(a.state, tc.Name, tc.Args)
+				blockMsg := reason + a.blockedCallNote(reason, tc.Name, tc.Args)
 				a.emit(Event{Type: "tool_call", ToolName: tc.Name, ToolArgs: tc.Args})
 				a.emit(Event{Type: "tool_result", ToolName: tc.Name, ToolResult: tools.Result{Output: blockMsg}, TotalTokens: tokenCount()})
 				a.appendToolOutcome(tc, blockMsg)
@@ -2846,6 +2854,11 @@ func (a *Agent) Run(targets []string, instruction string) {
 				result = tools.Result{Error: err.Error()}
 			}
 			result.Error = a.unknownToolRecoveryError(result.Error)
+			// A verify/probe tool may swallow the error of one request among
+			// many: say here which of its requests the effect hold kept back.
+			if held := a.takeHoldNotes(); held != "" {
+				result.Output = strings.TrimSpace(result.Output + "\n\n" + held)
+			}
 
 			a.emit(Event{
 				Type:        "tool_result",

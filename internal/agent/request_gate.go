@@ -487,6 +487,7 @@ func (a *Agent) auditRequestVerdict(toolName string, toolArgs map[string]string,
 	if !refused && j.read.atSend {
 		return
 	}
+	j.read.call.Effect, j.read.call.Approval = a.releasedEffect(toolName, toolArgs)
 	a.shellGateEnforcement().AuditRequest(j.read.call, j.read.summary, a.requestContextID(), j.verdict)
 }
 
@@ -498,6 +499,9 @@ func (a *Agent) noteRequestTool(toolName string) {
 	tool := strings.ToLower(strings.TrimSpace(toolName))
 	if spec, ok := requestTools[tool]; ok && spec.bound {
 		a.requestTool.Store(tool)
+	}
+	if tool == "http_request" || tool == "send_request" {
+		a.hopTool.Store(tool) // for the effect hold on its redirect hops
 	}
 }
 
@@ -536,6 +540,15 @@ func (a *Agent) gateRawRequest(req httpclient.RawRequest) error {
 	}
 	enf := a.shellGateEnforcement()
 	v := enf.JudgeRequest(call)
+	if v.Allowed {
+		// In scope: now what it does there. A held request is not sent, and is
+		// audited as held, not as allowed (effect_hold.go).
+		label, approval, held := a.holdRawRequest(tool, req, dest)
+		if held != nil {
+			return held
+		}
+		call.Effect, call.Approval = label, approval
+	}
 	enf.AuditRequest(call, method+" "+dest, a.requestContextID(), v)
 	if !v.Allowed {
 		return fmt.Errorf("%s%s%s", requestGateBlockPrefix, v.Reason, a.requestNote(v.Reason))
@@ -547,22 +560,30 @@ func (a *Agent) gateRawRequest(req httpclient.RawRequest) error {
 // engagement scope: a redirect must not reach what a direct request is refused.
 // In a passive scan the hop must itself be a passive source, so a lookup cannot
 // be bounced to the target. A refused hop is audited; a followed one is part of
-// the call already recorded.
-func (a *Agent) gateRedirectHop(rawURL string) error {
+// the call already recorded. method and resendsBody say how the hop is sent: one
+// that sends a state-changing request again is not a read of a passive source,
+// and outside the passive floor it is also held to the approvals
+// (holdRedirectHop).
+func (a *Agent) gateRedirectHop(method, rawURL string, resendsBody bool) error {
 	if !a.requestGateOn() {
 		return nil
 	}
 	call := httpCall(rawURL)
 	call.Tool = "http_redirect"
 	if call.Unreadable == "" {
-		// A hop is followed with the method of a read: the passive floor let the
-		// first request through only as a GET or HEAD without a body.
-		call.PassiveSource, _ = passiveSourceRead("GET", rawURL, "", "")
+		// The passive floor let the first request through only as a GET or HEAD
+		// without a body, so a hop is a read too; one that is not (a redirect
+		// that keeps another method or a body) is not a passive-source read.
+		body := ""
+		if resendsBody {
+			body = "(the body of the redirected request)"
+		}
+		call.PassiveSource, _ = passiveSourceRead(method, rawURL, body, "")
 	}
 	enf := a.shellGateEnforcement()
 	v := enf.JudgeRequest(call)
 	if v.Allowed {
-		return nil
+		return a.holdRedirectHop(method, rawURL, resendsBody)
 	}
 	enf.AuditRequest(call, "redirect hop to "+rawURL, a.requestContextID(), v)
 	return fmt.Errorf("the request gate refuses it (%s)", v.Reason)

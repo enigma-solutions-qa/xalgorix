@@ -47,6 +47,25 @@ type Request struct {
 	DecidedAt    time.Time `json:"decided_at,omitempty"`
 	DecidedBy    string    `json:"decided_by,omitempty"`
 	Note         string    `json:"note,omitempty"`
+
+	// The fields below describe a held call that is not a typed capability: a
+	// request tool, the scan's browser or a shell command (internal/enforce,
+	// effect.go). They are for the operator who decides; the key that an approval
+	// is matched on stays (EngagementID, CapabilityID, Target), and for such a
+	// call Target is the approval's whole reach, written out ("http_request POST
+	// lab.example:443").
+
+	// Kind says which door asked: "request", "browser" or "shell". Empty is a
+	// typed capability.
+	Kind string `json:"kind,omitempty"`
+	// Method is the HTTP method, the browser action or the program.
+	Method string `json:"method,omitempty"`
+	// Destination is the host (and port) the approval covers. Empty means the
+	// call names none of its own (an action on the page the browser has open).
+	Destination string `json:"destination,omitempty"`
+	// Detail is the call that asked, with secrets masked: the first one only,
+	// because one approval covers every later call with the same reach.
+	Detail string `json:"detail,omitempty"`
 }
 
 func key(engagementID, capID, target string) string {
@@ -154,6 +173,33 @@ func (q *Queue) IsApproved(engagementID, capID, target string) bool {
 		}
 	}
 	return false
+}
+
+// Decided returns the request an operator decided, in the given state
+// (StateApproved or StateDenied), for exactly this engagement, capability and
+// target: the most recent one when several exist. It never makes anything run
+// (IsApproved stays the predicate a gate consults). A caller uses it to name
+// the decision in a refusal or an audit record, and to tell "an operator said
+// no" from "nobody has answered yet".
+func (q *Queue) Decided(engagementID, capID, target string, state State) (*Request, bool) {
+	if state != StateApproved && state != StateDenied {
+		return nil, false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.expireLocked()
+	want := key(engagementID, capID, target)
+	var found *Request
+	for _, r := range q.reqs {
+		if r.State == state && r.key() == want && (found == nil || r.DecidedAt.After(found.DecidedAt)) {
+			found = r
+		}
+	}
+	if found == nil {
+		return nil, false
+	}
+	cp := *found
+	return &cp, true
 }
 
 // Pending returns the pending requests for an engagement, oldest first. An empty

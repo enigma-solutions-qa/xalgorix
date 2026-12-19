@@ -94,7 +94,7 @@ func TestCheckHTTPHop(t *testing.T) {
 		"https://93.184.216.34/",      // implied 443
 	}
 	for _, u := range refused {
-		if err := a.checkHTTPHop(u); err == nil {
+		if err := a.checkHTTPHop("GET", u, false); err == nil {
 			t.Errorf("hop %q: want refused", u)
 		}
 	}
@@ -104,7 +104,7 @@ func TestCheckHTTPHop(t *testing.T) {
 		"http://169.254.169.254/latest/meta-data/",
 	}
 	for _, u := range allowed {
-		if err := a.checkHTTPHop(u); err != nil {
+		if err := a.checkHTTPHop("GET", u, false); err != nil {
 			t.Errorf("hop %q: want allowed, got %v", u, err)
 		}
 	}

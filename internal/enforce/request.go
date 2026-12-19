@@ -23,13 +23,16 @@ import (
 //   - a call that names no destination of its own (a click in the open page)
 //     still needs that engagement.
 //
-// Like the shell gate it does not classify a request by what it does to the
-// target: a request that changes state needs no operator approval here. That is
-// the typed layer's job. See the hand-over note.
+// JudgeRequest decides where a request may go, not what it may do there. A
+// request that changes state is held for an operator by the effect hold
+// (effect.go), which the agent consults for every call this gate releases; the
+// class it read and the approval that released the call are recorded here
+// (RequestCall.Effect, RequestCall.Approval).
 //
 // A passive scan is held to the passive floor here too, with or without an
 // engagement: every request is refused except a read (GET or HEAD, no body) of
 // one of the fixed passive-recon sources, the same list the shell gate reads.
+// The floor refuses first: nothing is held for approval under it.
 
 // Audit identifiers of a request call (capability.AuditRecord.Capability).
 const (
@@ -60,6 +63,13 @@ type RequestCall struct {
 	// lets it run. It changes nothing for a scan that is not passive, where
 	// every request needs the engagement.
 	PassiveSource string
+	// Effect is the effect class the hold read from the call ("read-only",
+	// "mutating", "intrusive"), for the audit record. Empty is "unclassified".
+	// It is a label: JudgeRequest does not read it.
+	Effect string
+	// Approval is the operator approval request that released a held call, for
+	// the audit record.
+	Approval string
 }
 
 // RequestVerdict is the decision on one request call.
@@ -177,17 +187,19 @@ func (e *Enforcement) AuditRequest(c RequestCall, summary, contextID string, v R
 	if mode == "" {
 		mode = "active"
 	}
+	effectLabel, mode := AuditEffect(c.Effect, mode, v.Allowed)
 	rec := capability.AuditRecord{
 		Time:       time.Now().UTC(),
 		ContextID:  contextID,
 		Capability: kind,
 		Tool:       c.Tool,
 		Discipline: "request",
-		Effect:     "unclassified",
+		Effect:     effectLabel,
 		Mode:       mode,
 		Target:     RedactCommand(v.Target),
 		Executed:   v.Allowed,
 		Argv:       []string{RedactCommand(summary)},
+		ApprovalID: c.Approval,
 	}
 	if v.Allowed {
 		rec.Action, rec.Status, rec.Reason = "allow", "allowed", v.detail

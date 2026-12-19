@@ -155,20 +155,27 @@ func TestRequestGateEngagementScopeIsEnforcedOnEveryRequestTool(t *testing.T) {
 	sink := &enforce.MemorySink{}
 	eng := authzEngagement(t, "eng-req", "lab.invalid", "pinned.invalid:8443", "*.apps.invalid")
 	eng.Scope.Exclude = []string{"admin.apps.invalid"}
-	a := shellGateAgent(t, "active", &enforce.Enforcement{ScanID: "scan-r3", Engagement: eng, Audit: sink})
+	q := holdQueue(t)
+	a := shellGateAgent(t, "active", &enforce.Enforcement{ScanID: "scan-r3", Engagement: eng, Approvals: q, Audit: sink})
 
-	// In scope: every tool passes the gate and the whole legacy chain.
+	// In scope: every tool passes the gate and the whole legacy chain. The five
+	// calls that change state (the POST, the injection check, the click, the
+	// script, the page agent) are then held by the effect hold, which is not
+	// this test's subject: the operator approves them and they are repeated.
 	calls := requestCalls("lab.invalid")
 	released := 0
 	for _, c := range calls {
-		if reason, blocked := runGate(a, c.tool, c.args); blocked {
+		if reason, blocked := runGateApproved(t, a, q, c.tool, c.args); blocked {
 			t.Errorf("in scope, %s %v: %s", c.tool, c.args, reason)
 		}
 		if spec := requestTools[c.tool]; !spec.bound {
 			released++
 		}
 	}
-	recs := requestRecords(sink)
+	if held := recordsWithAction(requestRecords(sink), "require_approval"); len(held) != 5 {
+		t.Fatalf("held records = %d, want the 5 state-changing calls: %+v", len(held), held)
+	}
+	recs := recordsWithAction(requestRecords(sink), "allow")
 	if len(recs) != released {
 		t.Fatalf("release records = %d, want %d (one per call of a tool that is not audited request by request): %+v", len(recs), released, recs)
 	}
@@ -234,9 +241,10 @@ func TestRequestGateEngagementScopeIsEnforcedOnEveryRequestTool(t *testing.T) {
 	}
 
 	// A blank page and a data: document name no destination; they need the
-	// engagement, which is there.
+	// engagement, which is there. (A data: document is written by the call
+	// itself, so the effect hold keeps it for the operator first.)
 	for _, u := range []string{"about:blank", "data:text/html,<p>x</p>"} {
-		if reason, blocked := runGate(a, "browser_action", map[string]string{"command": "goto", "url": u}); blocked {
+		if reason, blocked := runGateApproved(t, a, q, "browser_action", map[string]string{"command": "goto", "url": u}); blocked {
 			t.Errorf("goto %s: %s", u, reason)
 		}
 	}
@@ -313,7 +321,7 @@ func TestRequestGateHoldsAPassiveScanToThePassiveFloor(t *testing.T) {
 			!strings.Contains(err.Error(), "passive-only scan") {
 			t.Errorf("%s: a verify/probe request was sent in a passive scan: %v", name, err)
 		}
-		if err := a.gateRedirectHop("https://lab.invalid/"); err == nil || !strings.Contains(err.Error(), "passive-only scan") {
+		if err := a.gateRedirectHop("GET", "https://lab.invalid/", false); err == nil || !strings.Contains(err.Error(), "passive-only scan") {
 			t.Errorf("%s: a redirect hop to the target was followed in a passive scan: %v", name, err)
 		}
 		for _, dest := range []string{"lab.invalid:443", "203.0.113.9:3000", "crt.sh:443"} {
@@ -405,10 +413,10 @@ func TestRequestGatePassiveScanStillReadsThePassiveSources(t *testing.T) {
 
 	// A lookup that answers with a redirect: followed to another passive source,
 	// not to anything else.
-	if err := a.gateRedirectHop("https://web.archive.org/web/2020/"); err != nil {
+	if err := a.gateRedirectHop("GET", "https://web.archive.org/web/2020/", false); err != nil {
 		t.Errorf("a redirect between passive sources was refused: %v", err)
 	}
-	if err := a.gateRedirectHop("https://lab.invalid/landing"); err == nil {
+	if err := a.gateRedirectHop("GET", "https://lab.invalid/landing", false); err == nil {
 		t.Error("a lookup was bounced to the target")
 	}
 
@@ -473,7 +481,7 @@ func TestRequestGateIsArmedOnlyForSpecialistScans(t *testing.T) {
 	if err := a.checkBrowserDestination("victim.invalid:443"); err != nil {
 		t.Error(err)
 	}
-	if err := a.gateRedirectHop("https://victim.invalid/"); err != nil {
+	if err := a.gateRedirectHop("GET", "https://victim.invalid/", false); err != nil {
 		t.Error(err)
 	}
 }
@@ -502,7 +510,7 @@ func TestRequestGatePassiveFloorCoversAScanWithNoSpecialist(t *testing.T) {
 	if err := a.gateRawRequest(httpclient.RawRequest{URL: "http://203.0.113.9:3000/"}); err == nil {
 		t.Error("a verify/probe request was sent")
 	}
-	if err := a.gateRedirectHop("http://203.0.113.9:3000/"); err == nil {
+	if err := a.gateRedirectHop("GET", "http://203.0.113.9:3000/", false); err == nil {
 		t.Error("a redirect hop was followed")
 	}
 	if err := a.checkBrowserDestination("203.0.113.9:3000"); err == nil {
@@ -762,7 +770,7 @@ func TestRequestGateHoldsRedirectHopsToTheScope(t *testing.T) {
 	a := shellGateAgent(t, "active", &enforce.Enforcement{ScanID: "scan-r8", Engagement: eng, Audit: sink})
 
 	for _, u := range []string{"https://lab.invalid/next", "http://lab.invalid:8080/", "https://pinned.invalid:8443/"} {
-		if err := a.checkHTTPHop(u); err != nil {
+		if err := a.checkHTTPHop("GET", u, false); err != nil {
 			t.Errorf("in-scope hop %s: %v", u, err)
 		}
 	}
@@ -770,7 +778,7 @@ func TestRequestGateHoldsRedirectHopsToTheScope(t *testing.T) {
 		t.Fatalf("a followed hop is part of the call already recorded: %+v", recs)
 	}
 	for _, u := range []string{"https://elsewhere.invalid/landing", "https://pinned.invalid/", "ftp://lab.invalid/x", "/relative"} {
-		if err := a.checkHTTPHop(u); err == nil {
+		if err := a.checkHTTPHop("GET", u, false); err == nil {
 			t.Errorf("out-of-scope hop %s was followed", u)
 		}
 	}

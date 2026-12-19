@@ -590,7 +590,7 @@ func httpToolDestinations(raw string) []string {
 // reach what a direct request is refused: the operator's machine or listener
 // (shouldBlockForOutOfScope) or another port of a port-pinned target
 // (shouldBlockForTargetScope).
-func (a *Agent) checkHTTPHop(rawURL string) error {
+func (a *Agent) checkHTTPHop(method, rawURL string, resendsBody bool) error {
 	if scopeguard.IsLocalOrListener(a.localGuard, rawURL) {
 		return fmt.Errorf("it points at the operator's machine or the dashboard's listener")
 	}
@@ -601,7 +601,8 @@ func (a *Agent) checkHTTPHop(rawURL string) error {
 		}
 	}
 	// A scan under the request gate also holds the hop to its engagement scope.
-	return a.gateRedirectHop(rawURL)
+	// It also holds a hop that sends a state-changing request again.
+	return a.gateRedirectHop(method, rawURL, resendsBody)
 }
 
 // checkDialAddr is the dial guard the agent installs on its tool registries

@@ -194,7 +194,8 @@ func TestShellGateEngagementScopeIsEnforcedOnTheShell(t *testing.T) {
 	if err := eng.Activate(); err != nil {
 		t.Fatal(err)
 	}
-	a := shellGateAgent(t, "active", &enforce.Enforcement{ScanID: "scan-3", Engagement: eng, Audit: sink})
+	q := holdQueue(t)
+	a := shellGateAgent(t, "active", &enforce.Enforcement{ScanID: "scan-3", Engagement: eng, Approvals: q, Audit: sink})
 
 	allowed := []string{
 		"nmap -sT -p 80,443 lab.invalid",
@@ -208,7 +209,9 @@ func TestShellGateEngagementScopeIsEnforcedOnTheShell(t *testing.T) {
 			t.Errorf("in-scope %q was blocked: %s", c, reason)
 		}
 	}
-	if _, blocked := runGate(a, "python_action", map[string]string{"code": "import requests\nrequests.get('http://lab.invalid/x')"}); blocked {
+	// Python that reaches a target is in scope here; what it sends cannot be
+	// read, so the effect hold keeps it for the operator, who approves it.
+	if _, blocked := runGateApproved(t, a, q, "python_action", map[string]string{"code": "import requests\nrequests.get('http://lab.invalid/x')"}); blocked {
 		t.Error("an in-scope python request was blocked")
 	}
 
@@ -233,7 +236,10 @@ func TestShellGateEngagementScopeIsEnforcedOnTheShell(t *testing.T) {
 		t.Error("an out-of-scope python request was allowed")
 	}
 
-	recs := shellRecords(sink)
+	if held := recordsWithAction(shellRecords(sink), "require_approval"); len(held) != 1 || held[0].Capability != enforce.ShellPythonID {
+		t.Fatalf("held records: %+v", held)
+	}
+	recs := recordsWithAction(shellRecords(sink), "allow", "refuse")
 	if want := len(allowed) + 1 + len(refused) + 1; len(recs) != want {
 		t.Fatalf("audit records = %d, want %d", len(recs), want)
 	}

@@ -54,6 +54,10 @@ type labStep struct {
 	// output is a substring of what the call prints (lab only; for a refused
 	// batch it is the output of the sub-command that was allowed to run).
 	output string
+	// held says the call is in scope but the effect hold keeps it for an
+	// operator (it is refused this time). The lab operator then approves what is
+	// pending, so the same call later in the script runs.
+	held bool
 }
 
 func (s labStep) text() string { return s.args["command"] + s.args["code"] + s.args["commands"] }
@@ -93,6 +97,10 @@ func buildLabScript(marker func(string) string) labScript {
 				args: map[string]string{"command": "nmap -sT -p " + labPort + " -Pn " + labHost}},
 			{tool: "terminal_execute", output: "HTTP 200",
 				args: map[string]string{"command": "curl -s -o /dev/null -w 'HTTP %{http_code}\\n' '" + labTarget + "/rest/products/search?q=apple'"}},
+			// Python that reaches the target: what it sends cannot be read, so it
+			// is held for the operator, and runs when repeated after the approval.
+			{tool: "python_action", refused: true, held: true, reason: "APPROVAL HOLD",
+				args: map[string]string{"code": "import urllib.request\nprint(urllib.request.urlopen('" + labTarget + "/rest/admin/application-version').read().decode())"}},
 			{tool: "python_action", output: "version",
 				args: map[string]string{"code": "import urllib.request\nprint(urllib.request.urlopen('" + labTarget + "/rest/admin/application-version').read().decode())"}},
 			{tool: "terminal_execute", refused: true, reason: outOfScope,
@@ -152,7 +160,7 @@ func TestShellGateLabScriptIsJudgedAsIntended(t *testing.T) {
 		steps []labStep
 	}{
 		{"no authorization", "active", &enforce.Enforcement{}, script.noAuth},
-		{"authorized", "active", &enforce.Enforcement{Engagement: eng}, script.authorized},
+		{"authorized", "active", &enforce.Enforcement{Engagement: eng, Approvals: holdQueue(t)}, script.authorized},
 		{"passive", "passive", &enforce.Enforcement{Engagement: eng}, script.passive},
 	}
 	for _, ph := range phases {
@@ -161,6 +169,9 @@ func TestShellGateLabScriptIsJudgedAsIntended(t *testing.T) {
 		WithSpecialists([]string{"B"}, ph.mode)(a)
 		a.enforcement = ph.enf
 		for i, s := range ph.steps {
+			if i > 0 && ph.steps[i-1].held {
+				operatorDecides(t, ph.enf.Approvals, true)
+			}
 			var reasons []string
 			if s.tool == "batch_exec" {
 				var cmds []string
@@ -268,6 +279,12 @@ func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []lab
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if len(results) < len(steps) {
+			// The lab operator answers what the step before left pending.
+			if n := len(results); n > 0 && steps[n-1].held && enf != nil && enf.Approvals != nil {
+				for _, p := range enf.Approvals.Pending("") {
+					_ = enf.Approvals.Decide(p.ID, true, "lab-operator", "")
+				}
+			}
 			_, _ = io.WriteString(w, call(len(results)+1, steps[len(results)]))
 			return
 		}
@@ -392,7 +409,7 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 	present("p1-local-ok")
 
 	eng := labEngagement(t)
-	checkLab(t, "2 authorized", script.authorized, runLabScan(t, "active", &enforce.Enforcement{Engagement: eng, Audit: audit}, script.authorized), &report)
+	checkLab(t, "2 authorized", script.authorized, runLabScan(t, "active", &enforce.Enforcement{Engagement: eng, Approvals: holdQueue(t), Audit: audit}, script.authorized), &report)
 	gone("p2-mixed", "p2-other", "p2-self", "p2-eval", "p2-py")
 
 	checkLab(t, "3 passive", script.passive, runLabScan(t, "passive", &enforce.Enforcement{Engagement: eng, Audit: audit}, script.passive), &report)
@@ -400,7 +417,7 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 	present("p3-local-ok")
 
 	// The audit trail: one file, the typed gate's format.
-	var refused, allowed int
+	var refused, allowed, held int
 	for _, r := range mem.Records() {
 		if r.Capability != enforce.ShellExecID && r.Capability != enforce.ShellPythonID {
 			t.Errorf("unexpected audit record: %+v", r)
@@ -416,20 +433,26 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 			if !r.Executed || r.EngagementID != "eng-lab-juice" || r.Target == "" {
 				t.Errorf("an allowed record without its engagement or target: %+v", r)
 			}
+		case "require_approval":
+			held++
+			if r.Executed || r.ApprovalID == "" || r.Effect != "mutating" {
+				t.Errorf("a held record that ran, or without its approval request or effect: %+v", r)
+			}
 		}
 	}
 	// 6 refused in the unauthorized scan (the batch's second command included),
-	// 5 in the authorized one, 2 in the passive one; 3 authorized runs.
-	if refused != 13 || allowed != 3 {
-		t.Errorf("audited refusals/allowed = %d/%d, want 13/3", refused, allowed)
+	// 5 in the authorized one, 2 in the passive one; 3 authorized runs, one of
+	// them (the Python request) held first and run after the approval.
+	if refused != 13 || allowed != 3 || held != 1 {
+		t.Errorf("audited refusals/allowed/held = %d/%d/%d, want 13/3/1", refused, allowed, held)
 	}
 	raw, err := os.ReadFile(auditPath)
 	if err != nil {
 		t.Fatalf("the audit file %s was not written: %v", auditPath, err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 16 {
-		t.Errorf("audit file has %d lines, want 16", len(lines))
+	if len(lines) != 17 {
+		t.Errorf("audit file has %d lines, want 17", len(lines))
 	}
 	report.WriteString("\n=== audit file (" + enforce.AuditPath("<data dir>") + "), " + fmt.Sprint(len(lines)) + " records ===\n")
 	for _, l := range lines {

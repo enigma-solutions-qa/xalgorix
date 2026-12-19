@@ -55,14 +55,18 @@ func (a *Agent) toolBlockGuards() []toolBlockGuard {
 		{"⛔ AUTH PREREQUISITE GUARD BLOCKED TOOL — ", a.shouldBlockForMissingAuthPrerequisites},
 		{"⛔ OUT-OF-SCOPE TARGET BLOCKED — ", a.shouldBlockForOutOfScope},
 		{"⛔ OUTSIDE SCAN BOUNDARY — ", a.shouldBlockForTargetScope},
+		// Last on purpose: the effect hold asks an operator, so it only judges
+		// a call every guard above released (effect_hold.go).
+		{effectHoldBlockPrefix, a.shouldBlockForEffectHold},
 	}
 }
 
 // firstToolBlockReason returns the block message (guard prefix + reason) from the
 // first guard that refuses (name, args), and whether any guard blocked. It writes
-// nothing to the audit trail: guardToolCall does, once the whole chain has
-// decided. Its one side effect is the activity policy's count of the passive
-// lookups an agent makes in its passive first step (recordPassiveReconLookup). A caller that wants the
+// nothing to the audit trail and asks for no approval: guardToolCall does both,
+// once the whole chain has decided. Its one side effect is the activity
+// policy's count of the passive lookups an agent makes in its passive first
+// step (recordPassiveReconLookup). A caller that wants the
 // consecutive-blocked-call streak updated (the main dispatch loop does this once
 // per tool call) appends noteBlockedToolCall itself. batch_exec checks many
 // sub-commands in one tool call, so it must NOT bump that per-call streak counter

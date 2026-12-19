@@ -67,6 +67,11 @@ type AuditRecord struct {
 	Reason          string    `json:"reason,omitempty"`
 	Executed        bool      `json:"executed"`       // the command was handed to the executor and ran
 	Argv            []string  `json:"argv,omitempty"` // only when it was built
+	// ApprovalID is the operator approval request a call outside the typed
+	// capabilities (a request tool, the browser, the shell) turned on: the one it
+	// is waiting for, the one that released it, or the one that was denied
+	// (internal/enforce, effect holds).
+	ApprovalID string `json:"approval_id,omitempty"`
 }
 
 // runTrace is what Run observed while executing, for the audit record.

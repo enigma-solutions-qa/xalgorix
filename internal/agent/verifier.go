@@ -265,6 +265,11 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 	if reason, blocked := a.guardRequestOnly(name, args); blocked {
 		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
 	}
+	// A re-test that changes state on the target is held for an operator like
+	// the main agent's (effect_hold.go). It is an Error for the same reason.
+	if reason, blocked := a.guardEffectOnly(name, args); blocked {
+		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested until an operator approves it — submit an 'inconclusive' verdict."}
+	}
 
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
@@ -295,6 +300,11 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 	select {
 	case res := <-resultCh:
 		a.touchActivity()
+		// As in the dispatch loop: a request the effect hold kept back is said
+		// in the result, whatever the tool did with its error.
+		if held := a.takeHoldNotes(); held != "" {
+			res.Output = strings.TrimSpace(res.Output + "\n\n" + held)
+		}
 		return res
 	case <-timer.C:
 		return tools.Result{Error: fmt.Sprintf("[verifier tool %q TIMEOUT after %s]", name, timeout)}

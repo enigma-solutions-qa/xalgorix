@@ -249,10 +249,12 @@ func (a *Agent) auditShellVerdicts(toolName string, toolArgs map[string]string, 
 	if a.scanCtx != nil {
 		contextID = a.scanCtx.ID
 	}
+	label, approvals := a.releasedEffect(toolName, toolArgs)
 	for _, j := range js {
 		if j.verdict.Allowed == refused {
 			continue
 		}
+		j.verdict.Effect, j.verdict.Approval = label, approvals
 		enf.AuditShell(j.tool, j.text, contextID, j.verdict)
 	}
 }
@@ -300,7 +302,8 @@ func (a *Agent) auditShellCutoverRefusal(toolName string, toolArgs map[string]st
 }
 
 // guardToolCall is the tool-block chain plus the audit of the shell and request
-// gates' refusals: the single entry point the dispatch loop and batch_exec use. A
+// gates' refusals and the effect hold's approval request: the single entry point
+// the dispatch loop and batch_exec use. A
 // refusal is final, so it is recorded here. A call another guard refused is not
 // recorded (the gate did not judge it to the end, and that guard's own refusal is
 // what the model sees), with one exception: the capability cutover's refusal of
@@ -316,6 +319,12 @@ func (a *Agent) guardToolCall(toolName string, toolArgs map[string]string) (stri
 		a.auditRequestVerdict(toolName, toolArgs, true)
 	case blocked && strings.HasPrefix(reason, activityPolicyBlockPrefix):
 		a.auditActivityPolicyRefusal(toolName, toolArgs, strings.TrimPrefix(reason, activityPolicyBlockPrefix))
+	case blocked && strings.HasPrefix(reason, effectHoldBlockPrefix):
+		// The hold asks an operator and is recorded here; the message then
+		// carries the approval ids (effect_hold.go).
+		if msg := a.applyHolds(toolName, toolArgs); msg != "" {
+			reason = msg
+		}
 	}
 	return reason, blocked
 }

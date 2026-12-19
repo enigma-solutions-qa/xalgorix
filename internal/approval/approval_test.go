@@ -1,7 +1,9 @@
 package approval
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,5 +123,92 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	}
 	if !q2.IsApproved("e1", "cap.x", "host") {
 		t.Fatal("approval must survive a reopen")
+	}
+}
+
+// Decided names the operator's decision for exactly one engagement, capability
+// and target. It never stands in for IsApproved: it tells "an operator said no"
+// from "nobody has answered yet".
+func TestDecidedReturnsTheOperatorsDecisionForOneKey(t *testing.T) {
+	q, err := Open(filepath.Join(t.TempDir(), "approvals.json"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const eng, capID, target = "eng-1", "request.http", "http_request POST lab.invalid:443"
+	if _, ok := q.Decided(eng, capID, target, StateDenied); ok {
+		t.Fatal("a decision was found in an empty queue")
+	}
+	r, err := q.Enqueue(Request{EngagementID: eng, CapabilityID: capID, Target: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []State{StateApproved, StateDenied, StatePending, StateExpired} {
+		if _, ok := q.Decided(eng, capID, target, s); ok {
+			t.Fatalf("a pending request was reported as %s", s)
+		}
+	}
+	if err := q.Decide(r.ID, false, "ops", "not here"); err != nil {
+		t.Fatal(err)
+	}
+	d, ok := q.Decided(eng, capID, target, StateDenied)
+	if !ok || d.ID != r.ID || d.Note != "not here" || d.DecidedBy != "ops" {
+		t.Fatalf("denied decision: %+v ok=%v", d, ok)
+	}
+	if _, ok := q.Decided(eng, capID, target, StateApproved); ok {
+		t.Fatal("a denial was reported as an approval")
+	}
+	// Only the exact key: another engagement, capability or target is not it.
+	for _, k := range [][3]string{{"eng-2", capID, target}, {eng, "request.browser", target}, {eng, capID, target + " [intrusive]"}} {
+		if _, ok := q.Decided(k[0], k[1], k[2], StateDenied); ok {
+			t.Fatalf("the denial matched %v", k)
+		}
+	}
+	// It reads only decisions: asking for a pending or expired state finds nothing.
+	if _, ok := q.Decided(eng, capID, target, StatePending); ok {
+		t.Fatal("Decided answered for a state that is not a decision")
+	}
+	// The copy it returns is not the queue's own record.
+	d.State = StateApproved
+	if q.IsApproved(eng, capID, target) {
+		t.Fatal("changing the returned copy changed the queue")
+	}
+}
+
+// A held request, browser action or shell command describes itself to the
+// operator in fields a typed capability leaves empty, and they survive the file.
+func TestHeldCallFieldsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "approvals.json")
+	q, err := Open(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := q.Enqueue(Request{
+		EngagementID: "eng-1", CapabilityID: "request.http", ToolName: "http_request",
+		Target: "http_request POST lab.invalid:443", Effect: "mutating", Reason: "POST changes state on the target",
+		Kind: "request", Method: "POST", Destination: "lab.invalid:443", Detail: "POST https://lab.invalid/api/users",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed, err := q.Enqueue(Request{EngagementID: "eng-1", CapabilityID: "web.sqli_probe", Target: "http://lab.invalid/search?q=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := again.Get(held.ID)
+	if !ok || got.Kind != "request" || got.Method != "POST" || got.Destination != "lab.invalid:443" || got.Detail != "POST https://lab.invalid/api/users" {
+		t.Fatalf("held call after a reload: %+v", got)
+	}
+	raw, err := json.Marshal(typed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"kind"`, `"method"`, `"destination"`, `"detail"`} {
+		if strings.Contains(string(raw), field) {
+			t.Errorf("a typed capability's request carries %s: %s", field, raw)
+		}
 	}
 }

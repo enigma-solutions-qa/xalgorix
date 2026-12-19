@@ -15,8 +15,11 @@ import (
 // RequestGuard reports why an HTTP tool must not send a request to rawURL,
 // or nil when it may. The agent installs one per registry; the HTTP tools
 // consult it for every redirect hop, because the agent's own guards only see
-// the URL the tool was called with.
-type RequestGuard func(rawURL string) error
+// the URL the tool was called with. method is the method the hop is sent with
+// and resendsBody says it carries the original request's body again (a 307 or
+// 308 keeps both; any other redirect becomes a GET without a body), so a guard
+// can tell a hop that only reads from one that changes state somewhere else.
+type RequestGuard func(method, rawURL string, resendsBody bool) error
 
 // maxRedirects matches net/http's default redirect limit.
 const maxRedirects = 10
@@ -51,7 +54,7 @@ func GuardRedirects(client *http.Client, guard RequestGuard) (refused func() str
 		if len(via) >= maxRedirects {
 			return fmt.Errorf("stopped after %d redirects", maxRedirects)
 		}
-		if err := guard(next.URL.String()); err != nil {
+		if err := guard(next.Method, next.URL.String(), next.ContentLength != 0); err != nil {
 			note = fmt.Sprintf("⛔ REDIRECT NOT FOLLOWED — %s: %v. The redirect response is shown instead.",
 				next.URL.Redacted(), err)
 			return http.ErrUseLastResponse

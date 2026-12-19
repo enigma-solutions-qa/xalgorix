@@ -43,6 +43,33 @@ type Result struct {
 	Programs []string
 	// Python is set when Python code was analysed.
 	Python bool
+	// Invocations are the program runs that can reach a network (a known
+	// network program, a program the gate cannot read, Python code, a /dev/tcp
+	// redirection), each with its own arguments and the destinations it names.
+	// The scope check uses Hosts; the effect check (effects.go) needs to know
+	// which program reaches which destination, and with which flags.
+	Invocations []Invocation
+}
+
+// Invocation kinds.
+const (
+	RunNet          = "net"          // a program in netSpecs
+	RunUnrecognized = "unrecognized" // a program on no list, a script file, another interpreter
+	RunPython       = "python"       // Python code
+	RunSocket       = "socket"       // a /dev/tcp or /dev/udp redirection
+)
+
+// Invocation is one program run that can reach a network.
+type Invocation struct {
+	// Program is the program as classified: its base name when it is on the
+	// search path or in a system directory, the path as written otherwise.
+	Program string
+	// Kind is one of the Run* constants.
+	Kind string
+	// Args are its arguments after the program name, as resolved.
+	Args []string
+	// Hosts are the destinations this run names, as written.
+	Hosts []string
 }
 
 // Local reports that nothing in the line can reach a network.
@@ -96,6 +123,25 @@ func newRword(w word, vars map[string]string) rword {
 
 type analyzer struct {
 	res Result
+	// cur is the program run being read, so that the destinations found while
+	// reading it are recorded against it.
+	cur *Invocation
+}
+
+// begin opens the record of one program run and returns the function that
+// closes it. Runs nest (a here-document fed to a shell holds commands of its
+// own), so closing restores the run that was open before.
+func (a *analyzer) begin(program, kind string, args []rword) func() {
+	prev := a.cur
+	inv := &Invocation{Program: program, Kind: kind}
+	for _, w := range args {
+		inv.Args = append(inv.Args, w.text)
+	}
+	a.cur = inv
+	return func() {
+		a.res.Invocations = append(a.res.Invocations, *inv)
+		a.cur = prev
+	}
 }
 
 // Analyze reads one shell command line.
@@ -123,7 +169,13 @@ func (a *analyzer) unrecognized(s string) { addUniq(&a.res.Unrecognized, s) }
 func (a *analyzer) netProgram(s string)   { addUniq(&a.res.NetPrograms, s) }
 func (a *analyzer) program(s string)      { addUniq(&a.res.Programs, s) }
 func (a *analyzer) passiveHost(s string)  { addUniq(&a.res.PassiveHosts, s) }
-func (a *analyzer) host(s string) bool    { addUniq(&a.res.Hosts, s); return true }
+func (a *analyzer) host(s string) bool {
+	addUniq(&a.res.Hosts, s)
+	if a.cur != nil {
+		addUniq(&a.cur.Hosts, s)
+	}
+	return true
+}
 
 func (a *analyzer) line(src string, vars map[string]string, depth int) {
 	if depth > maxDepth {
@@ -234,12 +286,15 @@ func (a *analyzer) redirects(c *simple, e *env) {
 					a.opaque("a /dev/tcp destination is built from an expansion")
 					continue
 				}
-				a.netProgram(strings.TrimSuffix(strings.TrimPrefix(pfx, "/dev/"), "/"))
+				proto := strings.TrimSuffix(strings.TrimPrefix(pfx, "/dev/"), "/")
+				a.netProgram(proto)
 				target := hostPart
 				if portPart != "" {
 					target += ":" + portPart
 				}
+				end := a.begin(proto, RunSocket, nil)
 				a.host(target)
+				end()
 			}
 		}
 		switch r.op {
@@ -367,10 +422,12 @@ func (a *analyzer) run(c *simple, args []rword, e *env, straight bool, depth int
 	if !pathOK {
 		// A program at a path outside the system directories (a script, a binary the
 		// scan built): its behaviour is unknown.
+		end := a.begin(text, RunUnrecognized, args[1:])
 		a.unrecognized(text)
 		a.program(text)
 		a.scanArgs(args[1:], false)
 		a.bodies(c, e, kindOther, depth)
+		end()
 		return
 	}
 	a.program(name)
@@ -448,10 +505,14 @@ func (a *analyzer) run(c *simple, args []rword, e *env, straight bool, depth int
 		a.shell(c, name, args, e, depth)
 		return
 	case pythonRe.MatchString(name):
+		end := a.begin(name, RunPython, args[1:])
 		a.interpreter(c, name, args, e, true, depth)
+		end()
 		return
 	case interpreterRe.MatchString(name):
+		end := a.begin(name, RunUnrecognized, args[1:])
 		a.interpreter(c, name, args, e, false, depth)
+		end()
 		return
 	}
 	if name == "openssl" && !opensslNetwork(args) {
@@ -479,13 +540,22 @@ func (a *analyzer) run(c *simple, args []rword, e *env, straight bool, depth int
 		return
 	}
 	if spec, ok := lookupNetSpec(name); ok {
+		if isHelpInvocation(args) {
+			a.net(name, spec, args) // prints usage or a version: reaches nothing
+			a.bodies(c, e, kindData, depth)
+			return
+		}
+		end := a.begin(name, RunNet, args[1:])
 		a.net(name, spec, args)
 		a.bodies(c, e, kindData, depth)
+		end()
 		return
 	}
+	end := a.begin(name, RunUnrecognized, args[1:])
 	a.unrecognized(name)
 	a.scanArgs(args[1:], false)
 	a.bodies(c, e, kindOther, depth)
+	end()
 }
 
 // opensslNetwork reports whether an openssl command line uses a subcommand that
@@ -749,9 +819,11 @@ loop:
 	}
 	if script >= 0 {
 		// A script file: its body is not visible.
+		end := a.begin(name+" "+args[script].text, RunUnrecognized, args[script+1:])
 		a.unrecognized(name + " " + args[script].text)
 		a.scanArgs(args[script+1:], false)
 		a.bodies(c, e, kindOther, depth)
+		end()
 		return
 	}
 	// No -c and no file: the shell reads commands from standard input.

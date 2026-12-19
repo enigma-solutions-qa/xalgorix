@@ -94,7 +94,7 @@ func TestPassiveReconWholeRunIsHeldToThePassiveFloor(t *testing.T) {
 		if err := a.checkBrowserDestination("203.0.113.9:3000"); err == nil || !strings.Contains(err.Error(), "reconnaissance is passive-only") {
 			t.Errorf("%s: browser destination: %v", name, err)
 		}
-		if err := a.gateRedirectHop("http://203.0.113.9:3000/"); err == nil {
+		if err := a.gateRedirectHop("GET", "http://203.0.113.9:3000/", false); err == nil {
 			t.Errorf("%s: a redirect hop to a host that is not a passive source was followed", name)
 		}
 
