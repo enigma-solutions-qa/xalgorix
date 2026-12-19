@@ -2046,7 +2046,7 @@ func (a *Agent) Run(targets []string, instruction string) {
 		a.state.AuthContextAvailable = true
 	}
 	a.state.DiscoveryMode = a.discoveryMode
-	a.state.PassiveScan = a.scanIsPassive()
+	a.state.PassiveScan = a.wholeRunPassive()
 	a.state.SingleHostScope = a.singleHostScope && !a.discoveryMode
 	a.state.AllowedPhases = append([]int(nil), a.allowedPhases...)
 	// Derive the explicit depth mode ONCE from the phase selection. Empty

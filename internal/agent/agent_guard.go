@@ -69,6 +69,15 @@ func (a *Agent) passiveReconWholeRun() bool {
 		(a.discoveryMode || isReconReportOnlyPhaseSelection(a.allowedPhases))
 }
 
+// wholeRunPassive reports whether this run is held to passive work from start to
+// end: the scan is passive, or its reconnaissance is passive-only and the run
+// has no testing part. The engine's own prompts to the model read it
+// (ScanState.PassiveScan): the recon directive and the finish contract do not
+// ask such a run for target traffic.
+func (a *Agent) wholeRunPassive() bool {
+	return a.scanIsPassive() || a.passiveReconWholeRun()
+}
+
 // passiveReconGuardNow reports whether this agent of a full scan is still in the
 // passive reconnaissance it has to do before anything else.
 func (a *Agent) passiveReconGuardNow() bool {
@@ -112,6 +121,7 @@ func (a *Agent) syncPassiveReconGuardState() {
 	if a.state == nil {
 		return
 	}
+	a.state.PassiveScan = a.wholeRunPassive()
 	a.state.PassiveReconGuardActive = a.passiveReconGuardActive
 	a.state.PassiveReconGuardDone = a.passiveReconGuardDone
 	a.state.PassiveReconSourceKeys = a.passiveReconSourceKeys

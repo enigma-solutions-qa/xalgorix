@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 )
 
@@ -180,12 +181,17 @@ type ScanState struct {
 	AuthContextKnown             bool // engine evaluated operator/ingested auth before planning
 	AuthContextAvailable         bool // at least one legitimate account/session is available
 	AllowedPhases                []int
-	PassiveScan                  bool // the whole scan is floored at passive (scan intensity or specialist mode)
-	PassiveReconGuardActive      bool
-	PassiveReconGuardDone        bool
-	PassiveReconSourceKeys       map[string]bool
-	PassiveReconPassiveLookups   int
-	PassiveReconBlockedActive    int
+	// PassiveScan says the run is held to passive work from start to end: the
+	// scan is passive (scan intensity or specialist mode), or its reconnaissance
+	// is passive-only and the run has no testing part. PassiveEvidenceCalls
+	// counts the passive evidence such a run collected (isPassiveEvidenceCall).
+	PassiveScan                bool
+	PassiveEvidenceCalls       int
+	PassiveReconGuardActive    bool
+	PassiveReconGuardDone      bool
+	PassiveReconSourceKeys     map[string]bool
+	PassiveReconPassiveLookups int
+	PassiveReconBlockedActive  int
 	// ScanDepth is the explicit depth mode: "deep" enforces the full-
 	// methodology recon requirements (service enumeration, parameter
 	// discovery), "standard" treats them as recommended. It is derived once
@@ -1286,6 +1292,12 @@ func hookWorkTracker(state *ScanState, args map[string]string) HookResult {
 	// surfaced no capabilities, so this is a no-op there.
 	if state.CapabilityToolNames[toolName] {
 		state.CapabilityCalls++
+	}
+	// This hook runs once every guard has passed, so in a run held to passive
+	// work a call counted here is one the passive floor released: a passive
+	// lookup, a passive capability, or local work on what was collected.
+	if state.PassiveScan && isPassiveEvidenceCall(toolName) {
+		state.PassiveEvidenceCalls++
 	}
 	// OAST coverage belongs to the whole scan, not to whichever delegated
 	// specialist happened to plant the callback. Without this shared marker a
@@ -2999,10 +3011,60 @@ func capabilityFinishGate(state *ScanState) HookResult {
 	return HookResult{}
 }
 
+// isPassiveEvidenceCall reports whether a call that ran in a run held to passive
+// work is passive evidence gathering: a shell command (local work or one of the
+// fixed passive lookups: nothing else runs), web_search, a read of a fixed
+// passive source through http_request, or a typed capability whose own mode is
+// passive. A capability of another mode is refused inside the call there, so it
+// is not counted.
+func isPassiveEvidenceCall(toolName string) bool {
+	switch toolName {
+	case "terminal_execute", "web_search", "http_request":
+		return true
+	}
+	c, ok := capability.ByToolName(toolName)
+	return ok && c.Mode == capability.Passive
+}
+
+// passiveFinishMinEvidence is how many passive evidence steps a run held to
+// passive work makes before it may finish.
+const passiveFinishMinEvidence = 3
+
+// passiveFinishGate is the finish contract of a run held to passive work from
+// start to end. The standard contract asks for port scanning, directory
+// brute-forcing, parameter testing, per-endpoint coverage and callback probes,
+// and the passive floor refuses every one of them. A passive run was therefore
+// told at each finish to do what it would be refused, and ended only at the
+// rejection ceiling. This contract asks for what such a run can do, and keeps a
+// floor so that it cannot finish having looked at nothing.
+func passiveFinishGate(state *ScanState) HookResult {
+	need := passiveFinishMinEvidence
+	if state.DelegatedAgent {
+		need = 1
+	}
+	if state.PassiveEvidenceCalls >= need {
+		return HookResult{}
+	}
+	return HookResult{
+		Block: true,
+		BlockReason: fmt.Sprintf("This run is held to passive work, and only %d passive evidence step(s) ran (%d needed). "+
+			"Before finishing, collect passive evidence: web_search, a read of the fixed passive sources (certificate transparency, web archives, passive DNS), a passive typed capability, or local analysis of files already collected. "+
+			"Nothing is sent to the target in this run, so port scanning, directory brute-forcing and parameter testing are not asked for and would be refused: record what could not be tested as not assessed.",
+			state.PassiveEvidenceCalls, need),
+	}
+}
+
 // finishGatekeeperChecks is the finish contract hookFinishGatekeeper enforces
 // below the rejection ceiling: it returns a blocking result naming the work
 // still owed, or an empty result when the finish may go through.
 func finishGatekeeperChecks(state *ScanState, maxRejections int) HookResult {
+	// A run held to passive work can meet none of the contracts below (see
+	// passiveFinishGate). Checked first: it holds with or without the cutover,
+	// for the root agent and for a delegated one.
+	if state.PassiveScan {
+		return passiveFinishGate(state)
+	}
+
 	// Capability-first engagement (shell cut over): the typed, gated capabilities
 	// are the ONLY reach into the target, so the shell-command floors and the
 	// shell/web reconnaissance milestones enforced below cannot be met — a network

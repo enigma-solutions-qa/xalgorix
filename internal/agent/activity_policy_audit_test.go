@@ -119,3 +119,79 @@ func TestDeepReconDirectorWaitsWhileTheScanIsHeldToPassiveWork(t *testing.T) {
 		t.Error("once the passive first step is complete the director must speak again")
 	}
 }
+
+// A run held to passive work has a finish contract it can meet. The standard
+// one asks for port scanning, directory brute-forcing and parameter testing,
+// which the passive floor refuses, so a passive scan was sent back at every
+// finish until the rejection ceiling.
+func TestPassiveRunFinishContractAsksForPassiveWork(t *testing.T) {
+	state := NewScanState()
+	state.PassiveScan = true
+	state.Iteration = 1
+
+	blocked := finishGatekeeperChecks(state, 15)
+	if !blocked.Block {
+		t.Fatal("a passive run that collected nothing may not finish")
+	}
+	for _, active := range []string{"Run port scanning", "nmap", "ffuf", "curl -sI", "sqlmap"} {
+		if strings.Contains(blocked.BlockReason, active) {
+			t.Errorf("the passive contract asks for active work (%q): %s", active, blocked.BlockReason)
+		}
+	}
+	if !strings.Contains(blocked.BlockReason, "web_search") || !strings.Contains(blocked.BlockReason, "not assessed") {
+		t.Errorf("the rejection does not say what a passive run can do: %s", blocked.BlockReason)
+	}
+
+	// Passive evidence is counted where calls that passed every guard are
+	// recorded. A note and a refused kind of tool do not count.
+	for _, tool := range []string{"web_search", "add_note", "http_request", "python_action", "terminal_execute"} {
+		hookWorkTracker(state, map[string]string{"tool_name": tool, "command": "sort -u hosts.txt"})
+	}
+	if state.PassiveEvidenceCalls != passiveFinishMinEvidence {
+		t.Fatalf("passive evidence counted = %d, want %d", state.PassiveEvidenceCalls, passiveFinishMinEvidence)
+	}
+	if res := finishGatekeeperChecks(state, 15); res.Block {
+		t.Fatalf("a passive run with its evidence collected was sent back: %s", res.BlockReason)
+	}
+
+	// A delegated agent of a passive run needs one step, not a security test.
+	child := NewScanState()
+	child.PassiveScan, child.DelegatedAgent = true, true
+	if res := finishGatekeeperChecks(child, 15); !res.Block || strings.Contains(res.BlockReason, "security test") {
+		t.Fatalf("delegated agent with nothing collected: %+v", res)
+	}
+	hookWorkTracker(child, map[string]string{"tool_name": "web_search"})
+	if res := finishGatekeeperChecks(child, 15); res.Block {
+		t.Fatalf("delegated agent with one step was sent back: %s", res.BlockReason)
+	}
+
+	// A run that is not passive keeps the standard contract, and counts nothing here.
+	active := NewScanState()
+	active.Iteration = 6
+	hookWorkTracker(active, map[string]string{"tool_name": "web_search"})
+	if active.PassiveEvidenceCalls != 0 {
+		t.Fatalf("a run that is not passive counted passive evidence: %d", active.PassiveEvidenceCalls)
+	}
+	if res := finishGatekeeperChecks(active, 15); !res.Block || !strings.Contains(res.BlockReason, "commands executed") {
+		t.Fatalf("the standard contract changed: %+v", res)
+	}
+}
+
+// The flag the engine's prompts read follows the scan: a passive scan, and a
+// reconnaissance-only run whose reconnaissance is passive-only, are passive
+// from start to end; a full scan with passive-only reconnaissance is not.
+func TestPassiveRunFlagFollowsTheScan(t *testing.T) {
+	recon := reconPassiveAgent(t, &enforce.MemorySink{}, func(a *Agent) { a.discoveryMode = true })
+	if !recon.wholeRunPassive() || !recon.state.PassiveScan {
+		t.Fatalf("reconnaissance-only run, passive recon: whole run passive=%v state=%v", recon.wholeRunPassive(), recon.state.PassiveScan)
+	}
+	full := reconPassiveAgent(t, &enforce.MemorySink{}, nil)
+	if full.wholeRunPassive() || full.state.PassiveScan {
+		t.Fatalf("full scan, passive recon first: whole run passive=%v state=%v", full.wholeRunPassive(), full.state.PassiveScan)
+	}
+	passive := reconPassiveAgent(t, &enforce.MemorySink{}, nil)
+	passive.SetActivityPolicy("active", "passive", []string{"lab.invalid"})
+	if !passive.wholeRunPassive() || !passive.state.PassiveScan {
+		t.Fatalf("passive scan: whole run passive=%v state=%v", passive.wholeRunPassive(), passive.state.PassiveScan)
+	}
+}
