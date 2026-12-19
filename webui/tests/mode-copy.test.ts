@@ -146,6 +146,9 @@ test("the page-dependency copy says exactly what listing a host allows", () => {
   assert.match(allows, /nothing limits what that page sends there/);
   assert.match(allows, /A script in a page can send any request to a listed host/);
   assert.match(allows, /the agent can run script in a target's page/);
+  // With the approval hold such a script waits for the operator, and the
+  // request they answer says which hosts it could reach (pageHostScriptNote).
+  assert.match(allows, /once you have approved it, and that approval request names the listed hosts/);
   assert.match(allows, /over HTTPS the scan sees the host name and nothing of the request/);
   assert.match(allows, /types the login credentials you gave it into that host's page/, "the scan's sign-in follows a hand-over to a listed host");
   for (const key of ["auth.pageHosts.allows", "auth.hint.pageHosts", "auth.scope.browser"]) {

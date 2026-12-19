@@ -175,6 +175,9 @@ func (a *Agent) classifyCall(toolName string, toolArgs map[string]string) []enfo
 		if opens {
 			h.Destination = enforce.HoldDestination(args["url"])
 		}
+		if action == effect.BrowserScript {
+			h.Why += a.pageHostScriptNote()
+		}
 		return []enforce.HeldCall{h}
 	case "discover_client_routes":
 		return []enforce.HeldCall{pageLoadHeldCall(tool, tool+" "+strings.TrimSpace(args["url"]), args["url"])}
@@ -187,6 +190,28 @@ func (a *Agent) classifyCall(toolName string, toolArgs map[string]string) []enfo
 		}}
 	}
 	return nil
+}
+
+// pageHostScriptNote is what an operator who is asked to approve a script in the
+// scan's browser has to know when the engagement lists page-dependency hosts
+// (page_hosts.go): the browser may connect to those hosts, the egress cannot
+// tell a request a page made from one the scan's own script made, so the script
+// can send them requests although no tool may be aimed at them. It is "" for an
+// engagement that lists none. The hold itself does not change: a script is held
+// for an approval with or without the list.
+func (a *Agent) pageHostScriptNote() string {
+	enf := a.shellGateEnforcement()
+	if !listsPageHosts(enf) {
+		return ""
+	}
+	hosts := enf.Engagement.PageHosts
+	const show = 5
+	names := strings.Join(hosts, ", ")
+	if len(hosts) > show {
+		names = fmt.Sprintf("%s and %d more", strings.Join(hosts[:show], ", "), len(hosts)-show)
+	}
+	return ". This engagement also lets the scan's browser connect to page-dependency hosts that are not targets (" + names +
+		"), and a script run in the page can send requests to them as well"
 }
 
 // pageLoadHeldCall classifies a page the scan's browser is asked to open, which

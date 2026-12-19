@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xalgord/xalgorix/v4/internal/effect"
 	"github.com/xalgord/xalgorix/v4/internal/enforce"
 	"github.com/xalgord/xalgorix/v4/internal/engagement"
 	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
@@ -193,7 +194,7 @@ func TestPageHostIsRefusedAsTheDestinationOfEveryTool(t *testing.T) {
 		}
 	}
 	for _, u := range []string{"https://cdn.invalid/landing", "http://cdn.invalid/", "https://sso.invalid:8443/cb"} {
-		if err := with.checkHTTPHop(u); err == nil {
+		if err := with.checkHTTPHop("GET", u, false); err == nil {
 			t.Errorf("a redirect hop of http_request to %s was followed", u)
 		}
 		if err := with.gateRawRequest(httpclient.RawRequest{URL: u}); err == nil {
@@ -773,5 +774,64 @@ func TestPageHostStaysRefusedUnderThePassiveFloor(t *testing.T) {
 				t.Fatal("the document guard says nothing after the floor lifted")
 			}
 		})
+	}
+}
+
+// The approval hold and the page-dependency hosts, together. A script the scan
+// runs in a target's page is held for an operator with or without the list. With
+// it, the request the operator answers says what an approval would also let the
+// script do: send requests to the listed hosts, which no tool may be aimed at.
+func TestApprovalForABrowserScriptNamesThePageHostsItCanReach(t *testing.T) {
+	script := map[string]string{"command": "execute_js", "code": "document.title"}
+	why := func(a *Agent) string {
+		t.Helper()
+		calls := a.classifyCall("browser_action", script)
+		if len(calls) != 1 {
+			t.Fatalf("a browser script reads as %d calls, want 1", len(calls))
+		}
+		if calls[0].Class <= effect.ReadOnly {
+			t.Fatalf("a browser script is classed %v: it must be held", calls[0].Class)
+		}
+		return calls[0].Why
+	}
+
+	without, _ := pageHostAgent(t, "ph-script-none")
+	plain := why(without)
+	if strings.Contains(plain, "page-dependency") {
+		t.Fatalf("an engagement that lists no page hosts mentions them: %q", plain)
+	}
+
+	with, _ := pageHostAgent(t, "ph-script-two", "cdn.pagehosts.test", "login.pagehosts.test:8443")
+	got := why(with)
+	if !strings.HasPrefix(got, plain) {
+		t.Fatalf("the reason a script is held changed with the list:\n%q\n%q", plain, got)
+	}
+	for _, want := range []string{"cdn.pagehosts.test", "login.pagehosts.test:8443", "not targets", "can send requests to them"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the approval request for a browser script does not say %q: %q", want, got)
+		}
+	}
+
+	// A long list is named in part and counted, never dropped.
+	var many []string
+	for i := 0; i < 8; i++ {
+		many = append(many, fmt.Sprintf("h%d.pagehosts.test", i))
+	}
+	long, _ := pageHostAgent(t, "ph-script-many", many...)
+	if got := why(long); !strings.Contains(got, "h4.pagehosts.test and 3 more") || strings.Contains(got, "h5.pagehosts.test") {
+		t.Errorf("eight listed hosts: %q", got)
+	}
+
+	// Only a script carries the note: a page load or a click reaches what the
+	// page reaches, and a request tool is judged against the targets alone.
+	for _, other := range []map[string]string{
+		{"command": "click", "selector": "#go"},
+		{"command": "goto", "url": "http://lab.invalid/"},
+	} {
+		for _, c := range with.classifyCall("browser_action", other) {
+			if strings.Contains(c.Why, "page-dependency") {
+				t.Errorf("browser_action %s carries the script note: %q", other["command"], c.Why)
+			}
+		}
 	}
 }
