@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/xalgord/xalgorix/v4/internal/enforce"
@@ -313,8 +314,62 @@ func (a *Agent) guardToolCall(toolName string, toolArgs map[string]string) (stri
 		a.auditShellVerdicts(toolName, toolArgs, true)
 	case blocked && strings.HasPrefix(reason, requestGateBlockPrefix):
 		a.auditRequestVerdict(toolName, toolArgs, true)
+	case blocked && strings.HasPrefix(reason, activityPolicyBlockPrefix):
+		a.auditActivityPolicyRefusal(toolName, toolArgs, strings.TrimPrefix(reason, activityPolicyBlockPrefix))
 	}
 	return reason, blocked
+}
+
+// auditActivityPolicyRefusal writes the audit record of a call the activity
+// policy refused. The gates come before that policy in the chain and record
+// what they refuse; this is the call both of them released and the policy then
+// stopped: a lookup the gates read as passive that the policy does not (whois
+// of the scan's own target), or a typed capability aimed at that target. Such a
+// refusal used to leave no record.
+//
+// A shell command or a request is recorded as the gates record one, with the
+// policy's reason; any other tool gets a record of its own kind.
+func (a *Agent) auditActivityPolicyRefusal(toolName string, toolArgs map[string]string, why string) {
+	enf := a.shellGateEnforcement()
+	contextID := a.requestContextID()
+	tool := strings.ToLower(strings.TrimSpace(toolName))
+	if js := a.judgeShellCall(tool, toolArgs); len(js) > 0 {
+		for _, j := range js {
+			v := j.verdict
+			v.Allowed, v.Audited, v.Reason = false, true, why
+			enf.AuditShell(j.tool, j.text, contextID, v)
+		}
+		return
+	}
+	if j := a.judgeRequestCall(toolName, toolArgs); j != nil {
+		v := j.verdict
+		v.Allowed, v.Reason = false, why
+		enf.AuditRequest(j.read.call, j.read.summary, contextID, v)
+		return
+	}
+	enf.AuditPolicyRefusal(tool, toolArgsSummary(toolArgs), contextID, why)
+}
+
+// toolArgsSummary is a call's arguments as one line for an audit record:
+// key=value pairs in a fixed order, cut to a readable length.
+func toolArgsSummary(toolArgs map[string]string) string {
+	keys := make([]string, 0, len(toolArgs))
+	for k := range toolArgs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(k + "=" + strings.TrimSpace(toolArgs[k]))
+	}
+	const max = 600
+	if s := b.String(); len(s) > max {
+		return s[:max] + " …"
+	}
+	return b.String()
 }
 
 // releaseShellCall records that the gate released a call that every guard let

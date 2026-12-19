@@ -180,6 +180,7 @@ type ScanState struct {
 	AuthContextKnown             bool // engine evaluated operator/ingested auth before planning
 	AuthContextAvailable         bool // at least one legitimate account/session is available
 	AllowedPhases                []int
+	PassiveScan                  bool // the whole scan is floored at passive (scan intensity or specialist mode)
 	PassiveReconGuardActive      bool
 	PassiveReconGuardDone        bool
 	PassiveReconSourceKeys       map[string]bool

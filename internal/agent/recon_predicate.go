@@ -575,6 +575,14 @@ func hookDeepReconDirector(state *ScanState, args map[string]string) HookResult 
 	if state.Iteration < 5 {
 		return HookResult{}
 	}
+	// Every duty below sends traffic to the target (curl, httpx, whatweb, a
+	// wordlist pass). While the scan is held to passive work the gates refuse
+	// each of them, so asking for them only sends the model into refusals: a
+	// passive scan is never asked, and a full scan with passive-only
+	// reconnaissance is asked once its passive first step is complete.
+	if state.PassiveScan || state.PassiveReconGuardActive {
+		return HookResult{}
+	}
 	missing := ComprehensiveReconMissing(state)
 	if len(missing) == 0 {
 		return HookResult{}

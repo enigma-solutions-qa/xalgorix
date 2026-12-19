@@ -113,7 +113,7 @@ export function SpecialistSelect({
   if (isError) {
     return (
       <p className="text-[11px] text-muted-foreground">
-        Specialist catalog unavailable (server may predate the A–R endpoints).
+        Specialist catalog unavailable (server may predate the specialist endpoints).
         Scans run the base methodology; discipline selection is disabled.
       </p>
     );
@@ -181,9 +181,11 @@ export function SpecialistSelect({
             </div>
           ) : (
             <p className="text-[11px] text-muted-foreground">
-              No discipline detected yet — add detail to the instruction/target,
-              or switch to <span className="font-medium">Choose disciplines</span>.
-              The scan still runs if none is detected.
+              No discipline detected from your text yet — add detail to the
+              instruction/target, or switch to{" "}
+              <span className="font-medium">Choose disciplines</span>. The scan
+              still runs: the server assigns disciplines from the full
+              instruction it builds, which is more than this preview reads.
             </p>
           )}
         </div>

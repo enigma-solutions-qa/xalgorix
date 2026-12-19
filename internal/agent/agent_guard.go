@@ -427,7 +427,10 @@ func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[strin
 		combined += " " + strings.ToLower(value)
 	}
 	if isAllowedPassiveLookup(combined, a.activityHosts) {
-		if passiveReconGuard {
+		// batch_exec is judged again one sub-command at a time, and each lookup
+		// in it is counted there. Counting the batch as a whole as well let one
+		// lookup count twice toward completing the passive first step.
+		if passiveReconGuard && lowerTool != "batch_exec" {
 			a.recordPassiveReconLookup(toolName, toolArgs)
 		}
 		return false, ""
@@ -440,7 +443,7 @@ func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[strin
 	}
 	if referencesActivityTarget(combined, a.activityHosts) {
 		if isAllowedLocalArtifactAnalysis(lowerTool, toolArgs) {
-			if passiveReconGuard {
+			if passiveReconGuard && lowerTool != "batch_exec" {
 				a.recordPassiveReconLookup(toolName, toolArgs)
 			}
 			return false, ""

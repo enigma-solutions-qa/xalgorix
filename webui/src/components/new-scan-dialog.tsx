@@ -226,7 +226,7 @@ export default function NewScanDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label>Specialists (A–R)</Label>
+            <Label>Specialists (A–S)</Label>
             <SpecialistSelect
               value={specialistSel}
               onChange={setSpecialistSel}

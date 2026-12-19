@@ -63,7 +63,11 @@ test("the limits copy does not claim more than the gates do", () => {
   const limits = en["modes.limits"];
   assert.match(limits, /not a sandbox/, "the shell and request checks read text");
   assert.match(limits, /not held for approval/, "no approval step for shell commands or requests");
-  assert.match(limits, /no discipline/, "scans without a specialist are outside the gates");
+  // The server classifies the instruction it builds itself, so a scan it starts
+  // always carries disciplines (internal/web TestEveryLaunchPathAssignsDisciplines).
+  assert.match(limits, /whether or not you chose any, so it is held to the authorization checks/);
+  assert.match(limits, /started from the terminal .* has no discipline and is outside them/);
+  assert.doesNotMatch(limits, /runs with no discipline is outside/, "the old sentence was wrong for a dashboard launch");
   for (const key of ["modes.gated", "modes.badge.other", "modes.option.other"]) {
     assert.doesNotMatch(en[key], /hard-enforced|fully enforced/i, `${key} overstates the gates`);
   }
@@ -77,12 +81,12 @@ test("the passive copy says what the passive floor holds and what still runs", (
   assert.match(en["modes.passive"], /with or without a discipline/, "the floor covers a scan with no specialist");
   assert.match(en["modes.passive"], /public sources/, "what a passive scan may still look up");
   assert.match(en["modes.passive"], /audit log/, "what the floor refuses is recorded");
-  // The audit claim covers what the shell and request gates refuse. A typed
-  // capability may be refused by the older activity policy, which records nothing.
-  assert.match(en["modes.passive"], /audit log; typed capabilities that touch the target are refused too/);
+  // A refusal by the activity policy is audited as well
+  // (internal/agent TestActivityPolicyRefusalsAreAudited), so the claim covers
+  // typed capabilities too.
+  assert.match(en["modes.passive"], /typed capabilities that touch the target are refused and written to the audit log/);
   assert.match(en["auth.passive"], /need no authorization/);
   assert.match(en["auth.passive"], /refused/, "the card says the tools are refused, not that they choose to send nothing");
-  assert.match(en["modes.limits"], /only the passive floor applies/, "a scan with no discipline is under the passive floor");
 });
 
 test("the copy says what Recon phase: Passive only holds, and for how long", () => {

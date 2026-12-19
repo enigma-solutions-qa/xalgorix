@@ -37,6 +37,10 @@ type toolBlockGuard struct {
 	check  func(toolName string, toolArgs map[string]string) (bool, string)
 }
 
+// activityPolicyBlockPrefix opens the refusal of a call the activity policy
+// stopped (a passive scan, or reconnaissance that is passive-only).
+const activityPolicyBlockPrefix = "⛔ ACTIVITY POLICY BLOCKED TOOL — "
+
 // toolBlockGuards is the ordered list of block guards every tool call passes
 // before it runs. The main dispatch loop and batch_exec both evaluate this one
 // list, so a sub-command batch_exec runs cannot skip a guard the loop enforces
@@ -46,7 +50,7 @@ func (a *Agent) toolBlockGuards() []toolBlockGuard {
 		{shellCutoverBlockPrefix, a.shouldBlockForShellCutover},
 		{shellGateBlockPrefix, a.shouldBlockForShellReach},
 		{requestGateBlockPrefix, a.shouldBlockForRequestReach},
-		{"⛔ ACTIVITY POLICY BLOCKED TOOL — ", a.shouldBlockForActivityPolicy},
+		{activityPolicyBlockPrefix, a.shouldBlockForActivityPolicy},
 		{"⛔ PHASE RESTRICTION BLOCKED TOOL — ", a.shouldBlockForPhaseRestriction},
 		{"⛔ AUTH PREREQUISITE GUARD BLOCKED TOOL — ", a.shouldBlockForMissingAuthPrerequisites},
 		{"⛔ OUT-OF-SCOPE TARGET BLOCKED — ", a.shouldBlockForOutOfScope},
@@ -55,9 +59,10 @@ func (a *Agent) toolBlockGuards() []toolBlockGuard {
 }
 
 // firstToolBlockReason returns the block message (guard prefix + reason) from the
-// first guard that refuses (name, args), and whether any guard blocked. It has NO
-// side effects, the shell and request gates' audit trail included: that is
-// written by guardToolCall, once the whole chain has decided. A caller that wants the
+// first guard that refuses (name, args), and whether any guard blocked. It writes
+// nothing to the audit trail: guardToolCall does, once the whole chain has
+// decided. Its one side effect is the activity policy's count of the passive
+// lookups an agent makes in its passive first step (recordPassiveReconLookup). A caller that wants the
 // consecutive-blocked-call streak updated (the main dispatch loop does this once
 // per tool call) appends noteBlockedToolCall itself. batch_exec checks many
 // sub-commands in one tool call, so it must NOT bump that per-call streak counter

@@ -112,14 +112,14 @@ export default function NewScanPage() {
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
   // Optional deep-link preselect from the Specialist Assessments page, e.g.
-  // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–R
+  // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–S
   // and the mode to the known postures; absent/invalid params fall back to the
   // empty default, so direct visits behave exactly as before.
   const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>(() => {
     const ids = (searchParams.get("specialists") ?? "")
       .split(",")
       .map((s) => s.trim().toUpperCase())
-      .filter((s) => /^[A-R]$/.test(s));
+      .filter((s) => /^[A-S]$/.test(s));
     const modeRaw = (searchParams.get("specialist_mode") ?? "").toLowerCase();
     const mode = ["passive", "active", "approval", "attended"].includes(modeRaw)
       ? (modeRaw as SpecialistSelection["specialist_mode"])
@@ -1046,7 +1046,7 @@ export default function NewScanPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
               <ShieldCheck className="h-4 w-4" />
-              Specialists (A–R)
+              Specialists (A–S)
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -1056,8 +1056,9 @@ export default function NewScanPage() {
               agent&apos;s system prompt and preferred skills. The execution mode
               below decides what the scan may do to the target: outside passive,
               its typed capabilities, shell commands, HTTP requests and browser
-              all need the authorization. A scan that ends up with no discipline
-              is not held to these checks.
+              all need the authorization. That holds when you choose none as
+              well: the server assigns disciplines from the full instruction
+              it builds for the scan.
             </p>
             <SpecialistSelect
               value={specialistSel}
