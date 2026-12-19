@@ -9,7 +9,11 @@ import { cn } from "@/lib/utils";
 import {
   MAX_ATTESTATION,
   MAX_AUTHORIZED_BY,
+  MAX_PAGE_HOSTS,
+  checkPageHosts,
   explicitPort,
+  pageHostPort,
+  splitPageHosts,
   usedBytes,
   type AuthorizationDraft,
   type AuthorizationField,
@@ -18,9 +22,15 @@ import {
 // How many scope chips to list before collapsing into "+N more".
 const MAX_SCOPE_CHIPS = 6;
 
+const FIELD_ID_SUFFIX: Record<AuthorizationField, string> = {
+  authorized_by: "by",
+  attestation: "ref",
+  page_hosts: "pages",
+};
+
 /** The field ids a launcher can focus when validation fails. */
 export function authorizationFieldId(prefix: string, field: AuthorizationField): string {
-  return `${prefix}-${field === "authorized_by" ? "by" : "ref"}`;
+  return `${prefix}-${FIELD_ID_SUFFIX[field]}`;
 }
 
 export interface AuthorizationError {
@@ -31,10 +41,12 @@ export interface AuthorizationError {
 
 /**
  * The Authorization section of a scan launcher: who authorized the test and the
- * reference behind it, with the scope it grants spelled out. It is shown when the
- * chosen execution mode acts on the target (active / approval / attended); the
- * launcher sends the two fields as `authorization` on POST /api/scan, and the
- * server turns them into the scan's engagement.
+ * reference behind it, with the scope it grants spelled out, and the optional
+ * page-dependency hosts (hosts the scan's browser may load from, which are not
+ * targets). It is shown when the chosen execution mode acts on the target
+ * (active / approval / attended); the launcher sends the fields as
+ * `authorization` on POST /api/scan, and the server turns them into the scan's
+ * engagement.
  *
  * It is only the form: the launcher decides when it applies and validates with
  * authorizationForLaunch() (lib/authorization.ts).
@@ -75,6 +87,12 @@ export function AuthorizationFields({
   const byError = error && error.field === "authorized_by" ? error.message : "";
   const refError = error && error.field === "attestation" ? error.message : "";
   const sectionError = error && error.field === null ? error.message : "";
+  const pagesId = authorizationFieldId(idPrefix, "page_hosts");
+  const pagesError = error && error.field === "page_hosts" ? error.message : "";
+  // What the list comes to as typed: shown as a preview only when all of it
+  // reads the way the server will read it.
+  const pages = checkPageHosts(value.pageHosts);
+  const pagesCount = pages.ok ? pages.hosts.length : splitPageHosts(value.pageHosts).length;
 
   const shown = targets.slice(0, MAX_SCOPE_CHIPS);
   const hiddenCount = Math.max(0, targets.length - shown.length);
@@ -165,6 +183,62 @@ export function AuthorizationFields({
             )}
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor={pagesId} className="flex items-center gap-2">
+              {t("auth.label.pageHosts")}
+              <span className="text-[10px] font-normal text-muted-foreground">
+                {t("auth.optional")}
+              </span>
+            </Label>
+            <Textarea
+              id={pagesId}
+              rows={2}
+              value={value.pageHosts}
+              onChange={(e) => onChange({ ...value, pageHosts: e.target.value })}
+              placeholder={t("auth.placeholder.pageHosts")}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={pagesError ? true : undefined}
+              aria-describedby={`${pagesId}-hint ${pagesId}-allows ${pagesId}-denies${pagesError ? ` ${pagesId}-error` : ""}`}
+              className={cn("mono text-xs", pagesError && "border-destructive")}
+            />
+            <div className="flex items-start justify-between gap-3">
+              <p id={`${pagesId}-hint`} className="text-[11px] text-muted-foreground text-pretty">
+                {t("auth.hint.pageHosts")}
+              </p>
+              <span
+                className={cn(
+                  "mono shrink-0 text-[10px]",
+                  pagesCount > MAX_PAGE_HOSTS ? "text-destructive" : "text-muted-foreground",
+                )}
+                aria-hidden="true"
+              >
+                {t("auth.pageHosts.counter", { used: pagesCount, max: MAX_PAGE_HOSTS })}
+              </span>
+            </div>
+            {pagesError && (
+              <p id={`${pagesId}-error`} role="alert" className="text-[11px] text-destructive">
+                {pagesError}
+              </p>
+            )}
+            <p
+              id={`${pagesId}-allows`}
+              className="text-[11px] text-muted-foreground text-pretty"
+              data-testid="authorization-page-hosts-allows"
+            >
+              {t("auth.pageHosts.allows")}
+            </p>
+            <p
+              id={`${pagesId}-denies`}
+              className="text-[11px] text-muted-foreground text-pretty"
+              data-testid="authorization-page-hosts-denies"
+            >
+              {t("auth.pageHosts.denies")}
+            </p>
+          </div>
+
           {sectionError && (
             <p role="alert" className="text-[11px] text-destructive">
               {sectionError}
@@ -213,6 +287,30 @@ export function AuthorizationFields({
             >
               {t("auth.scope.browser")}
             </p>
+            {pages.ok && pages.hosts.length > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                data-testid="authorization-page-hosts"
+              >
+                <span className="text-[11px] text-muted-foreground">
+                  {t("auth.pageHosts.covers")}
+                </span>
+                {pages.hosts.map((host) => {
+                  const port = pageHostPort(host);
+                  return (
+                    <Badge key={host} variant="outline" className="mono gap-1 text-[10px]">
+                      {host}
+                      <span className="font-sans text-muted-foreground">
+                        · {port ? t("auth.scope.portOnly", { port }) : t("auth.pageHosts.webPorts")}
+                      </span>
+                    </Badge>
+                  );
+                })}
+                <span className="text-[11px] text-muted-foreground">
+                  {t("auth.pageHosts.notTargets")}
+                </span>
+              </div>
+            )}
             <p className="text-[11px] text-muted-foreground text-pretty">{t("auth.passive")}</p>
           </div>
 

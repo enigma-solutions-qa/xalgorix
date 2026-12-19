@@ -33,6 +33,9 @@ test("every modes.* and auth.* key a component asks for exists in English", () =
   }
   assert.ok(asked.has("modes.limits"), "the mode selector should render modes.limits");
   assert.ok(asked.has("auth.scope.browser"), "the authorization card should render auth.scope.browser");
+  for (const key of ["auth.hint.pageHosts", "auth.pageHosts.allows", "auth.pageHosts.denies"]) {
+    assert.ok(asked.has(key), `the authorization card should render ${key}`);
+  }
   const missing = [...asked].filter((k) => !(k in en)).sort();
   assert.deepEqual(missing, [], "keys used in components but missing from the English dictionary");
 });
@@ -129,8 +132,46 @@ test("the copy says what Recon phase: Passive only holds, and for how long", () 
 test("the authorization card tells the operator the browser is held to the scope", () => {
   const text = en["auth.scope.browser"];
   assert.match(text, /browser/);
-  assert.match(text, /refused unless that host is also a target/);
+  assert.match(text, /only from these hosts and from the page-dependency hosts/);
+  assert.match(text, /any other host .* is refused/, "what is neither a target nor listed stays refused");
+  assert.match(text, /without making it a target/, "a page dependency is the way to load from a host that must not be attacked");
   assert.match(text, /authorized to test it/, "naming a host as a target makes it attackable");
+  assert.doesNotMatch(text, /refused unless that host is also a target/, "a target is no longer the only way");
+});
+
+test("the page-dependency copy says exactly what listing a host allows", () => {
+  const allows = en["auth.pageHosts.allows"];
+  assert.match(allows, /the scan's browser may connect to it when a page asks for it/);
+  // The residual risk, stated: the list cannot limit what a page sends.
+  assert.match(allows, /nothing limits what that page sends there/);
+  assert.match(allows, /A script in a page can send any request to a listed host/);
+  assert.match(allows, /the agent can run script in a target's page/);
+  assert.match(allows, /over HTTPS the scan sees the host name and nothing of the request/);
+  assert.match(allows, /types the login credentials you gave it into that host's page/, "the scan's sign-in follows a hand-over to a listed host");
+  for (const key of ["auth.pageHosts.allows", "auth.hint.pageHosts", "auth.scope.browser"]) {
+    assert.doesNotMatch(en[key], /read-only|only loads|safe|cannot be attacked|never/i, `${key} promises more than the egress check does`);
+  }
+});
+
+test("the page-dependency copy says what listing a host does not allow", () => {
+  const denies = en["auth.pageHosts.denies"];
+  assert.match(denies, /a listed host is not a target/);
+  assert.match(denies, /No tool may be aimed at it/);
+  for (const door of ["typed capability", "shell command", "HTTP request", "browser navigation"]) {
+    assert.ok(denies.includes(door), `auth.pageHosts.denies should name "${door}"`);
+  }
+  assert.match(denies, /Browser tools do not act on its pages either/);
+  assert.match(denies, /scanner's own machine stays refused/);
+  assert.match(denies, /cannot be both a target and a page dependency/);
+});
+
+test("the page-dependency hint states the entry rules the server enforces", () => {
+  const hint = en["auth.hint.pageHosts"];
+  assert.match(hint, /One exact host name per line, at most 20/);
+  assert.match(hint, /A bare name allows ports 80 and 443; name:port allows that port only/);
+  assert.match(hint, /No wildcards, subdomains, addresses or URLs/);
+  assert.match(hint, /not targets/);
+  assert.equal(en["auth.pageHosts.webPorts"], "ports 80 and 443");
 });
 
 // The engine's source, when this folder sits in the full tree. A copy of webui/

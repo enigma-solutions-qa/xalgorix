@@ -13,7 +13,10 @@
 //   - control characters become spaces and runs of whitespace collapse, exactly
 //     like the server's cleanAuditText, so what is checked here is what is stored;
 //   - an authorization is never stored with a saved scan (save_only) — the server
-//     answers 400.
+//     answers 400;
+//   - the optional page-dependency hosts (`page_hosts`) are exact host names with
+//     an optional port, at most 20: the same reading as the server's
+//     engagement.NormalizePageHosts, with the same words for each refusal.
 //
 // Anything the server still rejects is shown as the server wrote it (see
 // serverErrorText in api/client.ts). The helpers here are pure on purpose: no
@@ -21,24 +24,35 @@
 
 export const MAX_AUTHORIZED_BY = 200;
 export const MAX_ATTESTATION = 1000;
+/** The most page-dependency hosts one scan may list (engagement.MaxPageHosts). */
+export const MAX_PAGE_HOSTS = 20;
 
 /** The body of `authorization` in POST /api/scan. */
 export interface ScanAuthorization {
   authorized_by: string;
   attestation: string;
+  /**
+   * Page-dependency hosts: hosts the scan's browser may connect to when a page
+   * asks for them. They are not targets, and no tool may be aimed at one. Left
+   * out when none is listed.
+   */
+  page_hosts?: string[];
 }
 
 export interface AuthorizationDraft {
   authorizedBy: string;
   attestation: string;
+  /** The page-dependency hosts as typed: one per line (a comma also separates). */
+  pageHosts: string;
 }
 
 export const EMPTY_AUTHORIZATION: AuthorizationDraft = {
   authorizedBy: "",
   attestation: "",
+  pageHosts: "",
 };
 
-export type AuthorizationField = "authorized_by" | "attestation";
+export type AuthorizationField = "authorized_by" | "attestation" | "page_hosts";
 
 export type AuthorizationCheck =
   | { ok: true; value: ScanAuthorization }
@@ -86,9 +100,13 @@ export function usedBytes(s: string): number {
 export const SAVED_SCAN_MESSAGE =
   "authorization is not stored with a saved scan: start the scan with the authorization instead of saving it";
 
-/** True when the operator typed anything into either authorization field. */
+/** True when the operator typed anything into an authorization field. */
 export function hasAuthorizationText(d: AuthorizationDraft): boolean {
-  return cleanAuditText(d.authorizedBy) !== "" || cleanAuditText(d.attestation) !== "";
+  return (
+    cleanAuditText(d.authorizedBy) !== "" ||
+    cleanAuditText(d.attestation) !== "" ||
+    splitPageHosts(d.pageHosts ?? "").length > 0
+  );
 }
 
 function tooLong(label: string, used: number, max: number): string {
@@ -134,7 +152,30 @@ export function checkAuthorization(d: AuthorizationDraft): AuthorizationCheck {
       message: tooLong("Authorization reference", attLen, MAX_ATTESTATION),
     };
   }
-  return { ok: true, value: { authorized_by: by, attestation: att } };
+  const pages = checkPageHosts(d.pageHosts ?? "");
+  if (!pages.ok) {
+    return {
+      ok: false,
+      field: "page_hosts",
+      message: `Page-dependency hosts: ${pages.message}`,
+    };
+  }
+  const value: ScanAuthorization = { authorized_by: by, attestation: att };
+  if (pages.hosts.length > 0) value.page_hosts = pages.hosts;
+  return { ok: true, value };
+}
+
+/**
+ * Where a refusal the server sent belongs in the Authorization section: the
+ * page-dependency field, the section as a whole (field null), or nowhere in it
+ * (null) when the refusal is about something else.
+ */
+export function authorizationServerError(
+  text: string,
+): { field: AuthorizationField | null; message: string } | null {
+  if (/^authorization page_hosts\b/i.test(text)) return { field: "page_hosts", message: text };
+  if (/^authorization\b/i.test(text)) return { field: null, message: text };
+  return null;
 }
 
 /**
@@ -167,6 +208,193 @@ export function authorizationForLaunch(opts: {
   const check = checkAuthorization(draft);
   if (!check.ok) return check;
   return { ok: true, authorization: check.value };
+}
+
+// ---- page-dependency hosts -------------------------------------------------
+//
+// Mirror of the server's engagement.NormalizePageHosts
+// (internal/engagement/pagehosts.go). An entry is one exact DNS host name with an
+// optional port: a bare name allows the web ports 80 and 443, "name:port" allows
+// that port only. No wildcard, no "domain:", no URL, path or user name, no
+// address, no non-ASCII name (write its xn-- form). The server also refuses a
+// host the scope already holds as a target; that check needs the scope matcher
+// and stays with the server, whose words are shown under the field.
+
+const MAX_PAGE_HOST_LEN = 253;
+const MAX_PAGE_HOST_LABEL_LEN = 63;
+const PAGE_HOST_NAME =
+  /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
+
+// scopeguard.IsNetworkURLScheme: a client reads "http:80" as a URL, not as the
+// host "http" on port 80, so a host with one of these names cannot be listed.
+const NETWORK_URL_SCHEMES = new Set([
+  "http", "https", "ws", "wss", "ftp", "ftps", "gopher", "gophers", "dict", "imap", "imaps",
+  "ldap", "ldaps", "mqtt", "mqtts", "pop3", "pop3s", "rtsp", "scp", "sftp", "smb", "smbs",
+  "smtp", "smtps", "telnet", "tftp",
+]);
+
+const GO_SPACE_ENDS =
+  /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+
+/** Go's strings.TrimSpace. */
+function goTrimSpace(s: string): string {
+  return s.replace(GO_SPACE_ENDS, "");
+}
+
+const GO_SHORT_ESCAPES: Record<number, string> = {
+  0x07: "\\a",
+  0x08: "\\b",
+  0x0c: "\\f",
+  0x0a: "\\n",
+  0x0d: "\\r",
+  0x09: "\\t",
+  0x0b: "\\v",
+};
+
+/** Go's strconv.Quote: how the server shows an entry in a refusal. */
+function goQuote(s: string): string {
+  let out = '"';
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (ch === '"' || ch === "\\") {
+      out += "\\" + ch;
+    } else if (c >= 0x20 && c < 0x7f) {
+      out += ch;
+    } else if (c >= 0xd800 && c <= 0xdfff) {
+      out += "\ufffd"; // a lone surrogate reaches the server as U+FFFD
+    } else if (c > 0x7f && /^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u.test(ch)) {
+      out += ch; // printable, as unicode.IsPrint has it
+    } else if (GO_SHORT_ESCAPES[c]) {
+      out += GO_SHORT_ESCAPES[c];
+    } else if (c < 0x20 || c === 0x7f) {
+      out += "\\x" + c.toString(16).padStart(2, "0");
+    } else if (c < 0x10000) {
+      out += "\\u" + c.toString(16).padStart(4, "0");
+    } else {
+      out += "\\U" + c.toString(16).padStart(8, "0");
+    }
+  }
+  return out + '"';
+}
+
+/** scopeguard.LooksNumericIPv4: every label is a decimal or 0x number. */
+function looksNumericIPv4(host: string): boolean {
+  if (host === "") return false;
+  return host.split(".").every((label) => /^(0[xX][0-9a-fA-F]*|[0-9]+)$/.test(label));
+}
+
+type PageHostParse = { ok: true; entry: string } | { ok: false; message: string };
+
+/** The server's parsePageHost: one entry, or what is wrong with it. */
+function parsePageHost(raw: string): PageHostParse {
+  const fail = (message: string): PageHostParse => ({ ok: false, message });
+  const typed = goTrimSpace(raw);
+  const shown = goQuote(typed);
+  if (typed === "") return fail("an entry is empty");
+  if (utf8Length(typed) > MAX_PAGE_HOST_LEN + ":65535".length) {
+    return fail("an entry is longer than a host name can be");
+  }
+  // Before lower-casing, as on the server: Unicode case mapping never decides
+  // what an entry means.
+  if (/[^\x00-\x7f]/.test(typed)) {
+    return fail(
+      `${shown} has non-ASCII characters: write the name as the browser requests it (its xn-- form)`,
+    );
+  }
+  const s = typed.toLowerCase();
+  if (s.includes("://")) {
+    return fail(`${shown} is a URL: write the host name only, such as cdn.example.net`);
+  }
+  if (/[*?]/.test(s)) {
+    return fail(`${shown} is a pattern: each host is named exactly, wildcards are not accepted`);
+  }
+  if (s.startsWith("domain:")) {
+    return fail(`${shown} names a whole domain: each host is named exactly`);
+  }
+  if (/[/\\#@]/.test(s)) {
+    return fail(`${shown} is not a host name: write the host only, without a path or a user name`);
+  }
+  if (/[[\]]/.test(s)) {
+    return fail(`${shown} is an address: a page-dependency host is given by name`);
+  }
+  if (s.split(":").length > 2) {
+    return fail(`${shown} is not a host name: write the host, or host:port`);
+  }
+
+  let host = s;
+  let port = "";
+  const colon = s.indexOf(":");
+  if (colon >= 0) {
+    host = s.slice(0, colon);
+    port = s.slice(colon + 1);
+    // A plain decimal number from 1 to 65535: no sign, no leading zero.
+    if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) {
+      return fail(`${shown} has an invalid port: use a number from 1 to 65535`);
+    }
+  }
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  if (host === "") return fail(`${shown} names no host`);
+  if (host.length > MAX_PAGE_HOST_LEN) return fail("an entry is longer than a host name can be");
+  if (looksNumericIPv4(host)) {
+    return fail(`${shown} is an address: a page-dependency host is given by name`);
+  }
+  if (host.split(".").some((label) => label.length > MAX_PAGE_HOST_LABEL_LEN)) {
+    return fail(
+      `${shown} is not a host name: a part between dots is longer than ${MAX_PAGE_HOST_LABEL_LEN} characters`,
+    );
+  }
+  if (!PAGE_HOST_NAME.test(host)) {
+    return fail(`${shown} is not a host name: use letters, digits, hyphens and dots only`);
+  }
+  if (NETWORK_URL_SCHEMES.has(host)) return fail(`${shown} cannot be read as one host name`);
+  return { ok: true, entry: port === "" ? host : `${host}:${port}` };
+}
+
+export type PageHostsCheck = { ok: true; hosts: string[] } | { ok: false; message: string };
+
+/**
+ * Mirror of the server's NormalizePageHosts: the list in the form it is stored
+ * (lower case, no trailing dot, blanks and duplicates dropped, order kept), or
+ * the first problem in the server's own words.
+ */
+export function normalizePageHosts(raw: string[]): PageHostsCheck {
+  const hosts: string[] = [];
+  for (const r of raw) {
+    if (goTrimSpace(r) === "") continue;
+    const p = parsePageHost(r);
+    if (!p.ok) return p;
+    if (!hosts.includes(p.entry)) hosts.push(p.entry);
+  }
+  if (hosts.length > MAX_PAGE_HOSTS) {
+    return {
+      ok: false,
+      message: `${hosts.length} hosts are listed and at most ${MAX_PAGE_HOSTS} are accepted`,
+    };
+  }
+  return { ok: true, hosts };
+}
+
+/**
+ * The entries of the field as typed: one host per line, and a comma separates
+ * too. Nothing else does, so "cdn example.net" stays one entry and is refused
+ * instead of becoming two hosts.
+ */
+export function splitPageHosts(text: string): string[] {
+  return text
+    .split(/[\r\n,]+/)
+    .map(goTrimSpace)
+    .filter((entry) => entry !== "");
+}
+
+/** Validate the page-dependency field as typed. */
+export function checkPageHosts(text: string): PageHostsCheck {
+  return normalizePageHosts(splitPageHosts(text));
+}
+
+/** The explicit port of a stored page-dependency entry, or "" for the web ports. */
+export function pageHostPort(entry: string): string {
+  const colon = entry.indexOf(":");
+  return colon >= 0 ? entry.slice(colon + 1) : "";
 }
 
 // ---- scope preview ---------------------------------------------------------

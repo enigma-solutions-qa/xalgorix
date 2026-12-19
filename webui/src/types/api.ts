@@ -400,7 +400,9 @@ export interface ScanRequest {
   // it; without one a specialist scan still runs, but every typed capability
   // that is not purely passive and read-only, every shell command that can reach
   // a target, and every HTTP request and browser call is refused at execution.
-  // Not accepted with save_only (400): a saved scan carries none. Mirrors
+  // Not accepted with save_only (400): a saved scan carries none. Its optional
+  // page_hosts are hosts the scan's browser may load from when a page asks for
+  // them; they are not targets, and no tool may be aimed at one. Mirrors
   // ScanRequest.Authorization.
   authorization?: ScanAuthorization;
 }

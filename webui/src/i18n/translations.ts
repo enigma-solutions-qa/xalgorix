@@ -236,7 +236,20 @@ const en: Dict = {
   "auth.scope.domain":
     "Outside Single target mode, a bare domain such as example.com also covers its subdomains.",
   "auth.scope.browser":
-    "The scan's browser is held to the same scope, so a page loads only from these hosts. Whatever it pulls from another host (a CDN script or font, an analytics tag, a third-party sign-in page) is refused unless that host is also a target. Add a host as a target only if you are authorized to test it: a target can be attacked, not just loaded.",
+    "The scan's browser is held to the same scope: a page loads only from these hosts and from the page-dependency hosts listed above. Whatever it pulls from any other host (a CDN script or font, an analytics tag, a third-party sign-in page) is refused. List such a host as a page dependency to let pages load from it without making it a target. Add a host as a target only if you are authorized to test it: a target can be attacked, not just loaded.",
+  "auth.label.pageHosts": "Page-dependency hosts",
+  "auth.optional": "Optional",
+  "auth.placeholder.pageHosts": "cdn.example.net\nlogin.example.org:8443",
+  "auth.hint.pageHosts":
+    "Hosts that are not targets but that a target's pages need: the CDN a page loads its scripts or fonts from, a third-party sign-in page. One exact host name per line, at most 20. A bare name allows ports 80 and 443; name:port allows that port only. No wildcards, subdomains, addresses or URLs.",
+  "auth.pageHosts.allows":
+    "What listing a host allows: the scan's browser may connect to it when a page asks for it, and nothing limits what that page sends there. A script in a page can send any request to a listed host, the agent can run script in a target's page, and over HTTPS the scan sees the host name and nothing of the request. If a target's login page hands over to a listed host, the scan's sign-in types the login credentials you gave it into that host's page.",
+  "auth.pageHosts.denies":
+    "What it does not allow: a listed host is not a target. No tool may be aimed at it: not a typed capability, not a shell command, not an HTTP request, not a browser navigation. Browser tools do not act on its pages either (click, type, run script, read the page). A host on the scanner's own machine stays refused, and a host cannot be both a target and a page dependency.",
+  "auth.pageHosts.counter": "{used}/{max} hosts",
+  "auth.pageHosts.covers": "Browser may also load from",
+  "auth.pageHosts.webPorts": "ports 80 and 443",
+  "auth.pageHosts.notTargets": "(not targets)",
   "auth.scope.covers": "Covers",
   "auth.scope.portOnly": "port {port} only",
   "auth.scope.more": "+{n} more",

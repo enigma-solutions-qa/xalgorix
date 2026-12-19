@@ -30,6 +30,7 @@ import {
 import {
   EMPTY_AUTHORIZATION,
   authorizationForLaunch,
+  authorizationServerError,
   modeNeedsAuthorization,
   type AuthorizationDraft,
 } from "@/lib/authorization";
@@ -336,9 +337,10 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
     } catch (err) {
       const text = serverErrorText(err, "Failed to start assessment");
       setError(text);
-      if (authApplies && /^authorization\b/i.test(text)) {
-        setAuthError({ field: null, message: text });
-      }
+      // A refusal of the authorization goes to its section; one of the
+      // page-dependency hosts goes to that field.
+      const authRefusal = authApplies ? authorizationServerError(text) : null;
+      if (authRefusal) setAuthError(authRefusal);
     }
   }
 
