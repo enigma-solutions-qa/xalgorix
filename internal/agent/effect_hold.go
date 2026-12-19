@@ -175,9 +175,7 @@ func (a *Agent) classifyCall(toolName string, toolArgs map[string]string) []enfo
 		if opens {
 			h.Destination = enforce.HoldDestination(args["url"])
 		}
-		if action == effect.BrowserScript {
-			h.Why += a.pageHostScriptNote()
-		}
+		h.Why += a.pageHostNote(browserActionScriptReach(action))
 		return []enforce.HeldCall{h}
 	case "discover_client_routes":
 		return []enforce.HeldCall{pageLoadHeldCall(tool, tool+" "+strings.TrimSpace(args["url"]), args["url"])}
@@ -185,21 +183,63 @@ func (a *Agent) classifyCall(toolName string, toolArgs map[string]string) []enfo
 		return []enforce.HeldCall{{
 			Kind: enforce.HoldBrowser, CapID: enforce.RequestBrowserID, Tool: tool,
 			Method: effect.BrowserInteract, Class: effect.Mutating,
-			Why:    "it drives the open page with clicks and typed input, which can change state on the target",
+			Why: "it drives the open page with clicks and typed input, which can change state on the target" +
+				a.pageHostNote(pageAgentScriptReach),
 			Detail: tool + " " + strings.TrimSpace(args["command"]),
 		}}
 	}
 	return nil
 }
 
-// pageHostScriptNote is what an operator who is asked to approve a script in the
-// scan's browser has to know when the engagement lists page-dependency hosts
-// (page_hosts.go): the browser may connect to those hosts, the egress cannot
-// tell a request a page made from one the scan's own script made, so the script
-// can send them requests although no tool may be aimed at them. It is "" for an
-// engagement that lists none. The hold itself does not change: a script is held
-// for an approval with or without the list.
-func (a *Agent) pageHostScriptNote() string {
+// What the page-host note says of each browser approval, by the group of
+// commands the approval covers. An approval is given for a reach, not for one
+// call: browser_action with its action group, or page_agent as a whole
+// (HeldCall.Reach). So the question for the note is not what this call does but
+// what the approval lets the scan do, and every group of the two browser tools
+// holds a command through which text of the call runs as script in the page:
+//
+//   - script: execute_js, and a data: document written in the call;
+//   - interact: select, whose fallback puts the call's selector and value into
+//     a script (click, type, submit and fill_form do not, and share its approval);
+//   - probe: verify_xss, whose injected value is the call's and runs as script
+//     where the page reflects it;
+//   - a command the gate does not know: it has to be taken to do so;
+//   - page_agent: interact, hover_probe, wait_element and get_element_state
+//     build the script they run from the call's arguments.
+//
+// A page load is not in the list: it carries no text of the call into the page.
+const (
+	pageHostScriptReach  = "a script run in the page can send requests to them as well"
+	pageHostSelectReach  = "this approval also covers select, which puts text of the call into a script run in the page: such a script can send requests to them as well"
+	pageHostProbeReach   = "the value verify_xss injects is the call's own and runs as a script where the page reflects it: such a script can send requests to them as well"
+	pageHostUnknownReach = "the gate does not know this command, so it is taken to run a script in the page, which can send requests to them as well"
+	pageAgentScriptReach = "page_agent builds the script it runs in the page from the text of its calls: such a script can send requests to them as well"
+)
+
+// browserActionScriptReach is the page-host note's last clause for a held
+// browser_action command of the given action group. It is never "": a group
+// added to effect.BrowserCommand reads as unknown here until it is listed.
+func browserActionScriptReach(action string) string {
+	switch action {
+	case effect.BrowserScript:
+		return pageHostScriptReach
+	case effect.BrowserInteract:
+		return pageHostSelectReach
+	case effect.BrowserProbe:
+		return pageHostProbeReach
+	}
+	return pageHostUnknownReach
+}
+
+// pageHostNote is what an operator who is asked to approve a browser call has
+// to know when the engagement lists page-dependency hosts (page_hosts.go): the
+// browser may connect to those hosts, the egress cannot tell a request a page
+// made from one a script of the scan's made, so such a script can send them
+// requests although no tool may be aimed at them. reach says how the approval
+// in question lets the scan run one. It is "" for an engagement that lists no
+// page host. The hold itself does not change: the call is held for an approval
+// with or without the list.
+func (a *Agent) pageHostNote(reach string) string {
 	enf := a.shellGateEnforcement()
 	if !listsPageHosts(enf) {
 		return ""
@@ -211,7 +251,7 @@ func (a *Agent) pageHostScriptNote() string {
 		names = fmt.Sprintf("%s and %d more", strings.Join(hosts[:show], ", "), len(hosts)-show)
 	}
 	return ". This engagement also lets the scan's browser connect to page-dependency hosts that are not targets (" + names +
-		"), and a script run in the page can send requests to them as well"
+		"), and " + reach
 }
 
 // pageLoadHeldCall classifies a page the scan's browser is asked to open, which

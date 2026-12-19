@@ -822,16 +822,98 @@ func TestApprovalForABrowserScriptNamesThePageHostsItCanReach(t *testing.T) {
 		t.Errorf("eight listed hosts: %q", got)
 	}
 
-	// Only a script carries the note: a page load or a click reaches what the
-	// page reaches, and a request tool is judged against the targets alone.
-	for _, other := range []map[string]string{
-		{"command": "click", "selector": "#go"},
-		{"command": "goto", "url": "http://lab.invalid/"},
-	} {
-		for _, c := range with.classifyCall("browser_action", other) {
-			if strings.Contains(c.Why, "page-dependency") {
-				t.Errorf("browser_action %s carries the script note: %q", other["command"], c.Why)
+	// A page load carries no text of the call into the page, so it carries no
+	// note: it reaches what the page reaches.
+	for _, c := range with.classifyCall("browser_action", map[string]string{"command": "goto", "url": "http://lab.invalid/"}) {
+		if strings.Contains(c.Why, "page-dependency") {
+			t.Errorf("a page load carries the note: %q", c.Why)
+		}
+	}
+}
+
+// An approval is given for a group of commands, not for one call, and every
+// group of the two browser tools holds a command through which text of the
+// call runs as script in the page: select beside click, the page agent's
+// commands that build their script from the call, verify_xss with a value of
+// the call's own. So whichever command asks first, the approval request names
+// the listed hosts and says how the approval lets the scan reach them.
+func TestEveryBrowserApprovalNamesThePageHostsItsScriptsCanReach(t *testing.T) {
+	type call struct {
+		tool string
+		args map[string]string
+		says string // how this approval lets a script run
+	}
+	browser := func(says, command string, more ...string) call {
+		args := map[string]string{"command": command}
+		for i := 0; i+1 < len(more); i += 2 {
+			args[more[i]] = more[i+1]
+		}
+		return call{"browser_action", args, says}
+	}
+	agentCall := func(command string, more ...string) call {
+		c := browser(pageAgentScriptReach, command, more...)
+		c.tool = "page_agent"
+		return c
+	}
+	calls := []call{
+		browser(pageHostScriptReach, "execute_js", "code", "document.title"),
+		browser(pageHostScriptReach, "goto", "url", "data:text/html,<p>lab</p>"),
+		// One approval covers all five; select is the one that runs call text.
+		browser(pageHostSelectReach, "select", "selector", "#size", "text", "L"),
+		browser(pageHostSelectReach, "click", "selector", "#go"),
+		browser(pageHostSelectReach, "type", "selector", "#q", "text", "apple"),
+		browser(pageHostSelectReach, "submit", "selector", "form"),
+		browser(pageHostSelectReach, "fill_form", "fields", `{"q":"apple"}`),
+		browser(pageHostProbeReach, "verify_xss", "url", "http://lab.invalid/?q=x", "nonce", "XV-1"),
+		browser(pageHostProbeReach, "verify_path_template_xss", "url", "http://lab.invalid/"),
+		browser(pageHostUnknownReach, "a_command_added_later"),
+		// One approval covers every command of the page agent.
+		agentCall("interact", "id", "1", "action", "click"),
+		agentCall("hover_probe", "id", "1"),
+		agentCall("wait_element", "selector", "#go"),
+		agentCall("get_element_state", "id", "1"),
+		agentCall("discover_menus"),
+		agentCall("discover_ui"),
+		agentCall("get_menu_tree"),
+	}
+	held := func(a *Agent, c call) enforce.HeldCall {
+		t.Helper()
+		got := a.classifyCall(c.tool, c.args)
+		if len(got) != 1 {
+			t.Fatalf("%s %s reads as %d calls, want 1", c.tool, c.args["command"], len(got))
+		}
+		if got[0].Class <= effect.ReadOnly {
+			t.Fatalf("%s %s is classed %v: it must be held", c.tool, c.args["command"], got[0].Class)
+		}
+		return got[0]
+	}
+
+	without, _ := pageHostAgent(t, "ph-reach-none")
+	with, _ := pageHostAgent(t, "ph-reach-two", "cdn.pagehosts.test", "login.pagehosts.test:8443")
+	for _, c := range calls {
+		name := c.tool + " " + c.args["command"]
+		plain, noted := held(without, c), held(with, c)
+		if strings.Contains(plain.Why, "page-dependency") {
+			t.Errorf("%s: an engagement that lists no page hosts mentions them: %q", name, plain.Why)
+		}
+		// The list changes what the operator is told, never what is held or
+		// what the approval covers.
+		if noted.Class != plain.Class || noted.Reach() != plain.Reach() || !strings.HasPrefix(noted.Why, plain.Why) {
+			t.Errorf("%s: the list changed the hold itself:\n%+v\n%+v", name, plain, noted)
+		}
+		for _, want := range []string{"cdn.pagehosts.test", "login.pagehosts.test:8443", "not targets", "can send requests to them as well", c.says} {
+			if !strings.Contains(noted.Why, want) {
+				t.Errorf("%s: the approval request does not say %q: %q", name, want, noted.Why)
 			}
 		}
+	}
+
+	// Calls of one group ask for one approval, so the note has to be on the
+	// request whichever of them comes first.
+	if a, b := held(with, calls[2]), held(with, calls[3]); a.Reach() != b.Reach() {
+		t.Errorf("select and click are no longer one approval (%q, %q): the note for click may be dropped, not before", a.Reach(), b.Reach())
+	}
+	if a, b := held(with, calls[10]), held(with, calls[14]); a.Reach() != b.Reach() {
+		t.Errorf("the page agent's commands are no longer one approval (%q, %q)", a.Reach(), b.Reach())
 	}
 }
