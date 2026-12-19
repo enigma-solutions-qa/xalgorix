@@ -59,10 +59,36 @@ test("the gated-mode copy names every door the gates hold", () => {
   assert.match(en["modes.gated"], /recorded authorization with the target in scope/);
 });
 
+test("the gated-mode copy says what waits for an approval, at every door", () => {
+  const gated = en["modes.gated"];
+  assert.match(gated, /What changes the target also waits for your approval, whichever of them sends it/);
+  // The request rule, the browser rule and the shell rule, as the server applies them.
+  assert.match(gated, /POST, PUT or PATCH, a request with a body, a URL that names a destructive action/);
+  assert.match(gated, /a click, typed input, submitted form or script in the browser/);
+  assert.match(gated, /a shell command or Python code that reaches the target with anything but a tool known to only read/);
+  // Granularity and the sticky denial.
+  assert.match(gated, /one approval covers one tool with one method and one destination for that scan/);
+  assert.match(gated, /a denial stands for the rest of it/);
+  // Attendance, and the machine-token rule.
+  assert.match(gated, /DELETE or method-override request/);
+  assert.match(gated, /needs attended mode with you present, and never runs in a scan started with an API token/);
+  assert.match(gated, /Plain reads and local work are not held/);
+  assert.match(en["modes.badge.other"], /whichever of them changes the target also waits for your approval/);
+});
+
 test("the limits copy does not claim more than the gates do", () => {
   const limits = en["modes.limits"];
   assert.match(limits, /not a sandbox/, "the shell and request checks read text");
-  assert.match(limits, /not held for approval/, "no approval step for shell commands or requests");
+  // The approval hold is a reading of the call, and the copy says what that misses.
+  assert.match(limits, /approval hold reads the call too, not what the target does with it/);
+  assert.match(limits, /a GET that changes state under a harmless-looking URL/);
+  assert.match(limits, /a request a page sends by itself once it has loaded/);
+  assert.match(limits, /a script file or unrecognized program that names no host are not held for approval/);
+  assert.doesNotMatch(
+    limits,
+    /Shell commands and HTTP requests are not held for approval/,
+    "state-changing shell commands and requests are held now",
+  );
   // The server classifies the instruction it builds itself, so a scan it starts
   // always carries disciplines (internal/web TestEveryLaunchPathAssignsDisciplines).
   assert.match(limits, /whether or not you chose any, so it is held to the authorization checks/);

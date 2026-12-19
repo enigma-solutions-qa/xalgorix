@@ -428,6 +428,13 @@ export interface ApprovalRequest {
   decided_at?: string;
   decided_by?: string;
   note?: string;
+  // Set for a held call that is not a typed capability (internal/enforce,
+  // effect.go): a request tool, the scan's browser or a shell command. `target`
+  // is then the approval's whole reach, written out.
+  kind?: string; // "request" | "browser" | "shell"
+  method?: string; // HTTP method, browser action group, or program ("curl POST")
+  destination?: string; // host:port the approval covers; absent when the call names none
+  detail?: string; // the call that asked, secrets masked
 }
 
 // `pending` is null (not []) when nothing is waiting: Go marshals a nil slice.

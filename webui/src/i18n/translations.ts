@@ -257,16 +257,16 @@ const en: Dict = {
   "recon.passiveNote":
     "Passive only is a floor while the scan does its passive reconnaissance: only local file work, web search and lookups of a fixed list of public sources run, and every other shell command and HTTP request, all Python code and the browser are refused. That is the whole run of a discovery-only or recon-and-report scan. A full scan moves on to active testing once that first step is complete.",
   "modes.gated":
-    "Active, approval and attended are enforced on the tools a specialist scan's agent uses to reach the target: typed capabilities, shell commands, HTTP requests and the browser. Each needs a recorded authorization with the target in scope. Typed capabilities that change the target also wait for your approval, and intrusive ones need attended mode with you present. Where an administrator withholds the shell from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), a discipline with typed capabilities gets no shell at all, whatever the authorization.",
+    "Active, approval and attended are enforced on the tools a specialist scan's agent uses to reach the target: typed capabilities, shell commands, HTTP requests and the browser. Each needs a recorded authorization with the target in scope. What changes the target also waits for your approval, whichever of them sends it: a typed capability that changes the target, an HTTP request that is more than a plain read (POST, PUT or PATCH, a request with a body, a URL that names a destructive action such as delete or reset), a click, typed input, submitted form or script in the browser, and a shell command or Python code that reaches the target with anything but a tool known to only read. For a request, a browser action or a shell command, one approval covers one tool with one method and one destination for that scan, and a denial stands for the rest of it. What is intrusive (a typed exploitation capability, a DELETE or method-override request, an exploitation tool or a radio tool in the shell) also needs attended mode with you present, and never runs in a scan started with an API token. Plain reads and local work are not held. Where an administrator withholds the shell from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), a discipline with typed capabilities gets no shell at all, whatever the authorization.",
   "modes.limits":
-    "Limits: the shell and request checks read the text of the command or URL. They are not a sandbox, so in an authorized scan a script file, or a program the check does not recognize, can still reach a host outside the scope. Shell commands and HTTP requests are not held for approval or attended mode (radio tools in the shell do need you present). Every scan started from the dashboard or the API is assigned disciplines by the server, whether or not you chose any, so it is held to the authorization checks. A scan started from the terminal (the command line or the terminal UI) has no discipline and is outside them.",
+    "Limits: the shell and request checks read the text of the command or URL. They are not a sandbox, so in an authorized scan a script file, or a program the check does not recognize, can still reach a host outside the scope. The approval hold reads the call too, not what the target does with it: the method, body and URL of a request, the browser command, the program and its flags. So a GET that changes state under a harmless-looking URL, a request a page sends by itself once it has loaded, and a script file or unrecognized program that names no host are not held for approval. Every scan started from the dashboard or the API is assigned disciplines by the server, whether or not you chose any, so it is held to the authorization checks. A scan started from the terminal (the command line or the terminal UI) has no discipline and is outside them.",
   "modes.default":
     "Profile default sends no authorization, so a specialist scan's tools cannot reach the target: typed capabilities, shell commands, HTTP requests and the browser are refused, while passive lookups, notes and local file work still run. Choose active, approval or attended to authorize the scan.",
   "modes.default.noauth":
     "Profile default sends no authorization, so a specialist scan's tools cannot reach the target when it runs: typed capabilities, shell commands, HTTP requests and the browser are refused.",
   "modes.badge.passive": "Hard floor: nothing that touches the target runs",
   "modes.badge.other":
-    "Typed capabilities, shell commands, HTTP requests and the browser need a recorded authorization with the target in scope; typed capabilities that change the target also wait for your approval",
+    "Typed capabilities, shell commands, HTTP requests and the browser need a recorded authorization with the target in scope; whichever of them changes the target also waits for your approval",
   "modes.option.passive": "hard floor",
   "modes.option.other": "authorization and scope required",
 
@@ -275,7 +275,7 @@ const en: Dict = {
   "approvals.count.one": "1 action is on hold",
   "approvals.count.many": "{n} actions are on hold",
   "approvals.hint":
-    "A scan asked to do something that can change the target. It stays on hold until you decide. Approval covers exactly this capability on exactly this target for this scan, and the scan's agent then has to repeat the call for it to run.",
+    "A scan asked to do something that can change the target. It stays on hold until you decide. An approval covers exactly what its row says, for this scan only: one capability on one target, or one tool with one method and one destination for an HTTP request, a browser action or a shell command. The scan's agent then has to repeat the call for it to run.",
   "approvals.ended":
     "This scan has ended, so nothing is waiting on this request any more. Deny it to clear it from the list.",
   "approvals.show": "Show",
@@ -286,6 +286,22 @@ const en: Dict = {
   "approvals.field.why": "Why it is held",
   "approvals.field.scan": "Scan",
   "approvals.field.capability": "Capability",
+  "approvals.field.tool": "Tool",
+  "approvals.field.method": "Method",
+  "approvals.field.action": "Action",
+  "approvals.field.program": "Program",
+  "approvals.field.destination": "Destination",
+  "approvals.field.call": "Call",
+  "approvals.field.covers": "Approval covers",
+  "approvals.kind.request": "HTTP request",
+  "approvals.kind.browser": "Browser action",
+  "approvals.kind.shell": "Shell command",
+  "approvals.kind.capability": "Capability",
+  "approvals.dest.openPage": "the page the scan's browser has open",
+  "approvals.dest.none": "none named in the call",
+  "approvals.covers.action": "only URLs that name the action \"{action}\"",
+  "approvals.intrusive":
+    "Intrusive: it runs only in an attended scan started from this dashboard, with you present.",
   "approvals.waiting": "waiting {age}",
   "approvals.confirm.approve.title": "Approve {tool}?",
   "approvals.confirm.approve.body":
@@ -293,8 +309,15 @@ const en: Dict = {
   "approvals.confirm.deny.title": "Deny {tool}?",
   "approvals.confirm.deny.body":
     "{tool} stays refused on {target} for this scan.\nA decision cannot be changed afterwards. If the agent asks again, a new request will appear here.",
+  "approvals.confirm.approve.held":
+    "{title} ({effect}) may run.\nThis covers this call and every later call of this scan with the same tool, method and destination ({covers}), whatever its path, body or arguments. Nothing else is released. The scan's agent still has to repeat the call for it to run. A decision cannot be changed afterwards.",
+  "approvals.confirm.approve.held.intrusive":
+    "{title} ({effect}) may run. It is intrusive: it can remove data on the target or take it over.\nThis covers this call and every later call of this scan with the same tool, method and destination ({covers}), whatever its path, body or arguments. Nothing else is released. The scan's agent still has to repeat the call for it to run. A decision cannot be changed afterwards.",
+  "approvals.confirm.deny.held":
+    "{title} stays refused for the rest of this scan.\nThe denial covers every call with the same tool, method and destination ({covers}). The agent is told not to repeat it and it will not be asked for again. A decision cannot be changed afterwards.",
   "approvals.toast.approved": "Approved. The scan can repeat the call now.",
   "approvals.toast.denied": "Denied. If the agent asks again, a new request will appear here.",
+  "approvals.toast.denied.held": "Denied. The call stays refused for the rest of this scan.",
 
   // Schedules page
   "schedules.authorization.note":
