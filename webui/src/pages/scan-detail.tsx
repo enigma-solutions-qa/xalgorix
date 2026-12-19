@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
+import { stoppedForAuthorization } from "@/lib/authorization";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -354,6 +355,18 @@ export default function ScanDetailPage() {
           </Button>
         </div>
       </header>
+
+      {stoppedForAuthorization(scan) && (
+        <div
+          role="note"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+        >
+          <p className="font-medium">{t("scanDetail.stop.authorizationRequired.title")}</p>
+          <p className="mt-1 text-xs text-muted-foreground text-pretty">
+            {t("scanDetail.stop.authorizationRequired.body")}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

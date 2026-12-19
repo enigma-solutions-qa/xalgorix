@@ -106,3 +106,24 @@ test("the authorization card tells the operator the browser is held to the scope
   assert.match(text, /refused unless that host is also a target/);
   assert.match(text, /authorized to test it/, "naming a host as a target makes it attackable");
 });
+
+test("the notice for a scan ended for want of an authorization keys on the engine's reason", async () => {
+  const { STOP_AUTHORIZATION_REQUIRED, stoppedForAuthorization } = await import("../src/lib/authorization.ts");
+  // The code is the engine's, read from its source so a rename there fails here.
+  const go = readFileSync(join(import.meta.dirname, "..", "..", "internal", "agent", "authorization_stop.go"), "utf8");
+  const m = go.match(/const StopReasonAuthorizationRequired = "([a-z_]+)"/);
+  assert.ok(m, "StopReasonAuthorizationRequired not found in internal/agent/authorization_stop.go");
+  assert.equal(STOP_AUTHORIZATION_REQUIRED, m[1]);
+  assert.equal(stoppedForAuthorization({ stop_reason: m[1] }), true);
+  for (const other of [undefined, "", "user", "finish_gate_exhausted", "capability_action_unavailable"]) {
+    assert.equal(stoppedForAuthorization({ stop_reason: other }), false, String(other));
+  }
+  assert.equal(stoppedForAuthorization(null), false);
+  // It says the target was not tested and how to test it; it does not promise
+  // that pressing Start again would help.
+  const body = en["scanDetail.stop.authorizationRequired.body"];
+  assert.match(body, /not tested: an empty result here is not a clean result/);
+  assert.match(body, /Authorization card filled in/);
+  assert.match(body, /relaunch it without an authorization/);
+  assert.ok(en["scanDetail.stop.authorizationRequired.title"]);
+});

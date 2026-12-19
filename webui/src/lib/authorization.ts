@@ -191,3 +191,14 @@ export function explicitPort(target: string): string {
   const v4 = /^[^:[\]]*:([^:[\]]*)$/.exec(s);
   return v4 ? v4[1] : "";
 }
+
+/**
+ * Stop reason of a scan the engine ended because it had no authorization
+ * (agent.StopReasonAuthorizationRequired in internal/agent/authorization_stop.go).
+ */
+export const STOP_AUTHORIZATION_REQUIRED = "authorization_required";
+
+/** Whether a scan record says the scan was ended for want of an authorization. */
+export function stoppedForAuthorization(scan: { stop_reason?: string } | null | undefined): boolean {
+  return scan?.stop_reason === STOP_AUTHORIZATION_REQUIRED;
+}

@@ -251,6 +251,9 @@ const en: Dict = {
   // Execution-mode honesty (what is enforced and what is not)
   "modes.passive":
     "Passive is a hard floor, enforced on every scan with or without a discipline. Only local file work, notes, web search and lookups of a fixed list of public sources (certificate transparency, web archives, passive DNS, search engines) run. Every other shell command and HTTP request, all Python code, the browser, the automatic re-test of a finding and typed capabilities that touch the target are refused and written to the audit log. No authorization is needed. The same floor holds while Recon phase is set to Passive only with testing left active: for the whole run of a discovery-only or recon-and-report scan, and in a full scan until its passive reconnaissance step is complete.",
+  "scanDetail.stop.authorizationRequired.title": "Stopped: this scan needs an authorization",
+  "scanDetail.stop.authorizationRequired.body":
+    "The scan ran specialist disciplines in a mode that is not passive, and no recorded authorization covered its target, so every call that would reach the target was refused and the engine ended the scan. The target was not tested: an empty result here is not a clean result. To test it, start the scan from New Scan with the execution mode set to active, approval or attended and the Authorization card filled in. Start, schedules and saved scans relaunch it without an authorization, so it would end the same way. A passive scan needs no authorization.",
   "recon.passiveNote":
     "Passive only is a floor while the scan does its passive reconnaissance: only local file work, web search and lookups of a fixed list of public sources run, and every other shell command and HTTP request, all Python code and the browser are refused. That is the whole run of a discovery-only or recon-and-report scan. A full scan moves on to active testing once that first step is complete.",
   "modes.gated":
