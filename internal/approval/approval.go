@@ -223,6 +223,38 @@ func (q *Queue) Pending(engagementID string) []*Request {
 	return out
 }
 
+// ExpirePending expires every request of one engagement that is still pending,
+// and returns how many it expired. It is for a scan that has ended: nobody is
+// left to repeat the calls it had waiting, so an operator should not be asked
+// about them any more, and an answer given later must not count. note says why
+// (it is stored on each request). Decided requests are not touched: an approval
+// or a denial stays what the operator made it. An empty engagementID expires
+// nothing; it never means "all".
+func (q *Queue) ExpirePending(engagementID, note string) (int, error) {
+	if strings.TrimSpace(engagementID) == "" {
+		return 0, nil
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.expireLocked()
+	n := 0
+	for _, r := range q.reqs {
+		if r.State != StatePending || r.EngagementID != engagementID {
+			continue
+		}
+		r.State = StateExpired
+		r.DecidedAt = time.Now()
+		if r.Note == "" {
+			r.Note = note
+		}
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, q.saveLocked()
+}
+
 // Get returns a copy of a request by id.
 func (q *Queue) Get(id string) (*Request, bool) {
 	q.mu.Lock()

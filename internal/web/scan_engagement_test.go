@@ -513,3 +513,142 @@ func TestAuthorizationStateIsProtectedAndRoutesRegistered(t *testing.T) {
 		}
 	}
 }
+
+// pendingScanRun registers a scan run for id that has not been admitted yet,
+// with an engagement of its own and one approval request waiting in the queue.
+func pendingScanRun(t *testing.T, s *Server, id, dir string) (*multiScanRun, *approval.Request) {
+	t.Helper()
+	writeScanRecord(t, s.dataDir, filepath.Join("lab.invalid", "2026-12-19", dir), ScanRecord{
+		ID: dir, InstanceID: id, Target: "http://lab.invalid",
+		StartedAt: "2026-12-19T10:00:00Z", Status: "paused", StopReason: "user_paused",
+	})
+	s.rebuildInstancesFromDisk()
+	paused := s.instances[id]
+	req, ok, reason := s.scanRequestForPausedInstance(id, paused)
+	if !ok {
+		t.Fatalf("resume request refused: %s", reason)
+	}
+	req.resumeReplaces = paused
+	run, err := s.registerMultiScan(req, id)
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	plan := &scanEngagementPlan{authorizedBy: "ops", attestation: "RoE-1", name: "lab",
+		scope: engagement.Scope{Targets: []string{"lab.invalid"}}, origin: "operator"}
+	if err := s.commitScanEngagement(plan, id); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.approvalQueue().Enqueue(approval.Request{
+		EngagementID: engagementIDForScan(id), CapabilityID: enforce.RequestHTTPID, ToolName: "http_request",
+		Target: "http_request POST lab.invalid:80", Kind: enforce.HoldRequest, Method: "POST", Destination: "lab.invalid:80",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run, pending
+}
+
+// Follow-up 6 of the integrated hand-over: a pending approval request used to
+// outlive its scan (for the 24 h the queue keeps one actionable). When a scan
+// ends, what it left pending is expired: it leaves the operator's list, and an
+// answer given afterwards is refused. Another scan's requests and the
+// operator's own decisions are not touched.
+func TestScanEndExpiresItsPendingApprovals(t *testing.T) {
+	stubNoDNS(t)
+	s := newTestServer(t, nil)
+	const id = "550e8400e29b41d4a716446655440301"
+	run, pending := pendingScanRun(t, s, id, "lab.invalid_ended")
+	q := s.approvalQueue()
+
+	// An approval the operator gave this scan, and a request of another scan.
+	approved, err := q.Enqueue(approval.Request{EngagementID: engagementIDForScan(id), CapabilityID: enforce.RequestHTTPID, Target: "send_request POST lab.invalid:80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Decide(approved.ID, true, "dashboard-operator", ""); err != nil {
+		t.Fatal(err)
+	}
+	other, err := q.Enqueue(approval.Request{EngagementID: engagementIDForScan("another-scan"), CapabilityID: enforce.RequestHTTPID, Target: "http_request POST lab.invalid:80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The scan is stopped and its run exits.
+	if rr := postInstanceAction(t, s, id, "stop", false); rr.Code != http.StatusOK {
+		t.Fatalf("stop: code=%d body=%s", rr.Code, rr.Body.String())
+	}
+	cfg := *s.cfg
+	s.runRegisteredMultiScan(run, &cfg)
+
+	got, _ := q.Get(pending.ID)
+	if got.State != approval.StateExpired || !strings.Contains(got.Note, "the scan ended (stopped)") {
+		t.Fatalf("the ended scan's pending request = %+v, want it expired with the reason", got)
+	}
+	if r, _ := q.Get(approved.ID); r.State != approval.StateApproved {
+		t.Fatalf("an approval the operator gave was changed: %+v", r)
+	}
+	if r, _ := q.Get(other.ID); r.State != approval.StatePending {
+		t.Fatalf("another scan's request was expired: %+v", r)
+	}
+
+	// The operator's list no longer shows it, and it can no longer be answered.
+	rr := httptest.NewRecorder()
+	s.handleApprovals(rr, httptest.NewRequest(http.MethodGet, "/api/approvals", nil))
+	var listed struct {
+		Pending []approval.Request `json:"pending"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Pending) != 1 || listed.Pending[0].ID != other.ID {
+		t.Fatalf("GET /api/approvals after the scan ended = %+v, want only the other scan's request", listed.Pending)
+	}
+	body := strings.NewReader(`{"id":"` + pending.ID + `","approve":true}`)
+	rr = httptest.NewRecorder()
+	s.handleApprovalDecide(rr, httptest.NewRequest(http.MethodPost, "/api/approvals/decide", body))
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("approving an expired request: code=%d body=%s, want 409", rr.Code, rr.Body.String())
+	}
+	if q.IsApproved(engagementIDForScan(id), enforce.RequestHTTPID, "http_request POST lab.invalid:80") {
+		t.Fatal("a late answer released a call of a scan that has ended")
+	}
+}
+
+// A scan the server interrupts or pauses has not ended: it keeps its place in
+// the queue, resumes under the same engagement and repeats the held call, so its
+// request stays for the operator to answer meanwhile.
+func TestInterruptedScanKeepsItsPendingApprovals(t *testing.T) {
+	stubNoDNS(t)
+	s := newTestServer(t, nil)
+	const id = "550e8400e29b41d4a716446655440302"
+	run, pending := pendingScanRun(t, s, id, "lab.invalid_interrupted")
+
+	// The server is shutting down: the run exits with its resume state kept.
+	run.instance.mu.Lock()
+	run.instance.Status, run.instance.StopReason = "stopped", "server_shutdown"
+	run.instance.mu.Unlock()
+	cfg := *s.cfg
+	s.runRegisteredMultiScan(run, &cfg)
+
+	if !shouldPreserveQueueStateOnExit("stopped", "server_shutdown", false) || !shouldPreserveQueueStateOnExit("paused", "user_paused", false) {
+		t.Fatal("control: an interrupted or paused scan is expected to keep its queue state")
+	}
+	q := s.approvalQueue()
+	if got, _ := q.Get(pending.ID); got.State != approval.StatePending {
+		t.Fatalf("an interrupted scan's pending request = %+v, want it still pending", got)
+	}
+	if err := q.Decide(pending.ID, true, "dashboard-operator", ""); err != nil {
+		t.Fatalf("the operator could not answer an interrupted scan's request: %v", err)
+	}
+	// Ended for good afterwards, nothing pending is left and the approval stands.
+	if n := s.expireScanApprovals(id, "stopped"); n != 0 {
+		t.Fatalf("expireScanApprovals touched %d decided request(s)", n)
+	}
+	if !q.IsApproved(engagementIDForScan(id), enforce.RequestHTTPID, "http_request POST lab.invalid:80") {
+		t.Fatal("the approval was lost")
+	}
+	// A scan with no id expires nothing.
+	if n := s.expireScanApprovals(" ", "finished"); n != 0 {
+		t.Fatalf("a blank scan id expired %d request(s)", n)
+	}
+}

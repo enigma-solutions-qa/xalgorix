@@ -212,3 +212,87 @@ func TestHeldCallFieldsRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// A scan that has ended expires what it left pending, and only that: decided
+// requests stay as the operator decided them, and no other engagement is touched.
+func TestExpirePendingExpiresOneEngagementsPendingRequestsOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "approvals.json")
+	q, err := Open(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(id, eng, target string) {
+		t.Helper()
+		if _, err := q.Enqueue(Request{ID: id, EngagementID: eng, CapabilityID: "request.http", Target: target}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("a-pending-1", "eng-a", "http_request POST lab.invalid:443")
+	add("a-pending-2", "eng-a", "http_request PUT lab.invalid:443")
+	add("a-approved", "eng-a", "send_request POST lab.invalid:443")
+	add("a-denied", "eng-a", "browser_action interact")
+	add("b-pending", "eng-b", "http_request POST lab.invalid:443")
+	if err := q.Decide("a-approved", true, "ops", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Decide("a-denied", false, "ops", "no"); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := q.ExpirePending("", "ended"); n != 0 || err != nil {
+		t.Fatalf("an empty engagement id expired %d request(s) (err %v): it must never mean all", n, err)
+	}
+	if n, err := q.ExpirePending("eng-none", "ended"); n != 0 || err != nil {
+		t.Fatalf("an unknown engagement: %d, %v", n, err)
+	}
+	n, err := q.ExpirePending("eng-a", "expired: the scan ended")
+	if n != 2 || err != nil {
+		t.Fatalf("ExpirePending = %d, %v; want the two pending requests of eng-a", n, err)
+	}
+	for id, want := range map[string]State{
+		"a-pending-1": StateExpired, "a-pending-2": StateExpired,
+		"a-approved": StateApproved, "a-denied": StateDenied, "b-pending": StatePending,
+	} {
+		r, ok := q.Get(id)
+		if !ok || r.State != want {
+			t.Errorf("%s: state %v, want %s", id, r, want)
+		}
+	}
+	if r, _ := q.Get("a-pending-1"); r.Note != "expired: the scan ended" || r.DecidedAt.IsZero() || r.DecidedBy != "" {
+		t.Errorf("an expired request does not say why: %+v", r)
+	}
+	if r, _ := q.Get("a-approved"); r.Note != "ok" {
+		t.Errorf("a decided request was rewritten: %+v", r)
+	}
+	if len(q.Pending("eng-a")) != 0 || len(q.Pending("eng-b")) != 1 {
+		t.Fatalf("pending after expiry: eng-a %d, eng-b %d", len(q.Pending("eng-a")), len(q.Pending("eng-b")))
+	}
+	// An answer that comes too late does not count, and cannot be given.
+	if err := q.Decide("a-pending-1", true, "ops", ""); err == nil {
+		t.Fatal("an expired request was approved")
+	}
+	if q.IsApproved("eng-a", "request.http", "http_request POST lab.invalid:443") {
+		t.Fatal("an expired request counts as approved")
+	}
+	// The approval that was given still stands, for a scan resumed under the engagement.
+	if !q.IsApproved("eng-a", "request.http", "send_request POST lab.invalid:443") {
+		t.Fatal("an approval was lost with the expiry")
+	}
+	// The same call asks again after the expiry: a new request, not the old one.
+	again, err := q.Enqueue(Request{EngagementID: "eng-a", CapabilityID: "request.http", Target: "http_request POST lab.invalid:443"})
+	if err != nil || again.ID == "a-pending-1" || again.State != StatePending {
+		t.Fatalf("re-asking after the expiry: %+v, %v", again, err)
+	}
+	// It is on disk: a restarted server reads the same states.
+	re, err := Open(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := re.Get("a-pending-2"); !ok || r.State != StateExpired {
+		t.Fatalf("the expiry was not persisted: %+v", r)
+	}
+	// Running it again finds nothing more of the old ones (only the new request).
+	if n, _ := q.ExpirePending("eng-a", "ended"); n != 1 {
+		t.Fatalf("second ExpirePending = %d, want 1 (the request asked again)", n)
+	}
+}

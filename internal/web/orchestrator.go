@@ -379,6 +379,12 @@ func (s *Server) runRegisteredMultiScan(run *multiScanRun, scanCfg *config.Confi
 		}
 		if preserveQueue {
 			log.Printf("[AUTO-RESUME] Preserving queue state after interrupted scan %s", instanceID)
+		} else {
+			// The scan has ended and will not go on by itself: nobody is left to
+			// repeat a call that is held for an operator, so what it still has
+			// pending in the approval queue is expired. A paused or interrupted
+			// scan keeps its requests; it resumes under the same engagement.
+			s.expireScanApprovals(instanceID, finalStatus)
 		}
 
 		// Always clean up server references (safe even if never set)

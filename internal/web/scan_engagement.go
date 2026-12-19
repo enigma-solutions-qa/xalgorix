@@ -296,6 +296,32 @@ func (s *Server) scanEnforcement(instanceID string) *enforce.Enforcement {
 	return enf
 }
 
+// expireScanApprovals expires the approval requests a scan left pending when it
+// ended, and returns how many. A request waits for the scan to repeat the held
+// call; once the scan has ended nobody will, so the operator's panel should not
+// keep asking (a pending request otherwise stays actionable for
+// approvalPendingTTL). Requests are found by the scan's own engagement, which a
+// launch creates per scan, so no other scan's requests are touched; decided
+// requests are left as the operator decided them. If the scan is started again
+// under the same engagement, a call that is still held asks again.
+func (s *Server) expireScanApprovals(instanceID, status string) int {
+	if strings.TrimSpace(instanceID) == "" {
+		return 0
+	}
+	q := s.approvalQueue()
+	if q == nil {
+		return 0
+	}
+	n, err := q.ExpirePending(engagementIDForScan(instanceID), "expired: the scan ended ("+status+") before an operator answered")
+	if err != nil {
+		log.Printf("[approvals] scan %s ended (%s) but its pending approval requests could not be expired: %v", instanceID, status, err)
+	}
+	if n > 0 {
+		log.Printf("[approvals] expired %d pending approval request(s) of scan %s: the scan ended (%s)", n, instanceID, status)
+	}
+	return n
+}
+
 // approvalQueue returns the server's operator approval queue, opening it on first
 // use. If it cannot be opened it returns nil, which means no approval can ever be
 // granted (approval-held capabilities stay refused) — never a free pass.
