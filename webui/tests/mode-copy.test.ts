@@ -5,7 +5,7 @@
 //   npm test            (node:22, type stripping)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { translations } from "../src/i18n/translations.ts";
 
@@ -107,14 +107,27 @@ test("the authorization card tells the operator the browser is held to the scope
   assert.match(text, /authorized to test it/, "naming a host as a target makes it attackable");
 });
 
-test("the notice for a scan ended for want of an authorization keys on the engine's reason", async () => {
+// The engine's source, when this folder sits in the full tree. A copy of webui/
+// alone has none: the cross-check below is then skipped, by name, and the rest
+// of the suite still runs.
+const ENGINE_STOP = join(import.meta.dirname, "..", "..", "internal", "agent", "authorization_stop.go");
+
+test(
+  "the stop reason the notice keys on is the engine's",
+  { skip: !existsSync(ENGINE_STOP) && "needs the engine source beside webui/ (internal/agent/authorization_stop.go)" },
+  async () => {
+    const { STOP_AUTHORIZATION_REQUIRED } = await import("../src/lib/authorization.ts");
+    // Read from the engine's source, so a rename there fails here.
+    const m = readFileSync(ENGINE_STOP, "utf8").match(/const StopReasonAuthorizationRequired = "([a-z_]+)"/);
+    assert.ok(m, "StopReasonAuthorizationRequired not found in internal/agent/authorization_stop.go");
+    assert.equal(STOP_AUTHORIZATION_REQUIRED, m[1]);
+  },
+);
+
+test("the notice for a scan ended for want of an authorization", async () => {
   const { STOP_AUTHORIZATION_REQUIRED, stoppedForAuthorization } = await import("../src/lib/authorization.ts");
-  // The code is the engine's, read from its source so a rename there fails here.
-  const go = readFileSync(join(import.meta.dirname, "..", "..", "internal", "agent", "authorization_stop.go"), "utf8");
-  const m = go.match(/const StopReasonAuthorizationRequired = "([a-z_]+)"/);
-  assert.ok(m, "StopReasonAuthorizationRequired not found in internal/agent/authorization_stop.go");
-  assert.equal(STOP_AUTHORIZATION_REQUIRED, m[1]);
-  assert.equal(stoppedForAuthorization({ stop_reason: m[1] }), true);
+  assert.equal(STOP_AUTHORIZATION_REQUIRED, "authorization_required");
+  assert.equal(stoppedForAuthorization({ stop_reason: STOP_AUTHORIZATION_REQUIRED }), true);
   for (const other of [undefined, "", "user", "finish_gate_exhausted", "capability_action_unavailable"]) {
     assert.equal(stoppedForAuthorization({ stop_reason: other }), false, String(other));
   }
