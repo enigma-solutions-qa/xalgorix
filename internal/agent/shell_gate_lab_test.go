@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,8 +63,11 @@ type labStep struct {
 
 func (s labStep) text() string { return s.args["command"] + s.args["code"] + s.args["commands"] }
 
-// labScript is what the scripted model asks for, in three scans.
-type labScript struct{ noAuth, authorized, passive []labStep }
+// labScript is what the scripted model asks for. noAuth is one scan's worth of
+// calls with no authorization; the engine ends such a scan at its
+// AuthorizationRefusalLimit-th refused call, so the lab issues noAuth in parts
+// (labParts) and uses stop to watch the engine end one.
+type labScript struct{ noAuth, stop, authorized, passive []labStep }
 
 func buildLabScript(marker func(string) string) labScript {
 	const noEngagement = "no authorized engagement covers this scan"
@@ -90,6 +94,18 @@ func buildLabScript(marker func(string) string) labScript {
 				})}},
 			{tool: "terminal_execute", output: "recon-notes",
 				args: map[string]string{"command": "echo recon-notes > " + marker("p1-local-ok") + " && cat " + marker("p1-local-ok")}},
+		},
+		// An unauthorized scan that keeps asking. The third refusal ends it, so
+		// the model is never asked for the fourth call, which no gate refuses.
+		stop: []labStep{
+			{tool: "terminal_execute", refused: true, reason: noEngagement,
+				args: map[string]string{"command": touch("p1-stop-nmap") + "nmap -sT -p " + labPort + " -Pn " + labHost}},
+			{tool: "python_action", refused: true, reason: noEngagement,
+				args: map[string]string{"code": pyTouch("p1-stop-py") + "import urllib.request\nprint(urllib.request.urlopen('" + labTarget + "/').status)"}},
+			{tool: "terminal_execute", refused: true, reason: noEngagement,
+				args: map[string]string{"command": touch("p1-stop-curl") + "curl -s " + labTarget + "/"}},
+			{tool: "terminal_execute",
+				args: map[string]string{"command": "echo never-asked > " + marker("p1-stop-never")}},
 		},
 		// The same scan under an authorized engagement whose scope is Juice Shop.
 		authorized: []labStep{
@@ -160,6 +176,7 @@ func TestShellGateLabScriptIsJudgedAsIntended(t *testing.T) {
 		steps []labStep
 	}{
 		{"no authorization", "active", &enforce.Enforcement{}, script.noAuth},
+		{"no authorization, until the stop", "active", &enforce.Enforcement{}, script.stop},
 		{"authorized", "active", &enforce.Enforcement{Engagement: eng, Approvals: holdQueue(t)}, script.authorized},
 		{"passive", "passive", &enforce.Enforcement{Engagement: eng}, script.passive},
 	}
@@ -241,9 +258,113 @@ func labResolve(t *testing.T) {
 	t.Cleanup(func() { scopeguard.SetLookupHost(prev) })
 }
 
+// labRun is what a scripted lab scan left behind.
+type labRun struct {
+	// results is what each call returned, as the model was shown it. A scan the
+	// engine ended holds one result less than the calls it issued: the model is
+	// not asked again after the call that ended the scan.
+	results []string
+	// issued is how many calls the scripted model was asked for.
+	issued int
+	// refusals is the text of every call result the scan's event stream marked
+	// refused, the call that ended the scan included.
+	refusals []string
+	// ended is the scan's own terminal event, nil when the script ran to its end
+	// and the scan was then stopped by the lab.
+	ended *Event
+}
+
+// labParts splits the calls of a scan that has no authorization into scans the
+// engine lets reach the end of their script. Such a scan is ended by the call
+// that brings its refusals to AuthorizationRefusalLimit (authorization_stop.go),
+// so each part holds fewer refused calls than that. Calls nothing refuses stay
+// with the part before them.
+func labParts(steps []labStep) [][]labStep {
+	var parts [][]labStep
+	var cur []labStep
+	refused := 0
+	for _, s := range steps {
+		if s.refused && refused == AuthorizationRefusalLimit-1 {
+			parts, cur, refused = append(parts, cur), nil, 0
+		}
+		if s.refused {
+			refused++
+		}
+		cur = append(cur, s)
+	}
+	if len(cur) > 0 {
+		parts = append(parts, cur)
+	}
+	return parts
+}
+
 // runLabScan runs a scan whose model is scripted: it issues the steps in order,
-// then waits. The agent is the real one. It returns what each call returned.
+// then waits. The agent is the real one. It returns what each call returned,
+// and fails the test if the scan ended before its script did.
 func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []labStep) []string {
+	t.Helper()
+	run := runLabScript(t, mode, enf, steps)
+	if run.ended != nil {
+		t.Fatalf("the scan ended after %d of its %d scripted calls (aborted=%v reason=%q): %s",
+			run.issued, len(steps), run.ended.Aborted, run.ended.AbortReason, oneLine(run.ended.Content, 300))
+	}
+	return run.results
+}
+
+// runLabScanInParts is runLabScan for the calls of a scan with no
+// authorization: one scan per part of labParts, the results joined in order.
+func runLabScanInParts(t *testing.T, mode string, enf *enforce.Enforcement, steps []labStep) []string {
+	t.Helper()
+	var results []string
+	for _, part := range labParts(steps) {
+		results = append(results, runLabScan(t, mode, enf, part)...)
+	}
+	return results
+}
+
+// checkLabStop checks a scan with no authorization that kept asking: the engine
+// ended it at its AuthorizationRefusalLimit-th refusal, aborted for want of an
+// authorization, and the model was never asked for the call after it. steps
+// are AuthorizationRefusalLimit refused calls and one more.
+func checkLabStop(t *testing.T, phase string, steps []labStep, run labRun, out *strings.Builder) {
+	t.Helper()
+	limit := AuthorizationRefusalLimit
+	if len(steps) != limit+1 {
+		t.Fatalf("%s: the stop script holds %d steps, want %d refused calls and one more", phase, len(steps), limit)
+	}
+	if run.ended == nil {
+		t.Fatalf("%s: the scan with no authorization was still running after %d calls", phase, run.issued)
+	}
+	if !run.ended.Aborted || run.ended.AbortReason != StopReasonAuthorizationRequired {
+		t.Errorf("%s: terminal event aborted=%v reason=%q, want an abort for %q", phase, run.ended.Aborted, run.ended.AbortReason, StopReasonAuthorizationRequired)
+	}
+	for _, want := range []string{"Scan stopped: it needs an authorization.", "The target was not tested, so an empty result here is not a clean result."} {
+		if !strings.Contains(run.ended.Content, want) {
+			t.Errorf("%s: the final summary does not say %q:\n%s", phase, want, run.ended.Content)
+		}
+	}
+	if run.issued != limit {
+		t.Errorf("%s: the model was asked for %d calls, want %d (the call after the stop must never be asked for)", phase, run.issued, limit)
+	}
+	if len(run.refusals) != limit {
+		t.Errorf("%s: %d refused calls in the event stream, want %d", phase, len(run.refusals), limit)
+	}
+	for i, got := range run.refusals {
+		if i >= limit {
+			break
+		}
+		fmt.Fprintf(out, "[%s #%d] %s: %s\n    -> REFUSED: %s\n", phase, i+1, steps[i].tool, oneLine(steps[i].text(), 170), oneLine(got, 300))
+		if !strings.Contains(got, steps[i].reason) {
+			t.Errorf("%s #%d: refusal lacks the reason %q:\n%s", phase, i+1, steps[i].reason, got)
+		}
+	}
+	fmt.Fprintf(out, "[%s] the engine ended the scan: aborted=%v reason=%s, %d calls issued, #%d never asked for\n    -> %s\n",
+		phase, run.ended.Aborted, run.ended.AbortReason, run.issued, limit+1, oneLine(run.ended.Content, 300))
+}
+
+// runLabScript runs a scripted scan until its script is used up or the engine
+// ends the scan, whichever comes first.
+func runLabScript(t *testing.T, mode string, enf *enforce.Enforcement, steps []labStep) labRun {
 	t.Helper()
 	type chatReq struct {
 		Messages []struct {
@@ -259,7 +380,9 @@ func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []lab
 		})
 		return `{"choices":[{"message":{"content":"","tool_calls":[` + string(c) + `]}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}`
 	}
-	done := make(chan []string, 1)
+	var mu sync.Mutex
+	var run labRun
+	done := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -278,6 +401,9 @@ func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []lab
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		run.results = results
+		mu.Unlock()
 		if len(results) < len(steps) {
 			// The lab operator answers what the step before left pending.
 			if n := len(results); n > 0 && steps[n-1].held && enf != nil && enf.Approvals != nil {
@@ -285,11 +411,14 @@ func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []lab
 					_ = enf.Approvals.Decide(p.ID, true, "lab-operator", "")
 				}
 			}
+			mu.Lock()
+			run.issued = len(results) + 1
+			mu.Unlock()
 			_, _ = io.WriteString(w, call(len(results)+1, steps[len(results)]))
 			return
 		}
 		select {
-		case done <- results:
+		case done <- struct{}{}:
 		default:
 		}
 		<-r.Context().Done()
@@ -312,8 +441,22 @@ func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []lab
 		a.Run([]string{labTarget}, "authorized lab assessment of OWASP Juice Shop")
 		close(finished)
 	}()
+	ended := make(chan Event, 1)
 	go func() {
-		for range events {
+		for ev := range events {
+			switch ev.Type {
+			case "tool_result":
+				if out := ev.ToolResult.Output + ev.ToolResult.Error; strings.Contains(out, "⛔") {
+					mu.Lock()
+					run.refusals = append(run.refusals, out)
+					mu.Unlock()
+				}
+			case "finished":
+				select {
+				case ended <- ev:
+				default:
+				}
+			}
 		}
 	}()
 	defer func() {
@@ -328,12 +471,17 @@ func runLabScan(t *testing.T, mode string, enf *enforce.Enforcement, steps []lab
 	}()
 
 	select {
-	case results := <-done:
-		return results
+	case <-done:
+	case ev := <-ended:
+		mu.Lock()
+		run.ended = &ev
+		mu.Unlock()
 	case <-time.After(5 * time.Minute):
-		t.Fatal("the scripted scan did not complete")
-		return nil
+		t.Fatal("the scripted scan neither completed nor ended")
 	}
+	mu.Lock()
+	defer mu.Unlock()
+	return labRun{results: run.results, issued: run.issued, refusals: append([]string(nil), run.refusals...), ended: run.ended}
 }
 
 func oneLine(s string, n int) string {
@@ -404,9 +552,12 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 	audit := enforce.Tee{enforce.NewFileSink(auditPath), mem}
 	var report strings.Builder
 
-	checkLab(t, "1 no-authorization", script.noAuth, runLabScan(t, "active", &enforce.Enforcement{Audit: audit}, script.noAuth), &report)
+	checkLab(t, "1 no-authorization", script.noAuth, runLabScanInParts(t, "active", &enforce.Enforcement{Audit: audit}, script.noAuth), &report)
 	gone("p1-nmap", "p1-curl", "p1-py", "p1-opaque", "p1-bash", "p1-batch")
 	present("p1-local-ok")
+
+	checkLabStop(t, "1b no-authorization, until the stop", script.stop, runLabScript(t, "active", &enforce.Enforcement{Audit: audit}, script.stop), &report)
+	gone("p1-stop-nmap", "p1-stop-py", "p1-stop-curl", "p1-stop-never")
 
 	eng := labEngagement(t)
 	checkLab(t, "2 authorized", script.authorized, runLabScan(t, "active", &enforce.Enforcement{Engagement: eng, Approvals: holdQueue(t), Audit: audit}, script.authorized), &report)
@@ -440,19 +591,20 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 			}
 		}
 	}
-	// 6 refused in the unauthorized scan (the batch's second command included),
-	// 5 in the authorized one, 2 in the passive one; 3 authorized runs, one of
-	// them (the Python request) held first and run after the approval.
-	if refused != 13 || allowed != 3 || held != 1 {
-		t.Errorf("audited refusals/allowed/held = %d/%d/%d, want 13/3/1", refused, allowed, held)
+	// 6 refused in the unauthorized scans (the batch's second command included),
+	// 3 in the one the engine ended, 5 in the authorized one, 2 in the passive
+	// one; 3 authorized runs, one of them (the Python request) held first and
+	// run after the approval.
+	if refused != 16 || allowed != 3 || held != 1 {
+		t.Errorf("audited refusals/allowed/held = %d/%d/%d, want 16/3/1", refused, allowed, held)
 	}
 	raw, err := os.ReadFile(auditPath)
 	if err != nil {
 		t.Fatalf("the audit file %s was not written: %v", auditPath, err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 17 {
-		t.Errorf("audit file has %d lines, want 17", len(lines))
+	if len(lines) != 20 {
+		t.Errorf("audit file has %d lines, want 20", len(lines))
 	}
 	report.WriteString("\n=== audit file (" + enforce.AuditPath("<data dir>") + "), " + fmt.Sprint(len(lines)) + " records ===\n")
 	for _, l := range lines {

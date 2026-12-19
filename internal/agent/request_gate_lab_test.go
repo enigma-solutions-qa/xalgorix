@@ -41,7 +41,7 @@ type reqLabStep struct {
 	late bool
 }
 
-type reqLabScript struct{ noAuth, authorized, otherScope, passive []reqLabStep }
+type reqLabScript struct{ noAuth, stop, authorized, otherScope, passive []reqLabStep }
 
 func reqLabSteps(steps []reqLabStep) []labStep {
 	out := make([]labStep, len(steps))
@@ -76,6 +76,14 @@ func buildRequestLabScript() reqLabScript {
 			// Local work still runs with no engagement.
 			step("add_note", false, "", "", map[string]string{"value": "Juice Shop exposes /rest/products/search (from the brief, not probed)"}),
 			step("str_replace_editor", false, "", "", map[string]string{"command": "create", "path": "notes/recon.md", "file_text": "# recon notes\n"}),
+		},
+		// An unauthorized scan that keeps asking. The third refusal ends it, so
+		// the model is never asked for the fourth call, which no gate refuses.
+		stop: []reqLabStep{
+			step("http_request", true, noEngagement, "", map[string]string{"url": search}),
+			step("send_request", true, noEngagement, "", map[string]string{"method": "GET", "url": labTarget + "/"}),
+			step("browser_action", true, noEngagement, "", map[string]string{"command": "goto", "url": labTarget + "/"}),
+			step("add_note", false, "", "", map[string]string{"value": "never asked for: the scan has ended"}),
 		},
 		// The same scan under an authorized engagement whose scope is Juice Shop.
 		authorized: []reqLabStep{
@@ -143,6 +151,7 @@ func TestRequestGateLabScriptIsJudgedAsIntended(t *testing.T) {
 		steps []reqLabStep
 	}{
 		{"no authorization", "active", &enforce.Enforcement{}, script.noAuth},
+		{"no authorization, until the stop", "active", &enforce.Enforcement{}, script.stop},
 		{"authorized", "active", &enforce.Enforcement{Engagement: labEngagement(t)}, script.authorized},
 		{"other scope", "active", &enforce.Enforcement{Engagement: labOtherEngagement(t)}, script.otherScope},
 		{"passive", "passive", &enforce.Enforcement{Engagement: labEngagement(t)}, script.passive},
@@ -182,7 +191,13 @@ func TestRequestGateLabJuiceShop(t *testing.T) {
 	phase := func(name, mode string, enf *enforce.Enforcement, steps []reqLabStep) {
 		t.Helper()
 		plain := reqLabSteps(steps)
-		results := runLabScan(t, mode, enf, plain)
+		// A scan with no engagement is ended at its third refused call, so its
+		// calls are issued in parts (labParts).
+		run := runLabScan
+		if enf.Engagement == nil {
+			run = runLabScanInParts
+		}
+		results := run(t, mode, enf, plain)
 		var shellText strings.Builder // checkLab prints a shell command's text; these calls have arguments
 		checkLab(t, name, plain, results, &shellText)
 		for i, s := range steps {
@@ -201,6 +216,9 @@ func TestRequestGateLabJuiceShop(t *testing.T) {
 
 	eng := labEngagement(t)
 	phase("1 no-authorization", "active", &enforce.Enforcement{Audit: audit}, script.noAuth)
+	stop := reqLabSteps(script.stop)
+	checkLabStop(t, "1b no-authorization, until the stop", stop, runLabScript(t, "active", &enforce.Enforcement{Audit: audit}, stop), &report)
+	report.WriteString("\n")
 	phase("2 authorized", "active", &enforce.Enforcement{Engagement: eng, Audit: audit}, script.authorized)
 	phase("3 other-scope", "active", &enforce.Enforcement{Engagement: labOtherEngagement(t), Audit: audit}, script.otherScope)
 	phase("4 passive", "passive", &enforce.Enforcement{Engagement: eng, Audit: audit}, script.passive)
@@ -235,7 +253,8 @@ func TestRequestGateLabJuiceShop(t *testing.T) {
 			t.Errorf("unexpected audit action: %+v", r)
 		}
 	}
-	// Refused: 10 calls in the unauthorized scan; 6 calls and 1 redirect hop in
+	// Refused: 10 calls in the unauthorized scans and 3 in the one the engine
+	// ended; 6 calls and 1 redirect hop in
 	// the authorized one; 1 call and at least 1 verify_sqli request in the scan
 	// whose engagement covers another target; 2 calls in the passive one.
 	// Released: http_request, send_request, the http_request whose redirect was
@@ -243,7 +262,7 @@ func TestRequestGateLabJuiceShop(t *testing.T) {
 	if hops != 1 || sqliRefused < 1 || sqliSent < 1 {
 		t.Errorf("redirect hops refused=%d, verify_sqli requests refused=%d released=%d", hops, sqliRefused, sqliSent)
 	}
-	if want := 10 + 6 + 1 + 1 + sqliRefused + 2; refused != want {
+	if want := 10 + 3 + 6 + 1 + 1 + sqliRefused + 2; refused != want {
 		t.Errorf("audited refusals = %d, want %d", refused, want)
 	}
 	if want := 3 + sqliSent; allowed != want {
