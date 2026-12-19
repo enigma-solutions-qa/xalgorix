@@ -271,3 +271,35 @@ func TestRequestPassiveSourceDoesNotWidenAScanThatIsNotPassive(t *testing.T) {
 		t.Fatalf("a passive engagement on a scan that is not passive: %+v", v)
 	}
 }
+
+// The same floor while only the scan's reconnaissance is passive-only: same
+// verdicts, other words.
+func TestRequestPassiveFloorWordsAReconOnlyFloor(t *testing.T) {
+	enf, sink := shellEnf(activeEngagement(t, "eng-rr", []string{"lab.invalid"}))
+	enf.Passive = func() bool { return true }
+	enf.PassiveRecon = func() bool { return true }
+
+	for _, dest := range []string{"https://lab.invalid/", "http://203.0.113.9:3000/rest"} {
+		v := judgeReq(enf, httpReq("http_request", dest), "GET "+dest)
+		if v.Allowed || !strings.HasPrefix(v.Reason, PassiveReconLead) || !strings.Contains(v.Reason, dest) ||
+			!strings.Contains(v.Reason, "reconnaissance is passive-only") ||
+			strings.Contains(v.Reason, "passive-only scan") || strings.Contains(v.Reason, "launch the scan") {
+			t.Errorf("%s: %+v", dest, v)
+		}
+	}
+	lookup := httpReq("http_request", "https://crt.sh/?q=%25.lab.invalid&output=json")
+	lookup.PassiveSource = "crt.sh"
+	if v := judgeReq(enf, lookup, "GET crt.sh"); !v.Allowed || v.Mode != "passive" {
+		t.Fatalf("a read of a passive source: %+v", v)
+	}
+	if n := len(sink.Records()); n != 3 {
+		t.Fatalf("audit records = %d, want 3", n)
+	}
+
+	// The seam only words a refusal: on its own it floors nothing.
+	enf, _ = shellEnf(activeEngagement(t, "eng-rr2", []string{"lab.invalid"}))
+	enf.PassiveRecon = func() bool { return true }
+	if v := enf.JudgeRequest(httpReq("http_request", "https://lab.invalid/")); !v.Allowed {
+		t.Fatalf("an authorized request was floored by the wording seam: %s", v.Reason)
+	}
+}

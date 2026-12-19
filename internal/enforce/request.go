@@ -113,9 +113,10 @@ func (e *Enforcement) JudgeRequest(c RequestCall) RequestVerdict {
 			v.detail = "passive lookup of " + c.PassiveSource + "; no engagement is needed"
 			return v
 		}
-		v.Reason = "passive-only scan: " + c.Tool + " " + reach + ", so it is not run. " +
+		lead, lift := e.passiveWords()
+		v.Reason = lead + c.Tool + " " + reach + ", so it is not run. " +
 			"web_search and a GET through http_request to one of the fixed passive sources (certificate transparency, web archives, passive DNS, search engines) still run; " +
-			"launch the scan in an active, approval or attended mode, with an authorization, to reach a target"
+			lift
 		return v
 	}
 	if eng := e.Engagement; eng != nil && strings.EqualFold(strings.TrimSpace(eng.Mode), "passive") {

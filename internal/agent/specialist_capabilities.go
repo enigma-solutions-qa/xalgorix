@@ -39,11 +39,28 @@ func (a *Agent) attendedHumanPresent() bool {
 	return !a.machineOrigin && a.specialistMode == string(specialist.ModeAttended)
 }
 
-// activityIsPassive reports whether the scan's activity policy is currently
-// floored at passive (a passive specialist mode, or a passive scan intensity set
-// by SetActivityPolicy). It is read at call time by the capability gate.
-func (a *Agent) activityIsPassive() bool {
+// scanIsPassive reports whether the whole scan is floored at passive: a passive
+// specialist mode, or a passive scan intensity ("Testing phases: Passive only")
+// set by SetActivityPolicy.
+func (a *Agent) scanIsPassive() bool {
 	return a.specialistModeIsPassive() || a.scanIntensity == activityModePassive
+}
+
+// activityIsPassive reports whether the activity policy holds this agent to
+// passive work right now: the whole scan is passive, or its reconnaissance is
+// passive-only ("Recon phase: Passive only") and the agent is in the part of the
+// run that selector governs. It is read at call time by the capability gate and
+// by the shell and request gates.
+func (a *Agent) activityIsPassive() bool {
+	return a.scanIsPassive() || a.passiveReconNow()
+}
+
+// passiveFloorIsRecon reports whether the passive floor this agent is under
+// comes from its reconnaissance being passive-only and not from the scan being
+// passive. The floor is the same either way; this only words a refusal, so that
+// a scan whose testing is active is not told it is a passive-only scan.
+func (a *Agent) passiveFloorIsRecon() bool {
+	return !a.scanIsPassive() && a.passiveReconNow()
 }
 
 func (a *Agent) registerSpecialistCapabilities(reg *tools.Registry) {

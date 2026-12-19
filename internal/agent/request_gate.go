@@ -58,9 +58,19 @@ const requestGateNote = "\nThis is a fixed policy applied to where the call send
 const requestGatePassiveNote = "\nThis is a fixed policy applied to where the call sends traffic, not a judgement: rephrasing the call, using another request tool, or naming the host another way (its address, a redirect, a page script) does not change it. " +
 	"Use web_search, the fixed passive sources and what is already collected, or record what could not be tested in a passive scan."
 
-// requestNote is the note for a refusal made now.
-func (a *Agent) requestNote() string {
-	if a.shellGatePassiveNow() {
+// requestGateReconNote is that note while only the scan's reconnaissance is
+// passive-only.
+const requestGateReconNote = "\nThis is a fixed policy applied to where the call sends traffic, not a judgement: rephrasing the call, using another request tool, or naming the host another way (its address, a redirect, a page script) does not change it. " +
+	"Use web_search, the fixed passive sources and what is already collected while the scan's reconnaissance is passive-only."
+
+// requestNote is what follows the reason of a refusal made now: what ends the
+// passive reconnaissance step, when that step is what refused the call, and the
+// note for the floor the scan is under.
+func (a *Agent) requestNote(reason string) string {
+	switch {
+	case a.passiveFloorIsRecon():
+		return a.passiveReconHintFor(reason) + requestGateReconNote
+	case a.shellGatePassiveNow():
 		return requestGatePassiveNote
 	}
 	return requestGateNote
@@ -454,7 +464,7 @@ func (a *Agent) judgeRequestCall(toolName string, toolArgs map[string]string) *r
 // shouldBlockForRequestReach is the guard in the tool-block chain.
 func (a *Agent) shouldBlockForRequestReach(toolName string, toolArgs map[string]string) (bool, string) {
 	if j := a.judgeRequestCall(toolName, toolArgs); j != nil && !j.verdict.Allowed {
-		return true, j.verdict.Reason + a.requestNote()
+		return true, j.verdict.Reason + a.requestNote(j.verdict.Reason)
 	}
 	return false, ""
 }
@@ -528,7 +538,7 @@ func (a *Agent) gateRawRequest(req httpclient.RawRequest) error {
 	v := enf.JudgeRequest(call)
 	enf.AuditRequest(call, method+" "+dest, a.requestContextID(), v)
 	if !v.Allowed {
-		return fmt.Errorf("%s%s%s", requestGateBlockPrefix, v.Reason, a.requestNote())
+		return fmt.Errorf("%s%s%s", requestGateBlockPrefix, v.Reason, a.requestNote(v.Reason))
 	}
 	return nil
 }
@@ -597,6 +607,9 @@ func (a *Agent) checkBrowserDestination(destination string) error {
 	}
 	if a.browserRefused.first(destination) {
 		enf.AuditRequest(call, "browser connection to "+destination, a.requestContextID(), v)
+	}
+	if a.passiveFloorIsRecon() {
+		return fmt.Errorf("the scan's reconnaissance is passive-only, so its browser connects to nothing: %s was not reached.", destination)
 	}
 	if a.shellGatePassiveNow() {
 		return fmt.Errorf("the scan is passive-only, so its browser connects to nothing: %s was not reached.", destination)

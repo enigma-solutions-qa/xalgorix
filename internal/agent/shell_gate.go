@@ -49,13 +49,41 @@ func (a *Agent) shellGateArmed() bool {
 	return a != nil && (len(a.specialists) > 0 || a.shellGateBase != nil)
 }
 
-// shellGatePassiveNow reports whether the scan is currently floored at passive,
-// whether by this agent's own activity policy or by the scan it was delegated by.
+// shellGatePassiveNow reports whether this agent is held to the passive floor
+// now, whether by its own activity policy (a passive scan, or reconnaissance that
+// is passive-only while it governs) or by the scan it was delegated by.
 func (a *Agent) shellGatePassiveNow() bool {
 	if a.activityIsPassive() {
 		return true
 	}
 	return a.shellGatePassive != nil && a.shellGatePassive()
+}
+
+// passiveFloorForDelegates is the part of this agent's passive floor an agent it
+// delegates to inherits: a passive scan, and reconnaissance that is passive-only
+// for the whole run. The passive reconnaissance a full scan does first is each
+// agent's own step: a delegated agent is given the activity policy, starts in
+// that step itself and counts its own lookups, exactly as the activity policy
+// has always had it, so that part is not handed down.
+func (a *Agent) passiveFloorForDelegates() bool {
+	if a.scanIsPassive() || a.passiveReconWholeRun() {
+		return true
+	}
+	return a.shellGatePassive != nil && a.shellGatePassive()
+}
+
+// passiveReconHint is added to a gate's refusal while an agent of a full scan is
+// still in the passive reconnaissance it does first. Unlike a passive scan this
+// one moves on, and the model should know what moves it.
+const passiveReconHint = "\nOnly the reconnaissance of this scan is passive-only: this floor lifts once this agent has collected passive evidence (web_search, the passive lookups, files already collected)."
+
+// passiveReconHintFor returns that hint for a refusal the passive floor made
+// during that step, and nothing for any other refusal.
+func (a *Agent) passiveReconHintFor(reason string) string {
+	if strings.HasPrefix(reason, enforce.PassiveReconLead) && a.passiveReconGuardNow() && !a.passiveReconWholeRun() {
+		return passiveReconHint
+	}
+	return ""
 }
 
 // shellGateOn reports whether the shell and request gates judge this agent's
@@ -88,6 +116,7 @@ func (a *Agent) enforcementForScan() enforce.Enforcement {
 	// The activity policy (scan intensity) is applied AFTER capabilities are
 	// registered, so read it at call time rather than capturing it here.
 	enf.Passive = a.activityIsPassive
+	enf.PassiveRecon = a.passiveFloorIsRecon
 	if enf.HumanPresent == nil {
 		enf.HumanPresent = a.attendedHumanPresent
 	}
@@ -135,7 +164,7 @@ func (a *Agent) inheritShellGate(sub *Agent) {
 		if sub.enforcement == nil {
 			sub.enforcement = a.enforcement
 		}
-		sub.shellGatePassive = a.shellGatePassiveNow
+		sub.shellGatePassive = a.passiveFloorForDelegates
 		return
 	}
 	base := a.enforcement
@@ -146,7 +175,7 @@ func (a *Agent) inheritShellGate(sub *Agent) {
 		base = &enforce.Enforcement{} // armed with nothing attached: fail closed for the child too
 	}
 	sub.shellGateBase = base
-	sub.shellGatePassive = a.shellGatePassiveNow
+	sub.shellGatePassive = a.passiveFloorForDelegates
 	sub.shellGateHuman = a.shellGateHumanNow
 }
 
@@ -201,7 +230,7 @@ func (a *Agent) judgeShellCall(toolName string, toolArgs map[string]string) []sh
 func (a *Agent) shouldBlockForShellReach(toolName string, toolArgs map[string]string) (bool, string) {
 	for _, j := range a.judgeShellCall(toolName, toolArgs) {
 		if !j.verdict.Allowed {
-			return true, j.verdict.Reason + shellGateNote
+			return true, j.verdict.Reason + a.passiveReconHintFor(j.verdict.Reason) + shellGateNote
 		}
 	}
 	return false, ""

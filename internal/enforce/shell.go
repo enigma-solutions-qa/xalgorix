@@ -105,17 +105,18 @@ func (e *Enforcement) JudgeShell(tool string, r shellgate.Result) ShellVerdict {
 		if len(r.Hosts) > 0 {
 			v.Target = r.Hosts[0] // for the audit record: what the command was aimed at
 		}
+		lead, lift := e.passiveWords()
 		if r.Python && len(r.Hosts) == 0 && len(r.NetPrograms) == 0 {
 			// Python that names no destination: it is refused because it cannot
 			// be shown to stay off the network, not because it was seen to leave.
-			v.Reason = "passive-only scan: " + tool + " is not run, because Python code cannot be shown to stay off the network. " +
+			v.Reason = lead + tool + " is not run, because Python code cannot be shown to stay off the network. " +
 				"Process files with the shell's text tools (grep, jq, sed, awk, sort, cut) or work from the output you already have; " +
 				"the passive lookups (certificate transparency, web archives, passive DNS, search engines, passive subdomain tools) still run"
 			return v
 		}
-		v.Reason = "passive-only scan: " + tool + " would send traffic (" + reach + "), so it is not run. " +
+		v.Reason = lead + tool + " would send traffic (" + reach + "), so it is not run. " +
 			"Local file processing and the passive lookups (certificate transparency, web archives, passive DNS, search engines, passive subdomain tools) still run; " +
-			"launch the scan in an active, approval or attended mode, with an authorization, to reach a target"
+			lift
 		return v
 	}
 	if eng := e.Engagement; eng != nil && strings.EqualFold(strings.TrimSpace(eng.Mode), "passive") {

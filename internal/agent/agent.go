@@ -358,6 +358,11 @@ type Agent struct {
 	// destinations the scan's browser was refused. See request_gate.go.
 	requestTool    atomic.Value
 	browserRefused browserRefusals
+	// passiveReconGuardLive mirrors passiveReconGuardActive for the gates. The
+	// agent loop ends that step between iterations, while the browser's egress
+	// guard asks the request gate, from its own goroutines, whether the scan is
+	// passive now.
+	passiveReconGuardLive atomic.Bool
 	// capabilityToolNames is the set of typed-capability tool names surfaced for
 	// this engagement (populated by registerSpecialistCapabilities). It lets the
 	// completion gate recognise capability calls as real testing when the shell is

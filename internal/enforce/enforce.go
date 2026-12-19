@@ -51,6 +51,12 @@ type Enforcement struct {
 	// is read at call time. A passive scan refuses every capability that needs
 	// authorization, engagement or not.
 	Passive func() bool
+	// PassiveRecon, when non-nil, reports whether that floor is in force because
+	// the scan's reconnaissance is passive-only ("Recon phase: Passive only")
+	// and not because the scan is passive. The floor is the same either way: this
+	// only words a refusal, so that a scan whose testing is active is not told to
+	// relaunch in another mode.
+	PassiveRecon func() bool
 	// LocalGuard reports whether target is the operator's own machine or the
 	// dashboard's listener. Such a target is never in scope, whatever the scope
 	// says — a scope entry cannot turn the scanner on itself. nil skips the check
@@ -93,9 +99,29 @@ func (e *Enforcement) operational() *engagement.Engagement {
 // ("" for a capability that has no target input).
 func (e *Enforcement) Authorize(c *capability.Capability, target string) (bool, string) {
 	if e != nil && e.Passive != nil && e.Passive() {
+		if e.passiveIsRecon() {
+			return false, capability.PassiveReconRefusal(c)
+		}
 		return false, capability.PassiveRefusal(c)
 	}
 	return e.authorizeTarget(describe(c), target)
+}
+
+// PassiveReconLead opens every refusal made because the scan's reconnaissance is
+// passive-only, as "passive-only scan: " opens one made because the scan is.
+const PassiveReconLead = "passive reconnaissance: "
+
+func (e *Enforcement) passiveIsRecon() bool {
+	return e != nil && e.PassiveRecon != nil && e.PassiveRecon()
+}
+
+// passiveWords returns how a refusal under the passive floor names the floor,
+// and what it says about getting past it.
+func (e *Enforcement) passiveWords() (lead, lift string) {
+	if e.passiveIsRecon() {
+		return PassiveReconLead, "nothing is sent to a target while the scan's reconnaissance is passive-only"
+	}
+	return "passive-only scan: ", "launch the scan in an active, approval or attended mode, with an authorization, to reach a target"
 }
 
 // authorizeTarget is the authorization every action on a target goes through,

@@ -747,6 +747,11 @@ export default function NewScanPage() {
                   );
                 })}
               </div>
+              {reconMode === "passive" && scanIntensity === "active" && (
+                <p className="text-[11px] text-muted-foreground text-pretty">
+                  {t("recon.passiveNote")}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label className="flex items-center gap-2">

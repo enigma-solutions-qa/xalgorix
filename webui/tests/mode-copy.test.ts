@@ -85,6 +85,17 @@ test("the passive copy says what the passive floor holds and what still runs", (
   assert.match(en["modes.limits"], /only the passive floor applies/, "a scan with no discipline is under the passive floor");
 });
 
+test("the copy says what Recon phase: Passive only holds, and for how long", () => {
+  assert.match(en["modes.passive"], /Recon phase is set to Passive only/, "the other passive selector is under the floor too");
+  for (const text of [en["modes.passive"], en["recon.passiveNote"]]) {
+    assert.match(text, /whole run of a discovery-only or recon-and-report scan/);
+    // A full scan is passive first, not passive throughout: say so.
+    assert.match(text, /(until its passive reconnaissance step is complete|once that first step is complete)/);
+  }
+  assert.match(en["recon.passiveNote"], /refused/, "the note says the tools are refused");
+  assert.doesNotMatch(en["recon.passiveNote"], /never|guarantee/i, "the note does not promise more than a text check can");
+});
+
 test("the authorization card tells the operator the browser is held to the scope", () => {
   const text = en["auth.scope.browser"];
   assert.match(text, /browser/);

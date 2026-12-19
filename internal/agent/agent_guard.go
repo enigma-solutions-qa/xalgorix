@@ -60,12 +60,35 @@ func (a *Agent) shouldUsePassiveReconGuard() bool {
 		!isReconReportOnlyPhaseSelection(a.allowedPhases)
 }
 
+// passiveReconWholeRun reports whether "Recon phase: Passive only" makes this
+// whole run passive: a discovery-only scan, or one limited to the recon and
+// report phases. Testing is left active on such a scan, but it has no testing
+// part.
+func (a *Agent) passiveReconWholeRun() bool {
+	return normalizeActivityMode(a.reconMode) == activityModePassive &&
+		(a.discoveryMode || isReconReportOnlyPhaseSelection(a.allowedPhases))
+}
+
+// passiveReconGuardNow reports whether this agent of a full scan is still in the
+// passive reconnaissance it has to do before anything else.
+func (a *Agent) passiveReconGuardNow() bool {
+	return a.passiveReconGuardLive.Load() && a.shouldUsePassiveReconGuard()
+}
+
+// passiveReconNow reports whether "Recon phase: Passive only" holds this agent
+// to passive work right now. The activity policy below and the shell and
+// request gates both read it, so the two cannot disagree about when that is.
+func (a *Agent) passiveReconNow() bool {
+	return a.passiveReconWholeRun() || a.passiveReconGuardNow()
+}
+
 func (a *Agent) refreshPassiveReconGuard() {
 	if a.shouldUsePassiveReconGuard() {
 		a.passiveReconGuardActive = !a.passiveReconGuardDone
 	} else {
 		a.passiveReconGuardActive = false
 	}
+	a.passiveReconGuardLive.Store(a.passiveReconGuardActive)
 	a.syncPassiveReconGuardState()
 }
 
@@ -118,6 +141,7 @@ func (a *Agent) recordPassiveReconBlock() {
 
 func (a *Agent) finishPassiveReconGuard() {
 	a.passiveReconGuardActive = false
+	a.passiveReconGuardLive.Store(false)
 	a.passiveReconGuardDone = true
 	a.syncPassiveReconGuardState()
 }
@@ -375,8 +399,8 @@ func (a *Agent) shouldBlockForShellCutover(toolName string, toolArgs map[string]
 
 func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[string]string) (bool, string) {
 	passiveScan := normalizeActivityMode(a.scanIntensity) == activityModePassive
-	passiveReconGuard := a.passiveReconGuardActive && a.shouldUsePassiveReconGuard()
-	passiveRecon := normalizeActivityMode(a.reconMode) == activityModePassive && (a.discoveryMode || isReconReportOnlyPhaseSelection(a.allowedPhases) || passiveReconGuard)
+	passiveReconGuard := a.passiveReconGuardNow()
+	passiveRecon := a.passiveReconWholeRun() || passiveReconGuard
 	if !passiveScan && !passiveRecon {
 		return false, ""
 	}

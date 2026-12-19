@@ -426,3 +426,38 @@ func TestShellPassiveFloorNeverRunsPython(t *testing.T) {
 		}
 	}
 }
+
+// The same floor while only the scan's reconnaissance is passive-only: the
+// verdicts are the passive floor's, only the words differ, so that a scan whose
+// testing is active is not told to relaunch in another mode.
+func TestShellPassiveFloorWordsAReconOnlyFloor(t *testing.T) {
+	enf, sink := shellEnf(activeEngagement(t, "eng-rc", []string{"victim.invalid"}))
+	enf.Passive = func() bool { return true }
+	enf.PassiveRecon = func() bool { return true }
+
+	v := shellJudge(enf, "terminal_execute", "nmap victim.invalid")
+	if v.Allowed || !strings.HasPrefix(v.Reason, PassiveReconLead) || !strings.Contains(v.Reason, "reconnaissance is passive-only") ||
+		strings.Contains(v.Reason, "passive-only scan") || strings.Contains(v.Reason, "launch the scan") {
+		t.Fatalf("network command: %+v", v)
+	}
+	v = shellJudge(enf, "python_action", "import json\nprint(len(json.load(open('crt.json'))))")
+	if v.Allowed || !strings.HasPrefix(v.Reason, PassiveReconLead) || !strings.Contains(v.Reason, "cannot be shown to stay off the network") {
+		t.Fatalf("data-only python: %+v", v)
+	}
+	if v := shellJudge(enf, "terminal_execute", "grep open scan.txt"); !v.Allowed {
+		t.Fatalf("local processing: %s", v.Reason)
+	}
+	if v := shellJudge(enf, "terminal_execute", "whois example.com"); !v.Allowed || v.Class != "passive" {
+		t.Fatalf("passive lookup: %+v", v)
+	}
+	if n := len(sink.Records()); n != 3 {
+		t.Fatalf("audit records = %d, want 3 (two refusals and a passive lookup)", n)
+	}
+
+	// The seam only words a refusal: on its own it floors nothing.
+	enf, _ = shellEnf(activeEngagement(t, "eng-rc2", []string{"victim.invalid"}))
+	enf.PassiveRecon = func() bool { return true }
+	if v := shellJudge(enf, "terminal_execute", "nmap victim.invalid"); !v.Allowed {
+		t.Fatalf("an authorized scan that is not passive was floored by the wording seam: %s", v.Reason)
+	}
+}

@@ -40,6 +40,14 @@ func PassiveRefusal(c *Capability) string {
 		") would send traffic to a target or change its state, so it is not run — launch the scan in an active, approval or attended mode, with an authorization, to use it"
 }
 
+// PassiveReconRefusal is the same refusal while only the scan's reconnaissance is
+// passive-only ("Recon phase: Passive only"): its testing is active, so it is not
+// told to relaunch in another mode.
+func PassiveReconRefusal(c *Capability) string {
+	return "passive reconnaissance: " + c.ToolName + " (" + c.Effect.String() + ", " + c.Mode.String() +
+		") would send traffic to a target or change its state, so it is not run while the scan's reconnaissance is passive-only"
+}
+
 // AuditRecord is one entry of the capability execution audit trail. Run emits one
 // for EVERY call (allowed, refused, not assessable, errored) so a refusal is as
 // visible as an execution, and an execution can be tied back to the exact argv,

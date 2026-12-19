@@ -405,3 +405,30 @@ func TestTeeAndNilSinks(t *testing.T) {
 	}
 	(&Enforcement{}).record(capability.AuditRecord{}) // nil sink: must not panic
 }
+
+// A typed capability under the floor that "Recon phase: Passive only" sets: it is
+// refused like under a passive scan, in words that do not call the scan passive.
+func TestPassiveFloorWordsAReconOnlyFloorForCapabilities(t *testing.T) {
+	eng := activeEngagement(t, "eng-rcap", []string{"lab.invalid"})
+	ex := &recExec{}
+	passive := true
+	enf := &Enforcement{Engagement: eng, Passive: func() bool { return passive }, PassiveRecon: func() bool { return passive }}
+	ec := enf.Apply(capability.EngagementCtx{}, false)
+
+	rr := capability.Run(mustCap(t, "network.port_scan"), map[string]string{"host": "lab.invalid"}, ec, ex.run)
+	if rr.Status != capability.StatusRefused || !strings.HasPrefix(rr.Decision.Reason, PassiveReconLead) ||
+		strings.Contains(rr.Decision.Reason, "launch the scan") || ex.n() != 0 {
+		t.Fatalf("active capability while reconnaissance is passive-only: %v %q", rr.Status, rr.Decision.Reason)
+	}
+	if rr := capability.Run(mustCap(t, "container.image_scan"), map[string]string{"image": "alpine:3.19"}, ec, ex.run); rr.Status != capability.StatusClean {
+		t.Fatalf("passive capability under the floor: %v", rr.Status)
+	}
+
+	// The floor is read at call time: once reconnaissance is over, the
+	// authorized capability runs.
+	passive = false
+	before := ex.n()
+	if rr := capability.Run(mustCap(t, "network.port_scan"), map[string]string{"host": "lab.invalid"}, ec, ex.run); rr.Status == capability.StatusRefused || ex.n() != before+1 {
+		t.Fatalf("after the passive reconnaissance: %v %q calls=%d, want %d", rr.Status, rr.Decision.Reason, ex.n(), before+1)
+	}
+}
