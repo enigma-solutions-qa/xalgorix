@@ -61,6 +61,10 @@ var btCapTimeouts = map[string]int{
 	"bluetooth.pairing_assess": 30,
 }
 
+// btResetTimeoutSec bounds the pre-flight adapter reset on the sidecar. A USB
+// HCI adapter can take a few seconds to re-initialise after a reset.
+const btResetTimeoutSec = 15
+
 // btArgRe limits what may appear in a sidecar command. The sidecar takes one
 // string, so an argument must never be able to split or extend it.
 var btArgRe = regexp.MustCompile(`^[A-Za-z0-9:=._-]+$`)
@@ -127,6 +131,34 @@ func (r btRunner) run(id string, args map[string]string) (capability.RunResult, 
 	return res, raw
 }
 
+// resetAdapter brings the HCI adapter to a known-good state before discovery.
+// A previous scan can leave the adapter stuck (for example in INQUIRY) so the
+// next scan's discovery fails with an I/O error; cycling it clears that. It
+// runs through the same allowlisted sidecar path as every other radio command
+// (hciconfig is allowlisted) and is best-effort: the reset is followed by an
+// explicit "up" because a reset can leave the adapter down, and any failure is
+// reported but never stops the scan — the discovery phase still surfaces a real
+// adapter fault with its own precise reason. It returns a human-readable note
+// and whether the adapter was confirmed up.
+func (r btRunner) resetAdapter() (note string, ok bool) {
+	if r.hci == "" {
+		return "", false
+	}
+	r.exec("hciconfig "+r.hci+" reset", btResetTimeoutSec) // best-effort cycle
+	out, code, err := r.exec("hciconfig "+r.hci+" up", btResetTimeoutSec)
+	if err == nil && code == 0 {
+		return fmt.Sprintf("🔧 Reset adapter %s to clear any stuck state from a previous scan.", r.hci), true
+	}
+	detail := strings.TrimSpace(firstLines(out, 1))
+	if err != nil {
+		detail = err.Error()
+	}
+	if detail == "" {
+		detail = fmt.Sprintf("hciconfig up exited %d", code)
+	}
+	return fmt.Sprintf("Could not confirm adapter %s is ready (%s); continuing — discovery will report its state.", r.hci, detail), false
+}
+
 // btReason is the explanation a capability gave for not completing.
 func btReason(r capability.RunResult) string {
 	if len(r.Findings) == 0 {
@@ -181,6 +213,18 @@ func (s *Server) runBluetoothAssessmentWith(sess *scanSession, sidecar bool, exe
 	}
 
 	r := newBTRunner(sess, exec)
+
+	// Pre-flight: cycle the adapter so a state left by a previous scan (such as
+	// a stuck INQUIRY that makes discovery fail with an I/O error) does not
+	// carry over. Best-effort — a failure is noted and discovery still runs.
+	if note, ok := r.resetAdapter(); note != "" {
+		if ok {
+			emit(ph[0], note)
+		} else {
+			emit(ph[0], "[BLUETOOTH] "+note)
+		}
+	}
+
 	status := map[int]string{}
 	reasons := map[int]string{}
 	var vulns []reporting.Vulnerability

@@ -27,6 +27,8 @@ func (f *fakeSidecar) exec(cmd string, _ int) (string, int, error) {
 		}
 	}
 	switch {
+	case strings.Contains(cmd, "hciconfig "):
+		return "", 0, nil
 	case strings.HasSuffix(cmd, " lescan"):
 		return "LE Scan ...\n11:22:33:44:55:66 Tag\n", 124, nil
 	case strings.HasSuffix(cmd, " scan"):
@@ -54,7 +56,8 @@ func runBT(t *testing.T, f *fakeSidecar, edit func(*scanSession)) *ScanRecord {
 func TestBluetoothScanDiscoversClassicAndBLE(t *testing.T) {
 	f := &fakeSidecar{}
 	rec := runBT(t, f, nil)
-	if len(f.ran) != 2 || f.ran[0] != "hcitool -i hci0 scan" || f.ran[1] != "timeout --signal=INT 10 hcitool -i hci0 lescan" {
+	if len(f.ran) != 4 || f.ran[0] != "hciconfig hci0 reset" || f.ran[1] != "hciconfig hci0 up" ||
+		f.ran[2] != "hcitool -i hci0 scan" || f.ran[3] != "timeout --signal=INT 10 hcitool -i hci0 lescan" {
 		t.Fatalf("commands = %q", f.ran)
 	}
 	want := map[string]string{"1801": "completed", "1802": "completed", "1803": "not_selected", "1804": "not_selected", "1805": "completed", "1806": "completed", "1807": "completed"}
@@ -94,6 +97,25 @@ func TestBluetoothDeviceChecksFollowOperatorChoices(t *testing.T) {
 		if ran(f, wireless.GATTCommand) != (tc.wantGATT == "completed") || ran(f, " info ") != (tc.wantPair == "completed") {
 			t.Errorf("%s: ran %q", tc.name, f.ran)
 		}
+	}
+}
+
+func TestBluetoothScanResetsAdapterBeforeDiscovery(t *testing.T) {
+	// The adapter is cycled before any discovery command runs.
+	f := &fakeSidecar{}
+	runBT(t, f, nil)
+	if len(f.ran) < 2 || f.ran[0] != "hciconfig hci0 reset" || f.ran[1] != "hciconfig hci0 up" {
+		t.Fatalf("adapter not cycled before discovery: %q", f.ran)
+	}
+
+	// A failed reset is best-effort: discovery still runs and completes.
+	f2 := &fakeSidecar{fail: map[string]bool{"hciconfig": true}}
+	rec := runBT(t, f2, nil)
+	if !strings.Contains(strings.Join(f2.ran, "\n"), "hcitool -i hci0 scan") {
+		t.Errorf("a failed reset must not skip discovery: %q", f2.ran)
+	}
+	if rec.PhaseStatus["1801"] != "completed" {
+		t.Errorf("discovery should complete after a failed reset: %q", rec.PhaseStatus["1801"])
 	}
 }
 
