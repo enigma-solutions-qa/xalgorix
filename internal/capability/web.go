@@ -106,7 +106,17 @@ func WebCapabilities() []*Capability {
 func normalizeWhatweb(raw ExecResult, in map[string]string) ([]Finding, error) {
 	line := strings.TrimSpace(raw.Output)
 	if line == "" {
-		return nil, nil
+		// whatweb prints one line for every target that answers, whatever the
+		// HTTP status. It runs with --no-errors and exits 0 when the target does
+		// not answer at all (connection refused, no route, DNS failure), so no
+		// output means nothing was fingerprinted. That is not a clean result.
+		target := in["url"]
+		return []Finding{{
+			Severity: "info", Status: StatusNotAssessable, Target: target,
+			Title:    "Technology fingerprint: not assessable",
+			Detail:   "the target gave no response to fingerprint (unreachable, refused the connection, or did not answer in time)",
+			Evidence: []Evidence{{Kind: "command", Detail: "whatweb: no output"}},
+		}}, nil
 	}
 	// whatweb prints "<url> [200 OK] Apache, Country[...], JQuery, PHP[7.4], ..."
 	var tech string
