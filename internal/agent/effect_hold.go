@@ -25,12 +25,17 @@ import (
 // the typed gate holds a mutating or intrusive capability (enforce.JudgeHold),
 // with the same approval queue and the same attendance rule.
 //
-// It is on exactly when the request gate is (a specialist scan that is not
-// passive, an agent it delegated to, the verifier) and is the LAST guard of the
-// tool-block chain: it only ever judges a call every other guard released, so
-// it adds a refusal and never lifts one, and no approval is asked for a call
-// another guard refuses anyway. It holds in four places, the ones the request
-// gate checks a destination in:
+// It is on exactly when the request gate is: a specialist scan, an agent it
+// delegated to and the verifier, which are held to an authorization, and any
+// scan under the passive floor. Under the floor nothing is held: the floor
+// refuses first, in the reach gates, and the hold gives the same refusal for
+// anything they let through as local work (enforce.JudgeHold).
+//
+// It is the LAST guard of the tool-block chain: it only ever judges a call
+// every other guard released, so it adds a refusal and never lifts one, and no
+// approval is asked for a call another guard refuses anyway. The order is the
+// passive floor, then authorization and scope, then the hold. It holds in four
+// places, the ones the request gate checks a destination in:
 //
 //   - the call's arguments, in the chain: http_request, send_request,
 //     browser_action, page_agent, terminal_execute (batch_exec's commands one
