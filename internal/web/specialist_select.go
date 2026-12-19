@@ -49,10 +49,13 @@ var specialistExecutionModes = map[string]bool{
 //   - Explicit operator selection (manual / multi) wins and is validated against
 //     the built-in catalog — unknown ids/slugs are dropped, the rest returned in
 //     canonical catalog order.
-//   - Otherwise the request text (instruction + target) is auto-classified.
+//   - Otherwise the request text (instruction + target) is auto-classified. A
+//     selection in which no key is known is no selection: it is classified the
+//     same way, and never taken as "this scan has no discipline".
 //
-// ids may be empty (no specialist layer — base prompt unchanged, preserving
-// existing behaviour). mode is lower-cased and validated; invalid/empty -> "".
+// ids may be empty when the text selects nothing. A scan the server launches
+// does not run that way: see sessionDisciplines. mode is lower-cased and
+// validated; invalid/empty -> "".
 func resolveScanSpecialists(manual []string, mode, instruction, target string) (ids []string, effectiveMode string) {
 	effectiveMode = strings.ToLower(strings.TrimSpace(mode))
 	if !specialistExecutionModes[effectiveMode] {
@@ -68,11 +71,43 @@ func resolveScanSpecialists(manual []string, mode, instruction, target string) (
 		for _, p := range profiles {
 			ids = append(ids, p.ID)
 		}
-		return ids, effectiveMode
+		if len(ids) > 0 {
+			return ids, effectiveMode
+		}
+		// Every key was unknown. Dropping them all must not leave the scan with
+		// no discipline: only a discipline arms a scan's authorization checks,
+		// so a list of unknown keys would be a launch parameter that switches
+		// them off.
 	}
 	req := strings.TrimSpace(instruction + " " + target)
 	if req == "" {
 		return nil, effectiveMode
 	}
 	return cat.Classify(req), effectiveMode
+}
+
+// fallbackDiscipline is the discipline a server-launched scan carries when
+// neither the operator's selection nor the text of the request selects one: the
+// web application discipline, the one every instruction the server builds for a
+// URL or host target selects anyway.
+const fallbackDiscipline = "A"
+
+// sessionDisciplines is resolveScanSpecialists for a scan the server launches
+// (the dashboard, the API, a schedule, a queued or resumed scan). It never
+// returns none.
+//
+// A scan's authorization checks are armed by its disciplines: one that carries
+// none is held to the passive floor only, and may reach its target with the
+// shell and the request tools without an authorized engagement. Every
+// instruction the server builds today selects at least one
+// (TestEveryLaunchPathAssignsDisciplines), but that is a property of their
+// wording and of the classifier's keyword list. This makes it a property of the
+// launch: whatever the text or the selection, the scan is held to an
+// authorization.
+func sessionDisciplines(manual []string, mode, instruction, target string) (ids []string, effectiveMode string) {
+	ids, effectiveMode = resolveScanSpecialists(manual, mode, instruction, target)
+	if len(ids) == 0 {
+		ids = []string{fallbackDiscipline}
+	}
+	return ids, effectiveMode
 }

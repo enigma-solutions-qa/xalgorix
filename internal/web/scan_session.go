@@ -310,20 +310,19 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	agentOpts = append(agentOpts, agent.WithMachineOrigin(sess.machineOrigin))
 	// Specialist selection: explicit operator choice (manual/multi) or, failing
 	// that, auto-classification from the instruction. A passive specialist mode
-	// is a backend floor applied in the agent; see agent.WithSpecialists.
-	if specIDs, specMode := resolveScanSpecialists(sess.specialists, sess.specialistMode, sess.instruction, sess.target); len(specIDs) > 0 {
-		agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
-	}
+	// is a backend floor applied in the agent; see agent.WithSpecialists. A scan
+	// launched here always carries at least one discipline, because that is what
+	// arms its authorization checks (sessionDisciplines).
+	specIDs, specMode := sessionDisciplines(sess.specialists, sess.specialistMode, sess.instruction, sess.target)
+	agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
 	// Hard enforcement of authorization and scope for the typed capabilities a
 	// specialist selection surfaces: the scan's engagement (resolved by instance
 	// id, so a resumed scan finds it), the approval queue and the audit log. A
 	// scan with no authorization is fail-closed: passive capabilities only.
 	//
-	// A scan with no specialist carries the same context without being held to
-	// an authorization by it (only a specialist selection arms that). It is there
-	// for the one rule that applies to every scan: while a scan is passive, the
-	// shell and request gates hold it to the passive floor, and what they refuse
-	// is written to the same audit log.
+	// The same context serves the rule that applies whatever the disciplines:
+	// while a scan is passive, the shell and request gates hold it to the passive
+	// floor, and what they refuse is written to the same audit log.
 	agentOpts = append(agentOpts, agent.WithEnforcement(s.scanEnforcement(sess.instanceID)))
 	agnt := agent.NewAgent(sess.cfg, "EnigmaSecurityAgent", events, scopeguard.Config{
 		BindAddr:           s.cfg.BindAddr,
