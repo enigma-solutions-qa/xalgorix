@@ -44,6 +44,16 @@ func openPage(t *testing.T, open bool, urls ...string) *int {
 	return &asked
 }
 
+// heldForApproval reports whether a gate's refusal is a hold for an operator's
+// approval and not a refusal of where the call goes. A tree that holds
+// state-changing calls for an operator asks that question last, only about a
+// call that authorization, scope and the open-page rule have already released.
+// These tests ask whether those rules let a call through, so for them a held
+// call has been let through. On a tree without such a hold this is never true.
+func heldForApproval(reason string) bool {
+	return strings.Contains(reason, "APPROVAL HOLD")
+}
+
 // pageDependencyRecords are the audit records of connections allowed as page
 // dependencies.
 func pageDependencyRecords(sink *enforce.MemorySink) []enforce.Record {
@@ -148,7 +158,7 @@ func TestPageHostIsRefusedAsTheDestinationOfEveryTool(t *testing.T) {
 			if !namesHost {
 				// A call that names no destination (a click in the open page, a
 				// probe of a ledger hypothesis) needs the engagement, which is there.
-				if blocked {
+				if blocked && !heldForApproval(reason) {
 					t.Errorf("%s %v names no host and was blocked: %s", c.tool, c.args, reason)
 				}
 				continue
@@ -489,7 +499,7 @@ func TestBrowserToolsDoNotActOnAPageThatIsNotATargets(t *testing.T) {
 			}
 		}
 		for _, c := range leaving {
-			if reason, blocked := runGate(a, c.tool, c.args); blocked {
+			if reason, blocked := runGate(a, c.tool, c.args); blocked && !heldForApproval(reason) {
 				t.Errorf("%s %v moves away from the page and was blocked: %s", c.tool, c.args, reason)
 			}
 		}
@@ -544,19 +554,19 @@ func TestBrowserToolsDoNotActOnAPageThatIsNotATargets(t *testing.T) {
 		} {
 			openPage(t, true, urls...)
 			for _, c := range acting {
-				if reason, blocked := runGate(a, c.tool, c.args); blocked {
+				if reason, blocked := runGate(a, c.tool, c.args); blocked && !heldForApproval(reason) {
 					t.Errorf("%v open, %s %v: %s", urls, c.tool, c.args, reason)
 				}
 			}
 		}
 		openPage(t, false) // no browser page at all
 		for _, c := range acting {
-			if reason, blocked := runGate(a, c.tool, c.args); blocked {
+			if reason, blocked := runGate(a, c.tool, c.args); blocked && !heldForApproval(reason) {
 				t.Errorf("no page open, %s %v: %s", c.tool, c.args, reason)
 			}
 		}
 		for _, r := range requestRecords(sink) {
-			if r.Action != "allow" {
+			if r.Action == "refuse" {
 				t.Fatalf("audit trail holds a refusal: %+v", r)
 			}
 		}
@@ -566,7 +576,7 @@ func TestBrowserToolsDoNotActOnAPageThatIsNotATargets(t *testing.T) {
 		a, _ := pageHostAgent(t, "eng-plain")
 		asked := openPage(t, true, "https://sso.invalid/login") // could not happen: the egress refuses it
 		for _, c := range append(acting, leaving...) {
-			if reason, blocked := runGate(a, c.tool, c.args); blocked {
+			if reason, blocked := runGate(a, c.tool, c.args); blocked && !heldForApproval(reason) {
 				t.Errorf("%s %v: %s", c.tool, c.args, reason)
 			}
 		}
