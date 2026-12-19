@@ -861,6 +861,13 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// LLMConfigured reports whether a model is set up to be called, by the rule
+// Validate applies: a model name, and either a key, a stored credential
+// profile, or a provider that needs neither (a local Ollama, for one).
+func (c *Config) LLMConfigured() bool {
+	return c != nil && c.LLM != "" && (c.APIKey != "" || c.LLMProfile != "" || c.providerAllowsNoAuth())
+}
+
 func (c *Config) providerAllowsNoAuth() bool {
 	providerID := strings.ToLower(strings.TrimSpace(c.LLMProvider))
 	if providerID == "" {
