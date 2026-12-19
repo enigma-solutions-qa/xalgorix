@@ -27,6 +27,10 @@ import (
 //     reference to the written approval / rules of engagement) creates a persisted
 //     engagement "eng-<instance>" scoped to the request's targets and binds the
 //     scan to it. Nothing else creates an authorization.
+//   - That object may also list "page_hosts": hosts the scan's browser may load
+//     from when a page asks for them, which are not targets (see
+//     internal/engagement/pagehosts.go). They are validated here and stored on the
+//     engagement next to the scope, never in it.
 //   - A scan launched without one runs exactly as before for everything passive,
 //     and every capability that needs authorization is refused at execution with a
 //     reason that says so (see internal/enforce, internal/capability.Decide).
@@ -41,6 +45,12 @@ import (
 type ScanAuthorization struct {
 	AuthorizedBy string `json:"authorized_by"`
 	Attestation  string `json:"attestation"`
+	// PageHosts are page-dependency hosts: exact host names (optionally
+	// "host:port") the scan's browser may load from when a page asks for them,
+	// such as the CDN a single-page app takes its framework from. They are not
+	// targets: no tool may be aimed at one. Optional; at most
+	// engagement.MaxPageHosts.
+	PageHosts []string `json:"page_hosts,omitempty"`
 }
 
 const (
@@ -58,6 +68,7 @@ type scanEngagementPlan struct {
 	authorizedBy string
 	attestation  string
 	scope        engagement.Scope
+	pageHosts    []string
 	name         string
 	mode         string
 	disciplines  []string
@@ -117,6 +128,16 @@ func planScanEngagement(req ScanRequest, scanCfg *config.Config) (*scanEngagemen
 	if !scope.NonEmpty() {
 		return nil, errors.New("authorization needs at least one target to scope it to")
 	}
+	// Page-dependency hosts: exact names only, a small maximum, and none that the
+	// scope already holds as a target or excludes. A list that fails is refused
+	// as a whole; it is never trimmed to the entries that pass.
+	pageHosts, err := engagement.NormalizePageHosts(req.Authorization.PageHosts)
+	if err == nil {
+		err = scope.CheckPageHosts(pageHosts)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("authorization page_hosts: %w", err)
+	}
 	origin := "operator"
 	if req.MachineOrigin {
 		origin = "machine"
@@ -129,6 +150,7 @@ func planScanEngagement(req ScanRequest, scanCfg *config.Config) (*scanEngagemen
 		authorizedBy: by,
 		attestation:  att,
 		scope:        scope,
+		pageHosts:    pageHosts,
 		name:         name,
 		mode:         strings.ToLower(strings.TrimSpace(req.SpecialistMode)),
 		disciplines:  append([]string(nil), req.Specialists...),
@@ -247,6 +269,7 @@ func (s *Server) commitScanEngagement(plan *scanEngagementPlan, instanceID strin
 			Targets: plan.scope.Targets,
 			Exclude: plan.scope.Exclude,
 		},
+		PageHosts: plan.pageHosts,
 		Authorization: &engagement.Authorization{
 			AuthorizedBy: plan.authorizedBy,
 			Attestation:  plan.attestation,

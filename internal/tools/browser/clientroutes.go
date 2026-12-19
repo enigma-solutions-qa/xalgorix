@@ -35,12 +35,22 @@ func discoverClientRoutesAtURLAction(ctxID, rawURL, proxy string) (tools.Result,
 			return navigated, err
 		}
 	}
+	// The page that opened need not be the page that was asked for: a redirect
+	// or a script may have taken the browser to a host the scan may load from
+	// but not test. The discovery reads the open page and the automatic check
+	// sends payloads to its origin, so both stop here when it is not a target's.
+	if err := openDocumentRefusal(ctxID, clientRoutesTool); err != nil {
+		return tools.Result{Error: err.Error()}, nil
+	}
 	discovery, err := discoverClientRoutes(ctxID)
 	if err != nil || discovery.Error != "" {
 		return discovery, err
 	}
 	return automaticallyVerifyPrioritizedPathXSS(ctxID, discovery), nil
 }
+
+// clientRoutesTool is the tool name the document guard is asked with.
+const clientRoutesTool = "discover_client_routes"
 
 const maxAutomaticPathXSSCandidates = 3
 
@@ -67,6 +77,12 @@ func automaticallyVerifyPrioritizedPathXSS(ctxID string, discovery tools.Result)
 	checked := make([]string, 0, len(candidates))
 	var checkSummaries []string
 	for _, route := range candidates {
+		// A candidate is a URL this tool derived from the open page's origin; no
+		// call named it, so it is asked about here before it is opened.
+		if err := toolURLRefusal(ctxID, clientRoutesTool, route.CandidateURL); err != nil {
+			checkSummaries = append(checkSummaries, fmt.Sprintf("%s: not checked: %v", route.CandidateURL, err))
+			continue
+		}
 		checked = append(checked, route.CandidateURL)
 		verification, err := verifyPathTemplateXSS(ctxID, route.CandidateURL)
 		if err != nil {

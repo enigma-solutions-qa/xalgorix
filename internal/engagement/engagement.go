@@ -61,6 +61,7 @@ type Engagement struct {
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`
 	Scope         Scope          `json:"scope"`
+	PageHosts     []string       `json:"page_hosts,omitempty"` // page-dependency hosts: the scan's browser may load from them when a page asks; NOT targets, Scope.Contains never reads them (pagehosts.go)
 	Authorization *Authorization `json:"authorization,omitempty"`
 	Disciplines   []string       `json:"disciplines,omitempty"` // selected discipline letters/ids
 	Mode          string         `json:"mode,omitempty"`        // passive|active|approval|attended

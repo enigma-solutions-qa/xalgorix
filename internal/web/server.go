@@ -463,6 +463,8 @@ type ScanRequest struct {
 	// It is what lets the scan run active, approval or attended capabilities: it
 	// becomes an active engagement scoped to Targets (see scan_engagement.go).
 	// Without it the scan runs fail-closed — passive capabilities only.
+	// Its optional page_hosts are hosts the scan's browser may load from when a
+	// page asks for them; they are not targets and widen nothing else.
 	Authorization *ScanAuthorization `json:"authorization,omitempty"`
 	// WirelessInterface names the radio adapter (e.g. "wlan0", "wlx00c0...") the
 	// Wi-Fi/Bluetooth specialist (discipline C) assesses. When set, the agent's

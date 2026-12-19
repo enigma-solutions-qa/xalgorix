@@ -42,7 +42,17 @@ type LoginInput struct {
 	// DestinationGuard, when set, is the scan's check on the destination names
 	// the login browser asks for (see bindDestinationGuard).
 	DestinationGuard tools.DestinationGuard
+	// DocumentGuard, when set, is the scan's check on the pages the login works
+	// on (see tools.DocumentGuard). It is asked about LoginURL, which the engine
+	// opens itself, and about the page the sign-in ended on before that page's
+	// cookies become the scan's session. The pages in between, such as a
+	// third-party sign-in page the login page redirects to, are the page's own
+	// doing and are held at the egress alone.
+	DocumentGuard tools.DocumentGuard
 }
+
+// loginTool is the name the document guard is asked with.
+const loginTool = "credential_login"
 
 func (in LoginInput) valid() bool {
 	return strings.TrimSpace(in.LoginURL) != "" &&
@@ -93,7 +103,12 @@ func LoginAndCaptureCookies(ctxID string, guard tools.DialGuard, in LoginInput) 
 		// before it launches, exactly as browserActionForRegistry does.
 		bindDialGuard(ctxID, guard)
 		bindDestinationGuard(ctxID, in.DestinationGuard)
+		bindDocumentGuard(ctxID, in.DocumentGuard)
 
+		// The engine opens the login page itself: no page asked for it.
+		if e := toolURLRefusal(ctxID, loginTool, in.LoginURL); e != nil {
+			return tools.Result{}, e
+		}
 		if _, e := launchBrowser(ctxID, in.LoginURL, ""); e != nil {
 			return tools.Result{}, fmt.Errorf("launch login browser: %w", e)
 		}
@@ -119,6 +134,11 @@ func LoginAndCaptureCookies(ctxID string, guard tools.DialGuard, in LoginInput) 
 			return tools.Result{}, fmt.Errorf("submit login: %w", e)
 		}
 
+		// The cookies read next are those of the page the sign-in ended on, and
+		// the scan then sends them to the target.
+		if e := openDocumentRefusal(ctxID, loginTool); e != nil {
+			return tools.Result{}, e
+		}
 		cookieLine = buildCookieHeader(s.page)
 		return tools.Result{}, nil
 	})

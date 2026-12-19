@@ -42,6 +42,11 @@ import (
 //   - every destination the scan's browser asks for, by name, at its egress
 //     proxy (checkBrowserDestination): a page chooses its own destinations.
 //
+// The egress is also the one place where the engagement's page-dependency hosts
+// count (page_hosts.go): hosts a page may load from, which are not targets. A
+// call that names such a host as its own destination is refused by the first
+// three checks like any other host outside the scope.
+//
 // It also refuses a write of a client configuration or shell start-up file
 // through the file-edit tool, the list the shell gate refuses through the shell.
 
@@ -443,7 +448,8 @@ func (a *Agent) requestGateOn() bool {
 
 // judgeRequestCall judges one call of a request tool. It returns nil for a tool
 // the gate does not cover, for a call that sends nothing, and when the gate
-// does not apply. It has no side effects.
+// does not apply. It has no side effects. For a browser tool of an engagement
+// that lists page-dependency hosts it asks the browser which page is open.
 func (a *Agent) judgeRequestCall(toolName string, toolArgs map[string]string) *requestJudgment {
 	if !a.requestGateOn() {
 		return nil
@@ -453,11 +459,14 @@ func (a *Agent) judgeRequestCall(toolName string, toolArgs map[string]string) *r
 	if !ok {
 		return nil
 	}
-	rd := spec.read(a, a.requestArgs(tool, spec, toolArgs))
+	args := a.requestArgs(tool, spec, toolArgs)
+	rd := spec.read(a, args)
 	if rd.local {
 		return nil
 	}
 	rd.call.Tool = tool
+	// A browser tool does not act on a page that is not a target's (page_hosts.go).
+	a.holdOpenDocument(tool, args, &rd)
 	return &requestJudgment{read: rd, verdict: a.shellGateEnforcement().JudgeRequest(rd.call)}
 }
 
@@ -590,7 +599,8 @@ func (a *Agent) gateRedirectHop(method, rawURL string, resendsBody bool) error {
 }
 
 // browserRefusals remembers the destinations the browser was refused, so a page
-// that asks for the same third-party host thirty times writes one audit line.
+// that asks for the same third-party host thirty times writes one audit line. A
+// second one does the same for the destinations allowed as page dependencies.
 type browserRefusals struct {
 	mu   sync.Mutex
 	seen map[string]bool
@@ -616,18 +626,27 @@ func (b *browserRefusals) first(dest string) bool {
 // link and WebSocket after it. A browser_action call shows none of those, so
 // this is where the browser is held to the engagement scope. The first refusal
 // of each destination is audited. The returned text can be read by the page.
+//
+// It is also the only place a page-dependency host is let through
+// (enforce.JudgePageDestination): a host the operator declared a page may load
+// from, which is not a target. A connection to a target is part of the browser
+// call already recorded; one allowed as a page dependency is a grant of its own,
+// so the first connection to each such destination is audited as that.
 func (a *Agent) checkBrowserDestination(destination string) error {
 	if !a.requestGateOn() {
 		return nil
 	}
 	call := enforce.RequestCall{Tool: "browser", Kind: enforce.RequestBrowserID, Destinations: []string{destination}}
 	enf := a.shellGateEnforcement()
-	v := enf.JudgeRequest(call)
+	v := enf.JudgePageDestination(call)
 	if v.Allowed {
+		if v.PageDependency && a.browserPageDeps.first(destination) {
+			enf.AuditRequest(call, "browser connection to "+destination, a.requestContextID(), v.RequestVerdict)
+		}
 		return nil
 	}
 	if a.browserRefused.first(destination) {
-		enf.AuditRequest(call, "browser connection to "+destination, a.requestContextID(), v)
+		enf.AuditRequest(call, "browser connection to "+destination, a.requestContextID(), v.RequestVerdict)
 	}
 	if a.passiveFloorIsRecon() {
 		return fmt.Errorf("the scan's reconnaissance is passive-only, so its browser connects to nothing: %s was not reached.", destination)

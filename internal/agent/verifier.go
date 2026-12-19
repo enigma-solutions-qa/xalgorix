@@ -61,6 +61,7 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 	vreg.SetRequestGuard(a.checkHTTPHop)
 	vreg.SetDialGuard(a.checkDialAddr)
 	vreg.SetDestinationGuard(a.checkBrowserDestination)
+	vreg.SetDocumentGuard(a.checkToolDocument)
 	terminal.Register(vreg)
 	httpclient.Register(vreg)
 	browser.Register(vreg)

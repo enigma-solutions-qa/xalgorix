@@ -355,9 +355,11 @@ type Agent struct {
 	shellGateHuman   func() bool
 	// requestTool is the verify/probe tool running now, for the audit record of
 	// each request it sends; browserRefused de-duplicates the audit of
-	// destinations the scan's browser was refused. See request_gate.go.
-	requestTool    atomic.Value
-	browserRefused browserRefusals
+	// destinations the scan's browser was refused, browserPageDeps that of
+	// destinations it was allowed as page dependencies. See request_gate.go.
+	requestTool     atomic.Value
+	browserRefused  browserRefusals
+	browserPageDeps browserRefusals
 	// passiveReconGuardLive mirrors passiveReconGuardActive for the gates. The
 	// agent loop ends that step between iterations, while the browser's egress
 	// guard asks the request gate, from its own goroutines, whether the scan is
@@ -637,6 +639,9 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 	// The scan's browser asks about every destination a page names, so a page
 	// cannot reach what a direct request is refused (request_gate.go).
 	reg.SetDestinationGuard(a.checkBrowserDestination)
+	// A browser tool that opens a URL and then works on the page it finds asks
+	// before the second step (page_hosts.go).
+	reg.SetDocumentGuard(a.checkToolDocument)
 	if cfg.IterationDelaySec > 0 {
 		a.iterationDelayMs.Store(int64(cfg.IterationDelaySec * 1000))
 	}
@@ -3328,6 +3333,7 @@ func (a *Agent) credentialLogin(label string, spec *LoginSpec, clearFirst bool, 
 		SubmitSelector:    spec.SubmitSelector,
 		ClearCookiesFirst: clearFirst,
 		DestinationGuard:  a.checkBrowserDestination,
+		DocumentGuard:     a.checkToolDocument,
 	})
 	if err != nil || cookie == "" {
 		reason := "no session cookie was set"

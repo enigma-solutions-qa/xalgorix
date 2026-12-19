@@ -111,6 +111,34 @@ func (r *Registry) DestinationGuard() DestinationGuard {
 	return r.destinationGuard
 }
 
+// DocumentGuard reports why tool, a browser tool, must not work on the document
+// at rawURL, or nil when it may. rawURL is the address of the page the scan's
+// browser has open, or of a page the tool is about to open by itself; "" means
+// the address of the open page could not be read.
+//
+// A DestinationGuard cannot answer this. It is asked what a page may load, and a
+// scan may be allowed to load from hosts it must not test (an engagement's
+// page-dependency hosts). A page can take the browser to such a host with a
+// redirect, so a tool that opens a URL and then works on the page it finds asks
+// this guard before the second step.
+type DocumentGuard func(tool, rawURL string) error
+
+// SetDocumentGuard installs the guard the browser tools of this registry ask
+// before they work on a page they did not open by its address. A nil guard
+// leaves them unchecked.
+func (r *Registry) SetDocumentGuard(g DocumentGuard) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.documentGuard = g
+}
+
+// DocumentGuard returns the guard installed with SetDocumentGuard, or nil.
+func (r *Registry) DocumentGuard() DocumentGuard {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.documentGuard
+}
+
 // dialTimeout and dialKeepAlive match http.DefaultTransport's dialer.
 const (
 	dialTimeout   = 30 * time.Second

@@ -51,16 +51,8 @@ func (s Scope) Contains(target string) Verdict {
 	}
 
 	// Exclusions first, against every reading.
-	for _, raw := range s.Exclude {
-		if strings.TrimSpace(raw) == "" {
-			continue
-		}
-		e, parsed := parseEntry(raw)
-		for _, h := range tgt.hosts {
-			if (parsed && e.matches(h, tgt.port, true)) || labelPatternMatches(h, raw) {
-				return Verdict{Reason: "target " + h + " is excluded from the engagement scope (" + strings.TrimSpace(raw) + ")"}
-			}
-		}
+	if h, pattern, hit := s.excludes(tgt); hit {
+		return Verdict{Reason: "target " + h + " is excluded from the engagement scope (" + pattern + ")"}
 	}
 
 	var entries []entry
@@ -92,6 +84,24 @@ func (s Scope) Contains(target string) Verdict {
 		matched = hit
 	}
 	return Verdict{In: true, Matched: matched, Reason: "in scope via " + matched}
+}
+
+// excludes reports whether an exclusion covers any reading of tgt, and if so the
+// host and the exclusion that matched. It is the one exclusion test: Contains
+// applies it to a target, PageDependency to what a page asks the browser for.
+func (s Scope) excludes(tgt scopedTarget) (host, pattern string, hit bool) {
+	for _, raw := range s.Exclude {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		e, parsed := parseEntry(raw)
+		for _, h := range tgt.hosts {
+			if (parsed && e.matches(h, tgt.port, true)) || labelPatternMatches(h, raw) {
+				return h, strings.TrimSpace(raw), true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // target is one target string reduced to what scope matching needs.

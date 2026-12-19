@@ -134,6 +134,9 @@ type Registry struct {
 	// destinationGuard is consulted by the browser's egress proxy for every
 	// destination a page asks for, by name (see request_guard.go).
 	destinationGuard DestinationGuard
+	// documentGuard is consulted by a browser tool before it works on a page it
+	// did not open by its address (see request_guard.go).
+	documentGuard DocumentGuard
 }
 
 // NewRegistry creates a new tool registry.

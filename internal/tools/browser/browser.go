@@ -88,6 +88,7 @@ type browserStore struct {
 	currentTab    string
 	savedSessions map[string][]*proto.NetworkCookie // keyed by session name
 	sessionDir    string                            // base directory for session files
+	docGuard      tools.DocumentGuard               // the scan's check on the page a browser tool works on (bindDocumentGuard, opendoc.go)
 }
 
 // getBrowserStoreByID returns the browser store for a specific context ID.
@@ -294,10 +295,11 @@ ACTIONS:
 			{Name: "proxy", Description: "Optional browser proxy: 'caido', 'none', or a proxy URL", Required: false},
 		},
 		Execute: func(args map[string]string) (tools.Result, error) {
-			ctxID, guard, dest := r.GetScanContextID(), r.DialGuard(), r.DestinationGuard()
+			ctxID, guard, dest, doc := r.GetScanContextID(), r.DialGuard(), r.DestinationGuard(), r.DocumentGuard()
 			return withBrowserTransportRecovery(ctxID, func() (tools.Result, error) {
 				bindDialGuard(ctxID, guard)
 				bindDestinationGuard(ctxID, dest)
+				bindDocumentGuard(ctxID, doc)
 				return discoverClientRoutesAtURLAction(ctxID, args["url"], args["proxy"])
 			})
 		},
