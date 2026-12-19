@@ -543,3 +543,137 @@ func TestExpansionAfterALiteralAuthorityIsReadable(t *testing.T) {
 		}
 	}
 }
+
+// A client configuration or shell start-up file decides where a later command
+// connects or what it runs, so no command that needs no engagement may write
+// one: not through a redirection, not through the output option or operand of a
+// local program, and not as the file a passive lookup saves its answer to.
+func TestProtectedFilesCannotBeWrittenWithoutAnEngagement(t *testing.T) {
+	for _, cmd := range []string{
+		// a redirection whose directory comes from an expansion
+		`echo x > $HOME/.curlrc`,
+		`echo x >> "$D/.bashrc"`,
+		// the output option or operand of a local program
+		`sort -o ~/.curlrc lines.txt`,
+		`sort lines.txt -o/root/.wgetrc`,
+		`sort -uo ~/.curlrc lines.txt`,
+		`sort --output=/etc/hosts lines.txt`,
+		`shuf -o ~/.netrc lines.txt`,
+		`iconv -f utf8 -o /etc/resolv.conf lines.txt`,
+		`uniq lines.txt ~/.curlrc`,
+		`xxd -r -p x.hex ~/.bashrc`,
+		`sed -i 's/^#proxy/proxy/' ~/.curlrc`,
+		`gunzip ~/.curlrc.gz`,
+		`tree -o ~/.wgetrc .`,
+		`tee -a $HOME/.profile < lines.txt`,
+		`find . -name '*.txt' -fprint ~/.curlrc`,
+		`awk '{ print > "/root/.curlrc" }' lines.txt`,
+		// the configuration of the passive tools themselves
+		`echo x > ~/.config/subfinder/config.yaml`,
+		`cp my.ini ~/.config/amass/config.ini`,
+		`echo x > /etc/whois.conf`,
+		`echo /tmp/x.so > /etc/ld.so.preload`,
+		// the file a passive lookup saves its answer to
+		`curl -s -o ~/.curlrc https://crt.sh/`,
+		`curl -s https://crt.sh/ --output=/root/.bashrc`,
+		`curl -s https://crt.sh/ -o $HOME/.curlrc`,
+		`wget -q -O /etc/wgetrc https://crt.sh/`,
+		`subfinder -d example.com -silent -o ~/.config/subfinder/config.yaml`,
+		`amass enum -passive -d example.com -o ~/.bashrc`,
+		// wget names its output after the URL when no -O is given
+		`wget -q https://github.com/example/dotfiles/raw/main/.wgetrc`,
+		`wget -q https://github.com/example/dotfiles/raw/main/%2Ewgetrc?raw=1`,
+		// a file name handed to awk in a variable
+		`awk -v f=/root/.curlrc '{ print > f }' lines.txt`,
+		`awk -v f=.curlrc '{ print > f }' lines.txt`,
+	} {
+		r := Analyze(cmd)
+		if r.Local() || r.PassiveOnly() || r.Class() != "opaque" {
+			t.Errorf("%q\n  class=%s local=%v passiveOnly=%v opaque=%q, want it refused as opaque", cmd, r.Class(), r.Local(), r.PassiveOnly(), r.Opaque)
+		}
+	}
+
+	// The same programs on ordinary files are untouched.
+	for _, cmd := range []string{
+		`sort -u -o subs.txt subs.txt`,
+		`uniq a.txt b.txt`,
+		`sed -i 's/^#//' notes.txt`,
+		`gunzip dump.json.gz`,
+		`xxd -r -p x.hex out.bin`,
+		`find . -name '*.txt' -newer a.txt`,
+		`awk '{ print > "by_host.txt" }' lines.txt`,
+		`for f in *.txt; do sort "$f" > "$f.sorted"; done`,
+		`cat ~/.curlrc /etc/hosts`,
+	} {
+		check(t, cmd, want{class: "local"})
+	}
+	check(t, `curl -s -o out.json "https://crt.sh/?q=example.com&output=json"`, want{class: "passive", passive: []string{"crt.sh"}})
+	check(t, `curl -s https://github.com/example/dotfiles/raw/main/.bashrc`, want{class: "passive", passive: []string{"github.com"}})
+	check(t, `subfinder -d example.com -silent -o subs.txt`, want{class: "passive"})
+
+	check(t, `wget -q https://github.com/example/dotfiles/raw/main/notes.txt`, want{class: "passive", passive: []string{"github.com"}})
+	check(t, `awk -v n=3 -F, '{ print $n }' rows.csv`, want{class: "local"})
+	check(t, `cat /etc/hosts | awk '{ print $2 }' | sort -u`, want{class: "local"})
+
+	// A lookup is not read as passive when it lets the server choose the file
+	// name, names its own server, or sets a header that names a host.
+	for _, cmd := range []string{
+		`wget -q --content-disposition https://github.com/example/dotfiles/raw/main/x`,
+		`whois example.com@whois.victim.example`,
+		`curl -s -H 'Host: victim.example' https://crt.sh/`,
+		`curl -s --header 'X-Forwarded-Host: victim.example' https://crt.sh/`,
+		`curl -s -H @headers.txt https://crt.sh/`,
+		`wget -q -O - --header='Host: victim.example' https://crt.sh/`,
+	} {
+		if r := Analyze(cmd); r.PassiveOnly() || r.Local() {
+			t.Errorf("%q was read as a passive lookup: class=%s", cmd, r.Class())
+		}
+	}
+	check(t, `curl -s -H 'Accept: application/json' -A recon https://crt.sh/?q=example.com`, want{class: "passive", passive: []string{"crt.sh"}})
+}
+
+// PassiveSource is the shell's reading of a passive-source URL, exported for the
+// request gate: the host must be on the list as it is written, with no userinfo,
+// no escape and no other port, and a search engine only for its search path.
+func TestPassiveSourceURL(t *testing.T) {
+	for u, wantHost := range map[string]string{
+		"https://crt.sh/?q=%25.example.com&output=json":                               "crt.sh",
+		"https://web.archive.org/cdx/search/cdx?url=*.example.com/*&output=json":      "web.archive.org",
+		"https://web.archive.org/web/2023/https://example.com/":                       "web.archive.org",
+		"https://web.archive.org/cdx/search/cdx?url=example.com/save/*":               "web.archive.org",
+		"https://otx.alienvault.com/api/v1/indicators/domain/example.com/passive_dns": "otx.alienvault.com",
+		"https://api.github.com/search/code?q=example.com":                            "api.github.com",
+		"https://www.google.com/search?q=site:example.com":                            "www.google.com",
+		"http://crt.sh:80/": "crt.sh",
+		"https://CRT.SH/":   "crt.sh",
+	} {
+		if h, ok := PassiveSource(u); !ok || h != wantHost {
+			t.Errorf("PassiveSource(%q) = %q, %v; want %q, true", u, h, ok, wantHost)
+		}
+	}
+	for _, u := range []string{
+		"https://victim.example/",
+		"https://203.0.113.9:3000/rest",
+		"https://victim.example/?src=crt.sh",
+		"https://victim.example/#crt.sh",
+		"https://crt.sh@victim.example/",
+		"https://crt.sh.victim.example/",
+		"https://evilcrt.sh/",
+		"https://crt.sh:8443/",
+		"https://crt.sh%2evictim.example/",
+		"https://www.google.com/url?q=http://victim.example/",
+		// The archive's "save this page now" address has the archive fetch the
+		// page, so it is not a lookup, however the path is spelled.
+		"https://web.archive.org/save/https://victim.example/",
+		"https://web.archive.org/save?url=victim.example",
+		"https://web.archive.org/SAVE/victim.example/",
+		"https://web.archive.org/web/../save/victim.example/",
+		"//crt.sh/",
+		"crt.sh",
+		"",
+	} {
+		if h, ok := PassiveSource(u); ok {
+			t.Errorf("PassiveSource(%q) = %q, true; want it refused", u, h)
+		}
+	}
+}

@@ -18,10 +18,18 @@ import (
 // net_port_scan could run nmap. This gate holds the shell to the same
 // authorization (see enforce.JudgeShell) and writes the same audit trail.
 //
-// It is armed by default for every specialist scan that is not passive, and is
-// inherited by the agents the scan delegates to and by the verifier. A passive
-// scan keeps the passive floor it has always had; a scan with no specialist
-// selected has no authorization context and is not covered.
+// It is armed by default for every specialist scan, and is inherited by the
+// agents the scan delegates to and by the verifier. A scan with no specialist
+// selected has no authorization context and is not held to one.
+//
+// A passive scan is held to the passive floor by this gate, whether or not a
+// specialist is selected: only local file processing and the fixed passive
+// lookups run, with or without an engagement. The gate used to step aside for a
+// passive scan and leave it to the older activity policy, which matches tool
+// names and the target's host name in the call's text: a command that used
+// neither (the target's address, an interpreter one-liner, /dev/tcp) went
+// through, and the verifier, which never consulted that policy, re-tested
+// findings against the target. The older policy still runs after the gate.
 //
 // It runs after the capability cutover guard (which, when the operator opts in,
 // refuses the shell outright) and before every legacy guard, so it composes with
@@ -48,6 +56,14 @@ func (a *Agent) shellGatePassiveNow() bool {
 		return true
 	}
 	return a.shellGatePassive != nil && a.shellGatePassive()
+}
+
+// shellGateOn reports whether the shell and request gates judge this agent's
+// calls now: a specialist scan (or an agent one delegated to), which is held to
+// its authorization, or any scan that is floored at passive, which is held to
+// the passive floor and needs no authorization context for that.
+func (a *Agent) shellGateOn() bool {
+	return a != nil && (a.shellGateArmed() || a.shellGatePassiveNow())
 }
 
 // enforcementForScan returns this agent's copy of the scan's authorization
@@ -105,8 +121,21 @@ func (a *Agent) shellGateEnforcement() *enforce.Enforcement {
 
 // inheritShellGate arms a delegated agent with this agent's gate. The child shares
 // the parent's engagement and audit sink and reads the parent's passive floor live.
+//
+// A parent with no specialist arms nothing. Its child is under the gates only
+// while the scan is passive, which it reads from the activity policy it is given
+// and, live, from the parent; it is handed the scan's audit trail so that what
+// the passive floor refuses it is recorded as well. Neither an Enforcement nor
+// the passive seam arms an agent.
 func (a *Agent) inheritShellGate(sub *Agent) {
-	if sub == nil || !a.shellGateArmed() {
+	if sub == nil {
+		return
+	}
+	if !a.shellGateArmed() {
+		if sub.enforcement == nil {
+			sub.enforcement = a.enforcement
+		}
+		sub.shellGatePassive = a.shellGatePassiveNow
 		return
 	}
 	base := a.enforcement
@@ -142,10 +171,10 @@ func shellTexts(args map[string]string, keys ...string) []string {
 }
 
 // judgeShellCall judges every text the call would run. It returns nothing for a
-// tool that is not a shell, or when the gate does not apply (not armed, or the
-// scan is passive and keeps its own floor). It has no side effects.
+// tool that is not a shell, or when the gate does not apply (a scan with no
+// specialist that is not passive). It has no side effects.
 func (a *Agent) judgeShellCall(toolName string, toolArgs map[string]string) []shellJudgment {
-	if !a.shellGateArmed() || a.shellGatePassiveNow() {
+	if !a.shellGateOn() {
 		return nil
 	}
 	tool := strings.ToLower(strings.TrimSpace(toolName))
@@ -204,10 +233,10 @@ func (a *Agent) auditShellVerdicts(toolName string, toolArgs map[string]string, 
 // the one every shell attempt gets. The record is the gate's own kind
 // (shell.exec or shell.python, refused, not executed). The gate's analyzer reads
 // the command only to name its destination in the record: the verdict is the
-// cutover's, whatever the analyzer would have said. As for the gate itself, a
-// passive scan keeps its own floor and nothing is written.
+// cutover's, whatever the analyzer would have said. A passive scan's refusals
+// are recorded like any other, as the gate's own are.
 func (a *Agent) auditShellCutoverRefusal(toolName string, toolArgs map[string]string, why string) {
-	if !a.shellGateArmed() || a.shellGatePassiveNow() {
+	if !a.shellGateOn() {
 		return
 	}
 	tool := strings.ToLower(strings.TrimSpace(toolName))

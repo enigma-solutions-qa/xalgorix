@@ -241,7 +241,7 @@ const en: Dict = {
   "auth.scope.portOnly": "port {port} only",
   "auth.scope.more": "+{n} more",
   "auth.passive":
-    "Passive scans need no authorization: in passive mode the agent's tools send nothing to the target.",
+    "Passive scans need no authorization. In passive mode only local file work and lookups of public sources (certificate transparency, web archives, passive DNS, search engines) run; every other shell command and HTTP request, all Python code and the browser are refused.",
   "auth.floor":
     "Testing phases is set to Passive only, so this scan stays passive whatever the execution mode says. No authorization is needed and none is sent.",
   "auth.saved":
@@ -250,11 +250,11 @@ const en: Dict = {
 
   // Execution-mode honesty (what is enforced and what is not)
   "modes.passive":
-    "Passive is a hard floor: nothing that touches the target runs, and no authorization is needed.",
+    "Passive is a hard floor, enforced on every scan with or without a discipline. Only local file work, notes, web search and lookups of a fixed list of public sources (certificate transparency, web archives, passive DNS, search engines) run. Every other shell command and HTTP request, all Python code, the browser and the automatic re-test of a finding are refused and written to the audit log; typed capabilities that touch the target are refused too. No authorization is needed.",
   "modes.gated":
     "Active, approval and attended are enforced on the tools a specialist scan's agent uses to reach the target: typed capabilities, shell commands, HTTP requests and the browser. Each needs a recorded authorization with the target in scope. Typed capabilities that change the target also wait for your approval, and intrusive ones need attended mode with you present. Where an administrator withholds the shell from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), a discipline with typed capabilities gets no shell at all, whatever the authorization.",
   "modes.limits":
-    "Limits: the shell and request checks read the text of the command or URL. They are not a sandbox, so in an authorized scan a script file, or a program the check does not recognize, can still reach a host outside the scope. Shell commands and HTTP requests are not held for approval or attended mode (radio tools in the shell do need you present). A scan that runs with no discipline is outside these checks.",
+    "Limits: the shell and request checks read the text of the command or URL. They are not a sandbox, so in an authorized scan a script file, or a program the check does not recognize, can still reach a host outside the scope. Shell commands and HTTP requests are not held for approval or attended mode (radio tools in the shell do need you present). A scan that runs with no discipline is outside the authorization checks; only the passive floor applies to it.",
   "modes.default":
     "Profile default sends no authorization, so a specialist scan's tools cannot reach the target: typed capabilities, shell commands, HTTP requests and the browser are refused, while passive lookups, notes and local file work still run. Choose active, approval or attended to authorize the scan.",
   "modes.default.noauth":

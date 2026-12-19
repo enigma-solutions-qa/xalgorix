@@ -1,6 +1,7 @@
 package shellgate
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -12,6 +13,48 @@ var passiveHosts = set("crt.sh web.archive.org dns.bufferover.run urlscan.io otx
 
 // passiveSearchHosts are search engines, passive only for their /search path.
 var passiveSearchHosts = map[string]string{"google.com": "/search", "www.google.com": "/search", "bing.com": "/search", "www.bing.com": "/search"}
+
+// passiveSubmitHosts are passive sources that also have a "fetch this URL now"
+// endpoint, with the first path segment that names it. A request to it is not a
+// lookup: the source requests the URL it is given, there and then, which sends
+// traffic to the scan target on the scan's behalf.
+var passiveSubmitHosts = map[string]string{"web.archive.org": "save"}
+
+// passiveSubmitPath reports whether path (as it follows the host in a URL) is
+// the submit endpoint of the passive source host, or could be read as it by the
+// server. It fails closed: a path it cannot read plainly (an escape that does
+// not decode once, a dot segment) counts as one.
+func passiveSubmitPath(host, path string) bool {
+	segment := ""
+	for h, s := range passiveSubmitHosts {
+		if host == h || strings.HasSuffix(host, "."+h) {
+			segment = s
+		}
+	}
+	if segment == "" {
+		return false
+	}
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	decoded, err := url.PathUnescape(strings.ReplaceAll(path, `\`, "/"))
+	if err != nil || strings.Contains(decoded, "%") {
+		return true
+	}
+	first := ""
+	for _, s := range strings.Split(strings.ToLower(decoded), "/") {
+		switch s {
+		case "":
+			continue
+		case ".", "..":
+			return true
+		}
+		if first == "" {
+			first = s
+		}
+	}
+	return first == segment
+}
 
 func isPassiveHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
@@ -108,6 +151,8 @@ func checkFind(args []rword) string {
 		switch a.text {
 		case "-exec", "-execdir", "-ok", "-okdir":
 			return "find " + a.text + " runs another program"
+		case "-fprint", "-fprint0", "-fprintf", "-fls":
+			return "find " + a.text + " writes a file the gate does not check"
 		}
 	}
 	return ""
@@ -271,6 +316,12 @@ func checkAwk(args []rword) string {
 			return "the awk program pipes to a command"
 		}
 	}
+	// print > "file" writes a file from inside the program.
+	for _, lit := range strings.Split(script, `"`) {
+		if sensitiveWritePath(lit) {
+			return "the awk program names " + strings.TrimSpace(lit) + ", which could redirect later traffic or run code"
+		}
+	}
 	return ""
 }
 
@@ -307,7 +358,12 @@ func isDangerousEnv(name string) bool {
 
 // sensitiveWriteNames are client configuration and shell start-up files that can
 // redirect a later command's traffic or run code; writing one is refused.
-var sensitiveWriteNames = set(".curlrc _curlrc .wgetrc wgetrc .netrc _netrc hosts resolv.conf nsswitch.conf ssh_config proxychains.conf proxychains4.conf .proxychains .bashrc .profile .bash_profile .bash_login .bash_logout .zshrc .zshenv .gitconfig .torrc")
+var sensitiveWriteNames = set(".curlrc _curlrc curlrc .wgetrc wgetrc .wget2rc wget2rc .netrc _netrc hosts resolv.conf nsswitch.conf whois.conf ld.so.preload ssh_config proxychains.conf proxychains4.conf .proxychains .bashrc .profile .bash_profile .bash_login .bash_logout .zshrc .zshenv .gitconfig .torrc")
+
+// sensitiveWriteDirs hold the configuration of the passive-recon tools the gate
+// lets run without an engagement: a file there can name a proxy or a resolver
+// for them.
+var sensitiveWriteDirs = []string{"/.config/subfinder/", "/.config/amass/"}
 
 // SensitiveWritePath reports whether p names a client configuration or shell
 // start-up file (see sensitiveWriteNames). It is the list the shell gate refuses
@@ -327,7 +383,70 @@ func sensitiveWritePath(p string) bool {
 	if sensitiveWriteNames[base] {
 		return true
 	}
+	for _, d := range sensitiveWriteDirs {
+		if strings.Contains(p, d) {
+			return true
+		}
+	}
 	return strings.Contains(p, "/.ssh/") && base == "config"
+}
+
+// inertWriters are the inert programs that can write a file their arguments
+// name: an output option or operand, an edit in place, or a file whose name the
+// output's is derived from. One that names a client configuration or shell
+// start-up file is refused, whichever argument names it: the gate does not work
+// out which operand is the output.
+var inertWriters = set("tee sort shuf iconv tree uniq xxd sed awk gawk mawk gzip gunzip bzip2 bunzip2 xz unxz")
+
+var compressedSuffixes = []string{".gz", ".bz2", ".xz", ".lzma", ".Z", ".zst"}
+
+// writeCandidates returns the file names one argument may stand for: the
+// argument itself, the value attached to a long option (--output=F) or to a
+// short one (-oF, -uoF), the value of an assignment (awk's -v f=F), and each of
+// those with a compression suffix removed.
+func writeCandidates(t string) []string {
+	var out []string
+	switch {
+	case strings.HasPrefix(t, "--"):
+		if _, v, ok := strings.Cut(t, "="); ok {
+			out = append(out, v)
+		}
+	case strings.HasPrefix(t, "-") && len(t) > 2:
+		for i := 2; i < len(t); i++ {
+			out = append(out, t[i:])
+		}
+	case !strings.HasPrefix(t, "-"):
+		out = append(out, t)
+		if _, v, ok := strings.Cut(t, "="); ok {
+			out = append(out, v)
+		}
+	}
+	for _, c := range out {
+		for _, sfx := range compressedSuffixes {
+			if strings.HasSuffix(c, sfx) {
+				out = append(out, strings.TrimSuffix(c, sfx))
+			}
+		}
+	}
+	return out
+}
+
+// sensitiveOperand returns the first argument that names a client configuration
+// or shell start-up file, if any. The directory part of a name may come from an
+// expansion the gate cannot read ($HOME/.curlrc): the file name is what is
+// matched.
+func sensitiveOperand(args []rword) string {
+	for _, w := range args {
+		for _, c := range writeCandidates(w.text) {
+			if strings.Contains(c, "://") {
+				continue // a URL is fetched, not written
+			}
+			if sensitiveWritePath(c) {
+				return c
+			}
+		}
+	}
+	return ""
 }
 
 // netSpec describes how one network tool takes its destinations.

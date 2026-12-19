@@ -24,7 +24,10 @@ import (
 //     whose scope contains every destination, and may not name the operator's own
 //     machine (the typed gate's checks, by the same code);
 //   - local file processing and the fixed passive-recon lookups need no
-//     engagement.
+//     engagement;
+//   - a passive scan is held to the passive floor, with or without an
+//     engagement: only those two kinds of command run, and Python never does
+//     (it cannot be shown to stay off the network).
 //
 // It deliberately does not classify a tool by what it does to the target: an
 // intrusive tool such as sqlmap needs no operator approval on the shell path.
@@ -72,7 +75,7 @@ func (e *Enforcement) JudgeShell(tool string, r shellgate.Result) ShellVerdict {
 	case len(r.Opaque) > 0:
 		v.Audited = true
 		v.Reason = tool + " is refused: " + strings.Join(r.Opaque, "; ") +
-			". A scan that is not passive only runs shell commands whose program and destinations can be read from their text, whatever its engagement says: " +
+			". A shell command only runs when its program and destinations can be read from its text, in any mode and whatever its engagement says: " +
 			"rewrite it as plain commands with literal targets, or use the typed capability for the discipline"
 		return v
 	case r.Local():
@@ -98,8 +101,20 @@ func (e *Enforcement) JudgeShell(tool string, r shellgate.Result) ShellVerdict {
 	v.Audited = true
 	reach := reachText(r)
 	if e.Passive != nil && e.Passive() {
+		// The passive floor. It needs no engagement and none lifts it.
+		if len(r.Hosts) > 0 {
+			v.Target = r.Hosts[0] // for the audit record: what the command was aimed at
+		}
+		if r.Python && len(r.Hosts) == 0 && len(r.NetPrograms) == 0 {
+			// Python that names no destination: it is refused because it cannot
+			// be shown to stay off the network, not because it was seen to leave.
+			v.Reason = "passive-only scan: " + tool + " is not run, because Python code cannot be shown to stay off the network. " +
+				"Process files with the shell's text tools (grep, jq, sed, awk, sort, cut) or work from the output you already have; " +
+				"the passive lookups (certificate transparency, web archives, passive DNS, search engines, passive subdomain tools) still run"
+			return v
+		}
 		v.Reason = "passive-only scan: " + tool + " would send traffic (" + reach + "), so it is not run. " +
-			"Local file processing and the passive lookups (certificate transparency, web archives, passive DNS, search engines, whois, passive subdomain tools) still run; " +
+			"Local file processing and the passive lookups (certificate transparency, web archives, passive DNS, search engines, passive subdomain tools) still run; " +
 			"launch the scan in an active, approval or attended mode, with an authorization, to reach a target"
 		return v
 	}
@@ -169,13 +184,18 @@ func reachText(r shellgate.Result) string {
 	if len(r.NetPrograms) > 0 {
 		parts = append(parts, "via "+strings.Join(r.NetPrograms, ", "))
 	}
+	text := strings.Join(parts, " ")
 	if len(r.Unrecognized) > 0 {
-		parts = append(parts, "runs a program the gate cannot read ("+strings.Join(r.Unrecognized, ", ")+")")
+		unread := "runs a program the gate cannot read (" + strings.Join(r.Unrecognized, ", ") + ")"
+		if text == "" {
+			return unread
+		}
+		return text + " and " + unread
 	}
-	if len(parts) == 0 {
+	if text == "" {
 		return "may reach the network"
 	}
-	return strings.Join(parts, " ")
+	return text
 }
 
 // AuditShell writes the verdict to the audit trail, as one record in the same

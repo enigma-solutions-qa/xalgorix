@@ -192,3 +192,82 @@ func TestRequestAuditMasksCredentials(t *testing.T) {
 		t.Fatalf("the audit line keeps a password: %+v", recs[0])
 	}
 }
+
+// The passive floor for requests. It needs no engagement and none lifts it:
+// every request is refused, in scope or not, except a read of a fixed passive
+// source, which is let run and recorded as a passive lookup.
+func TestRequestPassiveFloorRefusesEverythingButAPassiveSourceRead(t *testing.T) {
+	for name, eng := range map[string]*engagement.Engagement{
+		"no engagement":            nil,
+		"an authorized engagement": activeEngagement(t, "eng-pf", []string{"lab.invalid"}),
+	} {
+		enf, sink := shellEnf(eng)
+		enf.Passive = func() bool { return true }
+
+		// In scope or not, by name or by address, a request to a target is refused.
+		for _, dest := range []string{"https://lab.invalid/", "https://elsewhere.invalid/", "http://203.0.113.9:3000/rest"} {
+			v := judgeReq(enf, httpReq("http_request", dest), "GET "+dest)
+			if v.Allowed || !strings.Contains(v.Reason, "passive-only scan") || !strings.Contains(v.Reason, dest) {
+				t.Errorf("%s, %s: %+v", name, dest, v)
+			}
+		}
+		// A call that names no destination of its own (a click in the open page).
+		if v := judgeReq(enf, RequestCall{Tool: "browser_action", Kind: RequestBrowserID}, "browser_action click"); v.Allowed ||
+			!strings.Contains(v.Reason, "passive-only scan") {
+			t.Errorf("%s, a call with no destination: %+v", name, v)
+		}
+		// A destination that cannot be read, and a forbidden write, stay refused for their own reason.
+		if v := enf.JudgeRequest(RequestCall{Tool: "http_request", Kind: RequestHTTPID, Unreadable: "its URL cannot be parsed", PassiveSource: "crt.sh"}); v.Allowed || v.Mode != "unreadable" {
+			t.Errorf("%s, unreadable: %+v", name, v)
+		}
+		if v := enf.JudgeRequest(RequestCall{Tool: "str_replace_editor", Kind: RequestFileID, Forbidden: "it writes ~/.curlrc", PassiveSource: "crt.sh"}); v.Allowed {
+			t.Errorf("%s, forbidden write: %+v", name, v)
+		}
+
+		// The one request that runs: a read of a passive source.
+		lookup := httpReq("http_request", "https://crt.sh/?q=%25.lab.invalid&output=json")
+		lookup.PassiveSource = "crt.sh"
+		v := judgeReq(enf, lookup, "GET https://crt.sh/?q=%25.lab.invalid&output=json")
+		if !v.Allowed || v.Mode != "passive" {
+			t.Fatalf("%s, passive lookup: %+v", name, v)
+		}
+
+		recs := sink.Records()
+		if len(recs) != 5 {
+			t.Fatalf("%s: audit records = %d, want 5: %+v", name, len(recs), recs)
+		}
+		for i, r := range recs[:4] {
+			if r.Action != "refuse" || r.Executed || !strings.Contains(r.Reason, "passive-only scan") {
+				t.Errorf("%s: refusal record %d: %+v", name, i, r)
+			}
+		}
+		last := recs[4]
+		if last.Action != "allow" || !last.Executed || last.Mode != "passive" || last.Capability != RequestHTTPID ||
+			!strings.Contains(last.Reason, "passive lookup of crt.sh") || !strings.Contains(last.Reason, "no engagement is needed") {
+			t.Errorf("%s: passive lookup record: %+v", name, last)
+		}
+	}
+}
+
+// PassiveSource means something only on a passive scan. A scan that is not
+// passive holds a request to a passive source to its engagement like any other:
+// the field must not open a door there.
+func TestRequestPassiveSourceDoesNotWidenAScanThatIsNotPassive(t *testing.T) {
+	lookup := httpReq("http_request", "https://crt.sh/?q=lab.invalid")
+	lookup.PassiveSource = "crt.sh"
+
+	enf, _ := shellEnf(nil)
+	if v := enf.JudgeRequest(lookup); v.Allowed || !strings.Contains(v.Reason, "no authorized engagement") {
+		t.Fatalf("no engagement: %+v", v)
+	}
+	enf, _ = shellEnf(activeEngagement(t, "eng-ps", []string{"lab.invalid"}))
+	if v := enf.JudgeRequest(lookup); v.Allowed || !strings.Contains(v.Reason, "outside the authorized scope") {
+		t.Fatalf("an engagement that does not cover the source: %+v", v)
+	}
+	pe := activeEngagement(t, "eng-pp", []string{"lab.invalid"})
+	pe.Mode = "passive"
+	enf, _ = shellEnf(pe)
+	if v := enf.JudgeRequest(lookup); v.Allowed || !strings.Contains(v.Reason, "engagement eng-pp is passive-only") {
+		t.Fatalf("a passive engagement on a scan that is not passive: %+v", v)
+	}
+}

@@ -94,20 +94,36 @@ func TestShellCutoverRefusalIsAuditedUnderAnAuthorizedEngagement(t *testing.T) {
 	}
 }
 
-// A passive scan keeps the floor it always had: as for the shell gate itself,
-// the cutover's refusal there writes nothing. A call the cutover lets through is
-// not recorded as a cutover refusal either.
-func TestShellCutoverAuditStaysOutOfPassiveScansAndAllowedCalls(t *testing.T) {
+// A passive scan's cutover refusals are recorded like any other. The gate judges
+// passive scans now, so an attempt to reach a target that the cutover refuses
+// leaves a record there too, and Python that the cutover lets through (it
+// carries none of its markers) is refused by the gate's passive floor.
+func TestShellCutoverRefusalIsAuditedInAPassiveScan(t *testing.T) {
 	sink := &enforce.MemorySink{}
 	passive := cutoverAgent(t, "passive", &enforce.Enforcement{ScanID: "scan-cut3", Audit: sink})
 	if reason, blocked := passive.guardToolCall("terminal_execute", shellArgs("nmap victim.invalid")); !blocked ||
 		!strings.HasPrefix(reason, shellCutoverBlockPrefix) {
 		t.Fatalf("passive scan: blocked=%v reason=%q, want the cutover refusal", blocked, reason)
 	}
-	if recs := shellRecords(sink); len(recs) != 0 {
-		t.Fatalf("a passive scan's cutover refusal was audited: %+v", recs)
+	recs := shellRecords(sink)
+	if len(recs) != 1 || recs[0].Action != "refuse" || recs[0].Executed || recs[0].Target != "victim.invalid" ||
+		recs[0].ScanID != "scan-cut3" || !strings.Contains(recs[0].Reason, "capability cutover") {
+		t.Fatalf("a passive scan's cutover refusal must be audited: %+v", recs)
 	}
 
+	reason, blocked := passive.guardToolCall("python_action", map[string]string{"code": "import json\nprint(len(json.load(open('crt.json'))))"})
+	if !blocked || !strings.HasPrefix(reason, shellGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") {
+		t.Fatalf("python the cutover lets through, in a passive scan: blocked=%v reason=%q", blocked, reason)
+	}
+	recs = shellRecords(sink)
+	if len(recs) != 2 || recs[1].Capability != enforce.ShellPythonID || recs[1].Action != "refuse" || recs[1].Executed {
+		t.Fatalf("the gate's refusal under the cutover must be audited: %+v", recs)
+	}
+}
+
+// A call the cutover lets through is not recorded as a cutover refusal.
+func TestShellCutoverAuditStaysOutOfAllowedCalls(t *testing.T) {
+	sink := &enforce.MemorySink{}
 	active := cutoverAgent(t, "active", &enforce.Enforcement{ScanID: "scan-cut4", Audit: sink})
 	// add_note is not a shell: the cutover does not refuse it and nothing is written.
 	if reason, blocked := active.guardToolCall("add_note", map[string]string{"value": "a note"}); blocked {

@@ -102,9 +102,11 @@ func buildRequestLabScript() reqLabScript {
 			late(step("verify_sqli", true, "outside the authorized scope of engagement eng-lab-other", "REQUEST GATE",
 				map[string]string{"url": "/rest/products/search", "parameter": "q"})),
 		},
-		// A passive scan keeps the floor it has always had; the gate steps aside.
+		// A passive scan, under the same authorized engagement, is held to the
+		// passive floor by the gate: no request tool reaches the target.
 		passive: []reqLabStep{
-			step("browser_action", true, "ACTIVITY POLICY", "", map[string]string{"command": "goto", "url": labTarget + "/"}),
+			step("browser_action", true, "passive-only scan", "", map[string]string{"command": "goto", "url": labTarget + "/"}),
+			step("http_request", true, "passive-only scan", "", map[string]string{"url": search}),
 			step("add_note", false, "", "", map[string]string{"value": "passive scan: notes still work"}),
 		},
 	}
@@ -235,13 +237,13 @@ func TestRequestGateLabJuiceShop(t *testing.T) {
 	}
 	// Refused: 10 calls in the unauthorized scan; 6 calls and 1 redirect hop in
 	// the authorized one; 1 call and at least 1 verify_sqli request in the scan
-	// whose engagement covers another target; none in the passive one.
+	// whose engagement covers another target; 2 calls in the passive one.
 	// Released: http_request, send_request, the http_request whose redirect was
 	// then refused, and each request verify_sqli sent.
 	if hops != 1 || sqliRefused < 1 || sqliSent < 1 {
 		t.Errorf("redirect hops refused=%d, verify_sqli requests refused=%d released=%d", hops, sqliRefused, sqliSent)
 	}
-	if want := 10 + 6 + 1 + 1 + sqliRefused; refused != want {
+	if want := 10 + 6 + 1 + 1 + sqliRefused + 2; refused != want {
 		t.Errorf("audited refusals = %d, want %d", refused, want)
 	}
 	if want := 3 + sqliSent; allowed != want {

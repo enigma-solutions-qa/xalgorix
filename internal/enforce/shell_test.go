@@ -386,3 +386,43 @@ func TestShellRadioToolsNeedAnOperatorAndAnAuthorization(t *testing.T) {
 		t.Errorf("a mention is not a run: %+v", v)
 	}
 }
+
+// Under the passive floor Python never runs, with or without an engagement: it
+// cannot be shown to stay off the network. Code that only parses a file is
+// refused for that reason and told what to use instead; code that names a
+// destination, or hides one, is refused as traffic or as unreadable.
+func TestShellPassiveFloorNeverRunsPython(t *testing.T) {
+	for name, eng := range map[string]*engagement.Engagement{
+		"no engagement":            nil,
+		"an authorized engagement": activeEngagement(t, "eng-py", []string{"victim.invalid"}),
+	} {
+		enf, sink := shellEnf(eng)
+		enf.Passive = func() bool { return true }
+
+		v := shellJudge(enf, "python_action", "import json\nprint(len(json.load(open('crt.json'))))")
+		if v.Allowed || !strings.Contains(v.Reason, "passive-only scan") || !strings.Contains(v.Reason, "cannot be shown to stay off the network") ||
+			!strings.Contains(v.Reason, "jq") {
+			t.Errorf("%s, data-only python: %+v", name, v)
+		}
+		v = shellJudge(enf, "python_action", "import urllib.request\nurllib.request.urlopen('http://victim.invalid/')")
+		if v.Allowed || !strings.Contains(v.Reason, "would send traffic") || !strings.Contains(v.Reason, "http://victim.invalid/") {
+			t.Errorf("%s, python that names a destination: %+v", name, v)
+		}
+		v = shellJudge(enf, "python_action", "import importlib\nm = importlib.import_module('socket')")
+		if v.Allowed || v.Class != "opaque" {
+			t.Errorf("%s, python that loads a module by name: %+v", name, v)
+		}
+		v = shellJudge(enf, "terminal_execute", `python3 -c "print(1)"`)
+		if v.Allowed || !strings.Contains(v.Reason, "passive-only scan") {
+			t.Errorf("%s, python through the shell: %+v", name, v)
+		}
+		if n := len(sink.Records()); n != 4 {
+			t.Errorf("%s: audit records = %d, want 4 refusals", name, n)
+		}
+		for _, r := range sink.Records() {
+			if r.Action != "refuse" || r.Executed {
+				t.Errorf("%s: %+v", name, r)
+			}
+		}
+	}
+}

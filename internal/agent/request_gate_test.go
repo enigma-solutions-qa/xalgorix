@@ -25,10 +25,12 @@ import (
 )
 
 // These tests hold the request tools of a specialist scan that is not passive to
-// the authorization a typed capability gets. Every destination is a
-// non-resolvable ".invalid" name with DNS stubbed and nothing is sent: the guard
-// chain is called directly. The one test that sends requests sends them to
-// httptest servers on loopback ports provisioned for that test.
+// the authorization a typed capability gets, and the request tools of every
+// passive scan to the passive floor. Every destination is a non-resolvable
+// ".invalid" name, a documentation address or the name of a public dataset, with
+// DNS stubbed, and nothing is sent: the guard chain is called directly. The one
+// test that sends requests sends them to httptest servers on loopback ports
+// provisioned for that test.
 
 func requestRecords(sink *enforce.MemorySink) []enforce.Record { return sink.Records() }
 
@@ -270,57 +272,192 @@ func TestRequestGateEngagementThatDoesNotAuthorizeRefuses(t *testing.T) {
 	}
 }
 
-// A passive scan keeps the legacy floor it has always had: the request gate
-// steps aside, in the chain and at every other place it checks.
-func TestRequestGatePassiveScanKeepsItsOwnFloor(t *testing.T) {
+// A passive scan is held to the passive floor by the request gate itself, with
+// or without an engagement and in all four places it checks: no request tool
+// reaches a target, however the target is named, and each refusal is one audit
+// record. The gate used to step aside here and leave the scan to the older
+// activity policy, which looks for the target's host name in the call's text.
+func TestRequestGateHoldsAPassiveScanToThePassiveFloor(t *testing.T) {
+	for name, eng := range map[string]*engagement.Engagement{
+		"no engagement":            nil,
+		"an authorized engagement": authzEngagement(t, "eng-rp", "lab.invalid"),
+	} {
+		sink := &enforce.MemorySink{}
+		a := shellGateAgent(t, "passive", &enforce.Enforcement{ScanID: "scan-r4", Engagement: eng, Audit: sink})
+		a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
+
+		// By name (in scope of the engagement, when there is one) and by address.
+		calls := append(requestCalls("lab.invalid"), requestCalls("203.0.113.9:3000")...)
+		for _, c := range calls {
+			reason, blocked := runGate(a, c.tool, c.args)
+			if !blocked || !strings.HasPrefix(reason, requestGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") ||
+				!strings.Contains(reason, c.tool) || !strings.Contains(reason, "fixed policy") {
+				t.Errorf("%s, %s %v: blocked=%v reason=%q", name, c.tool, c.args, blocked, reason)
+			}
+		}
+		recs := requestRecords(sink)
+		if len(recs) != len(calls) {
+			t.Fatalf("%s: audit records = %d, want one per refused call (%d)", name, len(recs), len(calls))
+		}
+		for i, r := range recs {
+			if r.Action != "refuse" || r.Status != "refused" || r.Executed || r.Tool != calls[i].tool || r.ScanID != "scan-r4" ||
+				r.ContextID != a.scanCtx.ID || !strings.Contains(r.Reason, "passive-only scan") {
+				t.Errorf("%s: audit record %d (%s): %+v", name, i, calls[i].tool, r)
+			}
+		}
+
+		// The three places a destination is not in the call.
+		sink2 := &enforce.MemorySink{}
+		a.enforcement.Audit = sink2
+		if err := a.gateRawRequest(httpclient.RawRequest{Method: "GET", URL: "https://lab.invalid/"}); err == nil ||
+			!strings.Contains(err.Error(), "passive-only scan") {
+			t.Errorf("%s: a verify/probe request was sent in a passive scan: %v", name, err)
+		}
+		if err := a.gateRedirectHop("https://lab.invalid/"); err == nil || !strings.Contains(err.Error(), "passive-only scan") {
+			t.Errorf("%s: a redirect hop to the target was followed in a passive scan: %v", name, err)
+		}
+		for _, dest := range []string{"lab.invalid:443", "203.0.113.9:3000", "crt.sh:443"} {
+			if err := a.checkBrowserDestination(dest); err == nil || !strings.Contains(err.Error(), "passive-only") {
+				t.Errorf("%s: the browser reached %s in a passive scan: %v", name, dest, err)
+			}
+		}
+		if reason, blocked := a.guardRequestOnly("http_request", map[string]string{"url": "https://lab.invalid/"}); !blocked ||
+			!strings.Contains(reason, "passive-only scan") {
+			t.Errorf("%s, verifier path: blocked=%v reason=%q", name, blocked, reason)
+		}
+		recs = requestRecords(sink2)
+		if len(recs) != 6 {
+			t.Fatalf("%s: audit records = %d, want 6 (probe request, hop, three browser destinations, verifier call): %+v", name, len(recs), recs)
+		}
+		for i, r := range recs {
+			if r.Action != "refuse" || r.Executed || !strings.Contains(r.Reason, "passive-only scan") {
+				t.Errorf("%s: record %d: %+v", name, i, r)
+			}
+		}
+	}
+}
+
+// What a passive scan may still send: a read of one of the fixed passive
+// sources through http_request, recorded as a passive lookup. Nothing else about
+// such a host is let through, and local tools are untouched.
+func TestRequestGatePassiveScanStillReadsThePassiveSources(t *testing.T) {
 	sink := &enforce.MemorySink{}
-	a := shellGateAgent(t, "passive", &enforce.Enforcement{ScanID: "scan-r4", Audit: sink})
-	a.SetActivityPolicy("passive", "passive", nil)
+	a := shellGateAgent(t, "passive", &enforce.Enforcement{ScanID: "scan-r4b", Audit: sink})
+	a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
 
-	for _, c := range requestCalls("victim.invalid") {
+	lookups := []map[string]string{
+		{"url": "https://crt.sh/?q=%25.lab.invalid&output=json"},
+		{"url": "crt.sh/?q=lab.invalid"}, // the tool adds https://
+		{"url": "https://web.archive.org/cdx/search/cdx?url=lab.invalid/*&output=json", "method": "GET"},
+		{"url": "https://otx.alienvault.com/api/v1/indicators/domain/lab.invalid/passive_dns", "method": "head"},
+		{"url": "https://api.github.com/search/code?q=lab.invalid", "headers": `{"Accept":"application/vnd.github+json"}`},
+	}
+	for _, args := range lookups {
+		if reason, blocked := runGate(a, "http_request", args); blocked {
+			t.Errorf("passive lookup %v was refused: %s", args, reason)
+		}
+	}
+	recs := requestRecords(sink)
+	if len(recs) != len(lookups) {
+		t.Fatalf("each lookup is one audit record: got %d: %+v", len(recs), recs)
+	}
+	for i, r := range recs {
+		if r.Action != "allow" || !r.Executed || r.Mode != "passive" || r.Capability != enforce.RequestHTTPID || r.Tool != "http_request" ||
+			!strings.Contains(r.Reason, "passive lookup of ") || !strings.Contains(r.Reason, "no engagement is needed") {
+			t.Errorf("lookup record %d: %+v", i, r)
+		}
+	}
+	if recs[1].Argv[0] != "GET https://crt.sh/?q=lab.invalid" {
+		t.Errorf("the schemeless lookup was not read as the tool sends it: %+v", recs[1])
+	}
+
+	// A passive source is only read: no other method, no body, no other tool,
+	// and no URL that merely mentions one.
+	sink2 := &enforce.MemorySink{}
+	a.enforcement.Audit = sink2
+	refused := []struct {
+		tool string
+		args map[string]string
+	}{
+		{"http_request", map[string]string{"url": "https://urlscan.io/api/v1/scan/", "method": "POST", "body": `{"url":"https://lab.invalid/"}`}},
+		{"http_request", map[string]string{"url": "https://crt.sh/?q=lab.invalid", "body": "x"}},
+		{"http_request", map[string]string{"url": "https://crt.sh/?q=lab.invalid", "method": "DELETE"}},
+		{"http_request", map[string]string{"url": "https://crt.sh/", "headers": `{"Host":"lab.invalid"}`}},
+		{"send_request", map[string]string{"method": "GET", "url": "https://crt.sh/?q=lab.invalid"}},
+		{"browser_action", map[string]string{"command": "goto", "url": "https://crt.sh/?q=lab.invalid"}},
+		{"http_request", map[string]string{"url": "https://crt.sh@lab.invalid/"}},
+		{"http_request", map[string]string{"url": "https://crt.sh.lab.invalid/"}},
+		{"http_request", map[string]string{"url": "https://lab.invalid/?ref=crt.sh"}},
+		{"http_request", map[string]string{"url": "https://crt.sh:8443/"}},
+		{"http_request", map[string]string{"url": "https://www.google.com/url?q=https://lab.invalid/"}},
+		// Asking the archive to fetch the page now is not a lookup.
+		{"http_request", map[string]string{"url": "https://web.archive.org/save/https://lab.invalid/"}},
+	}
+	for _, c := range refused {
+		reason, blocked := runGate(a, c.tool, c.args)
+		if !blocked || !strings.HasPrefix(reason, requestGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") {
+			t.Errorf("%s %v: blocked=%v reason=%q", c.tool, c.args, blocked, reason)
+		}
+	}
+	if n := len(requestRecords(sink2)); n != len(refused) {
+		t.Errorf("refusal records = %d, want %d", n, len(refused))
+	}
+
+	// A lookup that answers with a redirect: followed to another passive source,
+	// not to anything else.
+	if err := a.gateRedirectHop("https://web.archive.org/web/2020/"); err != nil {
+		t.Errorf("a redirect between passive sources was refused: %v", err)
+	}
+	if err := a.gateRedirectHop("https://lab.invalid/landing"); err == nil {
+		t.Error("a lookup was bounced to the target")
+	}
+
+	// Local tools and the passive search tools are not this gate's business.
+	sink3 := &enforce.MemorySink{}
+	a.enforcement.Audit = sink3
+	for _, c := range []struct {
+		tool string
+		args map[string]string
+	}{
+		{"web_search", map[string]string{"query": "lab.invalid breach"}},
+		{"add_note", map[string]string{"content": "crt.sh lists 14 names"}},
+		{"browser_action", map[string]string{"command": "close"}},
+		{"str_replace_editor", map[string]string{"command": "create", "path": "notes/passive.md", "file_text": "names"}},
+	} {
 		if blocked, why := a.shouldBlockForRequestReach(c.tool, c.args); blocked {
-			t.Errorf("passive scan, %s: the request gate judged the call: %s", c.tool, why)
-		}
-		if reason, blocked := runGate(a, c.tool, c.args); blocked && strings.HasPrefix(reason, requestGateBlockPrefix) {
-			t.Errorf("passive scan, %s: %s", c.tool, reason)
+			t.Errorf("%s: refused by the request gate: %s", c.tool, why)
 		}
 	}
-	if err := a.gateRawRequest(httpclient.RawRequest{Method: "GET", URL: "https://victim.invalid/"}); err != nil {
-		t.Errorf("passive scan: the request gate judged a verify/probe request: %v", err)
-	}
-	if err := a.gateRedirectHop("https://victim.invalid/"); err != nil {
-		t.Errorf("passive scan: the request gate judged a redirect hop: %v", err)
-	}
-	if err := a.checkBrowserDestination("victim.invalid:443"); err != nil {
-		t.Errorf("passive scan: the request gate judged a browser destination: %v", err)
-	}
-	if reason, blocked := a.guardRequestOnly("http_request", map[string]string{"url": "https://victim.invalid/"}); blocked {
-		t.Errorf("passive scan, verifier path: %s", reason)
-	}
-	if recs := requestRecords(sink); len(recs) != 0 {
-		t.Fatalf("a passive scan wrote request audit lines: %+v", recs)
-	}
-
-	// The legacy passive floor is still what refuses the browser.
-	if reason, blocked := a.guardToolCall("browser_action", map[string]string{"command": "goto", "url": "https://victim.invalid/"}); !blocked ||
-		strings.HasPrefix(reason, requestGateBlockPrefix) {
-		t.Errorf("the passive floor no longer refuses the browser: blocked=%v reason=%q", blocked, reason)
+	if recs := requestRecords(sink3); len(recs) != 0 {
+		t.Errorf("local tools wrote audit lines: %+v", recs)
 	}
 }
 
 // The gate follows the activity policy as it is now, not as it was at launch.
 func TestRequestGateFollowsTheLiveActivityPolicy(t *testing.T) {
-	a := shellGateAgent(t, "active", &enforce.Enforcement{Audit: &enforce.MemorySink{}})
-	args := map[string]string{"url": "https://victim.invalid/"}
-	if blocked, _ := a.shouldBlockForRequestReach("http_request", args); !blocked {
-		t.Fatal("an active scan with no engagement must be refused")
+	a := shellGateAgent(t, "active", &enforce.Enforcement{Engagement: authzEngagement(t, "eng-rl", "lab.invalid"), Audit: &enforce.MemorySink{}})
+	args := map[string]string{"url": "https://lab.invalid/"}
+	if blocked, why := a.shouldBlockForRequestReach("http_request", args); blocked {
+		t.Fatalf("an authorized active scan reaches its target: %s", why)
 	}
 	a.SetActivityPolicy("passive", "passive", nil)
-	if blocked, _ := a.shouldBlockForRequestReach("http_request", args); blocked {
-		t.Fatal("a scan floored at passive is left to the passive floor")
+	if blocked, why := a.shouldBlockForRequestReach("http_request", args); !blocked || !strings.Contains(why, "passive-only scan") {
+		t.Fatalf("a scan floored at passive must be held to the passive floor: blocked=%v why=%q", blocked, why)
+	}
+	a.SetActivityPolicy("active", "active", nil)
+	if blocked, why := a.shouldBlockForRequestReach("http_request", args); blocked {
+		t.Fatalf("back in an active mode the engagement decides again: %s", why)
+	}
+	// A passive source is no exception outside a passive scan: there every
+	// request needs the engagement, and this one is outside its scope.
+	if blocked, why := a.shouldBlockForRequestReach("http_request", map[string]string{"url": "https://crt.sh/?q=lab.invalid"}); !blocked ||
+		!strings.Contains(why, "outside the authorized scope") {
+		t.Fatalf("a passive source in an active scan: blocked=%v why=%q", blocked, why)
 	}
 }
 
+// A scan with no specialist that is not passive has no authorization context and
+// is not under the gate.
 func TestRequestGateIsArmedOnlyForSpecialistScans(t *testing.T) {
 	noDNS(t)
 	a := newBatchExecAgent(t, false)
@@ -338,6 +475,50 @@ func TestRequestGateIsArmedOnlyForSpecialistScans(t *testing.T) {
 	}
 	if err := a.gateRedirectHop("https://victim.invalid/"); err != nil {
 		t.Error(err)
+	}
+}
+
+// A passive scan with no specialist is under the passive floor all the same, in
+// every place the gate checks, and its refusals reach the audit trail the web
+// layer attaches to every scan.
+func TestRequestGatePassiveFloorCoversAScanWithNoSpecialist(t *testing.T) {
+	noDNS(t)
+	sink := &enforce.MemorySink{}
+	a := newBatchExecAgent(t, false)
+	a.targets = nil
+	WithEnforcement(&enforce.Enforcement{ScanID: "scan-rns", Audit: sink})(a)
+	a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
+	if a.shellGateArmed() {
+		t.Fatal("the passive floor must not arm a scan with no specialist")
+	}
+
+	calls := requestCalls("203.0.113.9:3000")
+	for _, c := range calls {
+		reason, blocked := runGate(a, c.tool, c.args)
+		if !blocked || !strings.HasPrefix(reason, requestGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") {
+			t.Errorf("%s %v: blocked=%v reason=%q", c.tool, c.args, blocked, reason)
+		}
+	}
+	if err := a.gateRawRequest(httpclient.RawRequest{URL: "http://203.0.113.9:3000/"}); err == nil {
+		t.Error("a verify/probe request was sent")
+	}
+	if err := a.gateRedirectHop("http://203.0.113.9:3000/"); err == nil {
+		t.Error("a redirect hop was followed")
+	}
+	if err := a.checkBrowserDestination("203.0.113.9:3000"); err == nil {
+		t.Error("the browser reached a destination")
+	}
+	recs := requestRecords(sink)
+	if len(recs) != len(calls)+3 {
+		t.Fatalf("audit records = %d, want %d: %+v", len(recs), len(calls)+3, recs)
+	}
+	for i, r := range recs {
+		if r.Action != "refuse" || r.Executed || r.ScanID != "scan-rns" || r.EngagementID != "" {
+			t.Errorf("record %d: %+v", i, r)
+		}
+	}
+	if reason, blocked := runGate(a, "http_request", map[string]string{"url": "https://crt.sh/?q=%25.lab.invalid&output=json"}); blocked {
+		t.Errorf("a passive lookup was refused: %s", reason)
 	}
 }
 
@@ -374,10 +555,20 @@ func TestRequestGateIsInheritedByDelegatedAgents(t *testing.T) {
 		}
 	}
 
-	// The parent's passive floor reaches the child live.
+	// The parent's passive floor reaches the child live: from then on the child
+	// is refused even what the engagement covers.
 	parent.SetActivityPolicy("passive", "passive", nil)
-	if blocked, _ := child.shouldBlockForRequestReach("http_request", map[string]string{"url": "https://elsewhere.invalid/"}); blocked {
-		t.Fatal("a child of a scan that became passive is left to the passive floor")
+	for _, u := range []string{"https://elsewhere.invalid/", "https://lab.invalid/"} {
+		if blocked, why := child.shouldBlockForRequestReach("http_request", map[string]string{"url": u}); !blocked ||
+			!strings.Contains(why, "passive-only scan") {
+			t.Fatalf("a child of a scan that became passive, %s: blocked=%v why=%q", u, blocked, why)
+		}
+	}
+	if err := child.gateRawRequest(httpclient.RawRequest{URL: "https://lab.invalid/x"}); err == nil {
+		t.Fatal("the child's verify/probe requests are not held to the passive floor")
+	}
+	if err := child.checkBrowserDestination("lab.invalid:443"); err == nil {
+		t.Fatal("the child's browser is not held to the passive floor")
 	}
 
 	// A parent with no authorization hands its child the same fail-closed gate.
@@ -429,6 +620,71 @@ func TestRequestGateCoversTheVerifier(t *testing.T) {
 	recs := requestRecords(sink)
 	if len(recs) != 3 || recs[0].Action != "refuse" || recs[1].Action != "refuse" || recs[2].Action != "allow" {
 		t.Fatalf("verifier audit trail: %+v", recs)
+	}
+}
+
+// In a passive scan the finding verifier is held to the passive floor as well.
+// It never consulted the older activity policy, so while the gates stood aside
+// for passive scans nothing kept its re-tests off the target. An engagement that
+// covers the target does not lift the floor for it either.
+func TestGatesHoldTheVerifierToThePassiveFloor(t *testing.T) {
+	sink := &enforce.MemorySink{}
+	eng := authzEngagement(t, "eng-vp", "lab.invalid")
+	a := shellGateAgent(t, "passive", &enforce.Enforcement{ScanID: "scan-vp", Engagement: eng, Audit: sink})
+	a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
+
+	var mu sync.Mutex
+	var ran []string
+	vreg := tools.NewRegistry()
+	for _, name := range []string{"http_request", "browser_action", "terminal_execute", "verify_authbypass"} {
+		vreg.Register(&tools.Tool{Name: name, Execute: func(args map[string]string) (tools.Result, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			ran = append(ran, name+" "+args["url"]+args["command"])
+			return tools.Result{Output: "re-test output"}, nil
+		}})
+	}
+	deadline := time.Now().Add(30 * time.Second)
+
+	refused := []struct {
+		tool string
+		args map[string]string
+		gate string
+	}{
+		{"http_request", map[string]string{"url": "https://lab.invalid/x"}, "REQUEST GATE"},
+		{"http_request", map[string]string{"url": "http://203.0.113.9:3000/x"}, "REQUEST GATE"},
+		{"browser_action", map[string]string{"command": "goto", "url": "https://lab.invalid/x"}, "REQUEST GATE"},
+		{"verify_authbypass", map[string]string{"url": "https://lab.invalid/admin"}, "REQUEST GATE"},
+		{"terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/x"), "SHELL GATE"},
+	}
+	for _, c := range refused {
+		res := a.execVerifierToolGuarded(vreg, c.tool, c.args, deadline)
+		if res.Error == "" || !strings.Contains(res.Error, c.gate) || !strings.Contains(res.Error, "passive-only scan") || res.Output != "" {
+			t.Errorf("verifier %s %v in a passive scan: %+v", c.tool, c.args, res)
+		}
+	}
+	// A read of a passive source is a re-test the verifier can still run.
+	res := a.execVerifierToolGuarded(vreg, "http_request", map[string]string{"url": "https://crt.sh/?q=lab.invalid"}, deadline)
+	if res.Error != "" || res.Output != "re-test output" {
+		t.Fatalf("verifier passive lookup: %+v", res)
+	}
+
+	mu.Lock()
+	if len(ran) != 1 || ran[0] != "http_request https://crt.sh/?q=lab.invalid" {
+		t.Fatalf("the verifier tools ran %v", ran)
+	}
+	mu.Unlock()
+	recs := requestRecords(sink)
+	if len(recs) != len(refused)+1 {
+		t.Fatalf("verifier audit trail = %d records, want %d: %+v", len(recs), len(refused)+1, recs)
+	}
+	for i, r := range recs[:len(refused)] {
+		if r.Action != "refuse" || r.Executed || r.EngagementID != "eng-vp" || !strings.Contains(r.Reason, "passive-only scan") {
+			t.Errorf("verifier refusal record %d: %+v", i, r)
+		}
+	}
+	if last := recs[len(refused)]; last.Action != "allow" || !last.Executed || last.Mode != "passive" {
+		t.Errorf("verifier lookup record: %+v", last)
 	}
 }
 

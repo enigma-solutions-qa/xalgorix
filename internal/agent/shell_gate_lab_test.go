@@ -46,8 +46,8 @@ var labTarget = "http://" + labHost + ":" + labPort
 type labStep struct {
 	tool string
 	args map[string]string
-	// refused says the call must not run: refused by the shell gate, or, in a
-	// passive scan, by the passive floor that scan has always had.
+	// refused says the call must not run: refused by the shell gate, which in a
+	// passive scan means by its passive floor.
 	refused bool
 	// reason is a substring of the refusal text the model is shown.
 	reason string
@@ -106,10 +106,14 @@ func buildLabScript(marker func(string) string) labScript {
 			{tool: "python_action", refused: true, reason: outOfScope,
 				args: map[string]string{"code": pyTouch("p2-py") + "import urllib.request\nurllib.request.urlopen('http://elsewhere.invalid/')"}},
 		},
-		// A passive scan keeps the floor it has always had; the gate steps aside.
+		// A passive scan, under the same authorized engagement, is held to the
+		// passive floor by the gate: nothing that would send traffic runs, local
+		// file processing does.
 		passive: []labStep{
-			{tool: "terminal_execute", refused: true, reason: "ACTIVITY POLICY",
+			{tool: "terminal_execute", refused: true, reason: "passive-only scan",
 				args: map[string]string{"command": touch("p3-nmap") + "nmap -sT -p " + labPort + " -Pn " + labHost}},
+			{tool: "python_action", refused: true, reason: "passive-only scan",
+				args: map[string]string{"code": pyTouch("p3-py") + "import urllib.request\nprint(urllib.request.urlopen('" + labTarget + "/').status)"}},
 			{tool: "terminal_execute", output: "passive-local-ok",
 				args: map[string]string{"command": "echo passive-local-ok > " + marker("p3-local-ok") + " && cat " + marker("p3-local-ok")}},
 		},
@@ -392,7 +396,7 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 	gone("p2-mixed", "p2-other", "p2-self", "p2-eval", "p2-py")
 
 	checkLab(t, "3 passive", script.passive, runLabScan(t, "passive", &enforce.Enforcement{Engagement: eng, Audit: audit}, script.passive), &report)
-	gone("p3-nmap")
+	gone("p3-nmap", "p3-py")
 	present("p3-local-ok")
 
 	// The audit trail: one file, the typed gate's format.
@@ -415,17 +419,17 @@ func TestShellGateLabJuiceShop(t *testing.T) {
 		}
 	}
 	// 6 refused in the unauthorized scan (the batch's second command included),
-	// 5 in the authorized one, none in the passive one; 3 authorized runs.
-	if refused != 11 || allowed != 3 {
-		t.Errorf("audited refusals/allowed = %d/%d, want 11/3", refused, allowed)
+	// 5 in the authorized one, 2 in the passive one; 3 authorized runs.
+	if refused != 13 || allowed != 3 {
+		t.Errorf("audited refusals/allowed = %d/%d, want 13/3", refused, allowed)
 	}
 	raw, err := os.ReadFile(auditPath)
 	if err != nil {
 		t.Fatalf("the audit file %s was not written: %v", auditPath, err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 14 {
-		t.Errorf("audit file has %d lines, want 14", len(lines))
+	if len(lines) != 16 {
+		t.Errorf("audit file has %d lines, want 16", len(lines))
 	}
 	report.WriteString("\n=== audit file (" + enforce.AuditPath("<data dir>") + "), " + fmt.Sprint(len(lines)) + " records ===\n")
 	for _, l := range lines {

@@ -250,10 +250,12 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 			"\nIf the finding depends on it, it is outside this scan — submit an 'inconclusive' verdict."}
 	}
 
-	// The free-form shell reaches a target without any of the guards above, so a
-	// scan that is not passive holds the verifier's shell to the same gate as the
-	// main agent's. A refusal is an Error, not Output, so it never counts as an
-	// independent re-test.
+	// The free-form shell reaches a target without any of the guards above, so
+	// the verifier's shell is held to the same gate as the main agent's: the
+	// scan's authorization, or the passive floor when the scan is passive (the
+	// verifier never consults the older activity policy, so the gate is the only
+	// thing that keeps a passive scan's re-tests off the target). A refusal is
+	// an Error, not Output, so it never counts as an independent re-test.
 	if reason, blocked := a.guardShellOnly(name, args); blocked {
 		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
 	}

@@ -69,6 +69,22 @@ test("the limits copy does not claim more than the gates do", () => {
   }
 });
 
+test("the passive copy says what the passive floor holds and what still runs", () => {
+  const passive = en["modes.passive"].toLowerCase();
+  for (const door of ["typed capabilit", "shell command", "python", "http request", "browser", "re-test"]) {
+    assert.ok(passive.includes(door), `modes.passive should mention "${door}"`);
+  }
+  assert.match(en["modes.passive"], /with or without a discipline/, "the floor covers a scan with no specialist");
+  assert.match(en["modes.passive"], /public sources/, "what a passive scan may still look up");
+  assert.match(en["modes.passive"], /audit log/, "what the floor refuses is recorded");
+  // The audit claim covers what the shell and request gates refuse. A typed
+  // capability may be refused by the older activity policy, which records nothing.
+  assert.match(en["modes.passive"], /audit log; typed capabilities that touch the target are refused too/);
+  assert.match(en["auth.passive"], /need no authorization/);
+  assert.match(en["auth.passive"], /refused/, "the card says the tools are refused, not that they choose to send nothing");
+  assert.match(en["modes.limits"], /only the passive floor applies/, "a scan with no discipline is under the passive floor");
+});
+
 test("the authorization card tells the operator the browser is held to the scope", () => {
   const text = en["auth.scope.browser"];
   assert.match(text, /browser/);

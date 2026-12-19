@@ -13,6 +13,7 @@
 package shellgate
 
 import (
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -243,8 +244,15 @@ func (a *analyzer) redirects(c *simple, e *env) {
 		}
 		switch r.op {
 		case ">", ">>", ">|", "&>", "&>>", "<>":
-			if !dyn && sensitiveWritePath(text) {
-				a.opaque("writing " + text + " could redirect later traffic or run code")
+			// The directory part may come from an expansion the gate cannot
+			// read ($HOME/.curlrc): the file name is what is matched, so only
+			// a target whose file name is itself built at run time is let by.
+			base := text
+			if i := strings.LastIndexByte(text, '/'); i >= 0 {
+				base = text[i+1:]
+			}
+			if (!dyn || !strings.ContainsRune(base, dynMark)) && sensitiveWritePath(text) {
+				a.opaque("writing " + strings.ReplaceAll(text, string(dynMark), "…") + " could redirect later traffic or run code")
 			}
 		}
 	}
@@ -457,11 +465,10 @@ func (a *analyzer) run(c *simple, args []rword, e *env, straight bool, depth int
 				return
 			}
 		}
-		if name == "tee" {
-			for _, w := range args[1:] {
-				if !strings.HasPrefix(w.text, "-") && sensitiveWritePath(w.text) {
-					a.opaque("writing " + w.text + " could redirect later traffic or run code")
-				}
+		if inertWriters[name] {
+			if f := sensitiveOperand(args[1:]); f != "" {
+				a.opaque(name + " is given " + strings.ReplaceAll(f, string(dynMark), "…") +
+					", a client configuration or shell start-up file it could write, which could redirect later traffic or run code (to only read such a file, pass it through cat or a redirection)")
 			}
 		}
 		a.bodies(c, e, kindData, depth)
@@ -1007,6 +1014,26 @@ func (a *analyzer) cluster(name string, spec *netSpec, text string) (skip string
 // consult. It returns false for anything else, so the command is then judged as
 // an ordinary network command.
 func (a *analyzer) passive(name string, args []rword) bool {
+	switch name {
+	case "curl", "wget", "whois", "subfinder", "assetfinder", "findomain", "amass":
+		// A lookup can save its answer to a file (-o, -O). Saved over a client
+		// configuration or shell start-up file, it would decide where a later
+		// lookup connects, so that is refused in any mode.
+		if f := sensitiveOperand(args[1:]); f != "" {
+			a.opaque(name + " writing " + strings.ReplaceAll(f, string(dynMark), "…") + " could redirect later traffic or run code")
+			return false
+		}
+	}
+	if name == "wget" {
+		// wget saves what it fetches under the last segment of the URL unless -O
+		// names a file, so a URL can name the file that is written too.
+		for _, w := range args[1:] {
+			if f := urlSaveName(w.text); f != "" && sensitiveWritePath(f) {
+				a.opaque("wget saving " + f + " could redirect later traffic or run code")
+				return false
+			}
+		}
+	}
 	for _, w := range args[1:] {
 		if w.dyn || w.brace {
 			return false
@@ -1020,6 +1047,10 @@ func (a *analyzer) passive(name string, args []rword) bool {
 	case "whois":
 		for _, w := range args[1:] {
 			if strings.HasPrefix(w.text, "-") && w.text != "-H" {
+				return false
+			}
+			// A query written object@server names the server to ask.
+			if strings.Contains(w.text, "@") {
 				return false
 			}
 		}
@@ -1052,7 +1083,7 @@ func (a *analyzer) passive(name string, args []rword) bool {
 var (
 	curlPassiveFlags      = set("-s -S -L -k -f -g -G -i -I -v -N --silent --show-error --location --insecure --fail --globoff --compressed --include --head --verbose --no-buffer --http1.1 --http2 -sS -sL -sSL -Ls -fsSL -fsS -sk -ksL -skL -fSL -4 -6")
 	curlPassiveValueFlags = set("-m --max-time --connect-timeout --retry --retry-delay --retry-max-time -H --header -A --user-agent -o --output -w --write-out --max-redirs")
-	wgetPassiveFlags      = set("-q -nv -nc -c --no-check-certificate --quiet --no-verbose --spider --content-disposition --no-cache -S --server-response -4 -6")
+	wgetPassiveFlags      = set("-q -nv -nc -c --no-check-certificate --quiet --no-verbose --spider --no-cache -S --server-response -4 -6")
 	wgetPassiveValueFlags = set("-O -o -T --timeout -t --tries -U --user-agent --header --max-redirect")
 )
 
@@ -1072,8 +1103,15 @@ func (a *analyzer) passiveFetch(name string, args []rword, flags, valueFlags map
 			switch {
 			case flags[flag]:
 			case valueFlags[flag]:
+				_, val, _ := strings.Cut(t, "=")
 				if !hasAttached {
 					i++
+					if i < len(args) {
+						val = args[i].text
+					}
+				}
+				if (flag == "-H" || flag == "--header") && hostHeader(val) {
+					return false
 				}
 			case !strings.HasPrefix(t, "--") && len(t) > 2 && clusterOK(t, flags):
 			default:
@@ -1100,6 +1138,39 @@ func (a *analyzer) passiveFetch(name string, args []rword, flags, valueFlags map
 	return true
 }
 
+// hostHeader reports whether a -H/--header value sets a header that names a
+// host (Host, X-Forwarded-Host), or is read from a file. A lookup needs neither,
+// and the passive reading must not depend on what a server does with one.
+func hostHeader(v string) bool {
+	if strings.HasPrefix(v, "@") {
+		return true
+	}
+	name, _, _ := strings.Cut(v, ":")
+	return strings.Contains(strings.ToLower(name), "host")
+}
+
+// urlSaveName returns the file name a download of URL t is saved under when no
+// output file is named: the last segment of its path, unescaped. It is "" when t
+// is not a URL or its path names no file.
+func urlSaveName(t string) string {
+	_, rest, ok := strings.Cut(t, "://")
+	if !ok {
+		return ""
+	}
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	i := strings.LastIndexByte(rest, '/')
+	if i < 0 {
+		return ""
+	}
+	base := rest[i+1:]
+	if u, err := url.PathUnescape(base); err == nil {
+		base = u
+	}
+	return base
+}
+
 func clusterOK(t string, flags map[string]bool) bool {
 	for i := 1; i < len(t); i++ {
 		if !flags["-"+string(t[i])] {
@@ -1108,6 +1179,14 @@ func clusterOK(t string, flags map[string]bool) bool {
 	}
 	return true
 }
+
+// PassiveSource reports whether rawURL is a URL of one of the fixed passive-recon
+// sources, and returns its host. It is the reading the shell gets for a curl or
+// wget URL, exported for callers that judge the destination of a request tool:
+// an absolute URL, no userinfo and no escapes in the host, port 80 or 443, and a
+// host on the passive list (a search engine only for its search path, and never
+// a source's "fetch this URL now" endpoint).
+func PassiveSource(rawURL string) (string, bool) { return passiveURLHost(rawURL) }
 
 // passiveURLHost returns the host of u when it is a passive source.
 func passiveURLHost(u string) (string, bool) {
@@ -1134,6 +1213,9 @@ func passiveURLHost(u string) (string, bool) {
 		h = h[:i]
 	}
 	if isPassiveHost(h) {
+		if passiveSubmitPath(h, p) {
+			return "", false // it has the source fetch a URL: that is not a lookup
+		}
 		return h, true
 	}
 	if want, ok := passiveSearchHosts[h]; ok && strings.HasPrefix(p, want) {

@@ -26,11 +26,13 @@ import (
 // typed capability gets (enforce.JudgeRequest, the same authorizeTarget) and
 // writes the same audit trail.
 //
-// It is armed exactly when the shell gate is (a specialist scan, an agent one
-// delegated to, the verifier), steps aside for a passive scan (which keeps the
-// passive floor it has always had), runs before every legacy guard and widens
-// none. It checks a destination in four places, because a request tool's
-// destination is not always in the call:
+// It is on exactly when the shell gate is (a specialist scan, an agent one
+// delegated to, the verifier, and any scan that is passive), runs before every
+// legacy guard and widens none. A passive scan is held to the passive floor
+// here, in all four places below and with or without an engagement: every
+// request is refused except a read of one of the fixed passive-recon sources
+// through http_request (see passiveSourceRead). It checks a destination in four
+// places, because a request tool's destination is not always in the call:
 //
 //   - the call's arguments, in the tool-block chain (requestTools below);
 //   - the resolved URL of every request a verify/probe tool sends (sendRaw):
@@ -50,6 +52,19 @@ const requestGateBlockPrefix = "⛔ REQUEST GATE — "
 // the model gains nothing by rephrasing.
 const requestGateNote = "\nThis is a fixed policy applied to where the call sends traffic, not a judgement: rephrasing the call, using another request tool, or reaching the host through a redirect or a page script does not change it. " +
 	"Use the typed capability for this discipline where one exists, work on the targets the engagement covers, or record what could not be tested."
+
+// requestGatePassiveNote is the same note for a passive scan, where there is no
+// engagement to work within.
+const requestGatePassiveNote = "\nThis is a fixed policy applied to where the call sends traffic, not a judgement: rephrasing the call, using another request tool, or naming the host another way (its address, a redirect, a page script) does not change it. " +
+	"Use web_search, the fixed passive sources and what is already collected, or record what could not be tested in a passive scan."
+
+// requestNote is the note for a refusal made now.
+func (a *Agent) requestNote() string {
+	if a.shellGatePassiveNow() {
+		return requestGatePassiveNote
+	}
+	return requestGateNote
+}
 
 // requestRead is what one call of a request tool comes to.
 type requestRead struct {
@@ -141,6 +156,36 @@ func httpCall(dest string) enforce.RequestCall {
 	return c
 }
 
+// passiveSourceRead reports whether a request is a read of one of the fixed
+// passive-recon sources, and names the source. That is the one request a passive
+// scan sends: it goes to a public dataset, never to the scan target. The URL
+// must read as a passive source both ways it is read: by the shell gate's reader
+// (the list, and its refusal of userinfo, escapes and other ports) and by the
+// parser the HTTP tool sends with. The method must be GET or HEAD and the
+// request must carry no body: a write to such a source can make it fetch a URL
+// on the scan's behalf. It must carry no header that names a host either: the
+// tool sends a request to the host in its URL whatever such a header says, and
+// this keeps the allowance from depending on that.
+func passiveSourceRead(method, dest, body, headers string) (string, bool) {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case "", "GET", "HEAD":
+	default:
+		return "", false
+	}
+	if strings.TrimSpace(body) != "" || strings.Contains(strings.ToLower(headers), "host") {
+		return "", false
+	}
+	host, ok := shellgate.PassiveSource(dest)
+	if !ok {
+		return "", false
+	}
+	u, err := url.Parse(dest)
+	if err != nil || u.User != nil || !strings.EqualFold(u.Hostname(), host) {
+		return "", false
+	}
+	return host, true
+}
+
 // readHTTPRequest reads http_request: the url argument, with the https:// the
 // tool adds when the argument has no scheme.
 func readHTTPRequest(_ *Agent, args map[string]string) requestRead {
@@ -152,7 +197,11 @@ func readHTTPRequest(_ *Agent, args map[string]string) requestRead {
 	if method == "" {
 		method = "GET"
 	}
-	return requestRead{call: httpCall(dest), summary: method + " " + dest}
+	call := httpCall(dest)
+	if call.Unreadable == "" {
+		call.PassiveSource, _ = passiveSourceRead(method, dest, args["body"], args["headers"])
+	}
+	return requestRead{call: call, summary: method + " " + dest}
 }
 
 // readSendRequest reads send_request, which sends its url argument as written.
@@ -309,7 +358,7 @@ func readFileEdit(a *Agent, args map[string]string) requestRead {
 					Kind:         enforce.RequestFileID,
 					Destinations: []string{p},
 					Forbidden: "it writes " + p + ", a client configuration or shell start-up file, which can redirect a later command's traffic or run code. " +
-						"A scan that is not passive does not write such a file, whatever its engagement says; pass the options on the command line instead",
+						"A scan does not write such a file, in any mode and whatever its engagement says; pass the options on the command line instead",
 				},
 				summary: "str_replace_editor " + cmd + " " + p,
 			}
@@ -375,10 +424,11 @@ type requestJudgment struct {
 	verdict enforce.RequestVerdict
 }
 
-// requestGateOn reports whether the gate judges this agent's requests now:
-// armed, and the scan not floored at passive.
+// requestGateOn reports whether the gate judges this agent's requests now: a
+// specialist scan, held to its authorization, or any scan floored at passive,
+// held to the passive floor (shellGateOn).
 func (a *Agent) requestGateOn() bool {
-	return a != nil && a.shellGateArmed() && !a.shellGatePassiveNow()
+	return a.shellGateOn()
 }
 
 // judgeRequestCall judges one call of a request tool. It returns nil for a tool
@@ -404,7 +454,7 @@ func (a *Agent) judgeRequestCall(toolName string, toolArgs map[string]string) *r
 // shouldBlockForRequestReach is the guard in the tool-block chain.
 func (a *Agent) shouldBlockForRequestReach(toolName string, toolArgs map[string]string) (bool, string) {
 	if j := a.judgeRequestCall(toolName, toolArgs); j != nil && !j.verdict.Allowed {
-		return true, j.verdict.Reason + requestGateNote
+		return true, j.verdict.Reason + a.requestNote()
 	}
 	return false, ""
 }
@@ -478,20 +528,27 @@ func (a *Agent) gateRawRequest(req httpclient.RawRequest) error {
 	v := enf.JudgeRequest(call)
 	enf.AuditRequest(call, method+" "+dest, a.requestContextID(), v)
 	if !v.Allowed {
-		return fmt.Errorf("%s%s%s", requestGateBlockPrefix, v.Reason, requestGateNote)
+		return fmt.Errorf("%s%s%s", requestGateBlockPrefix, v.Reason, a.requestNote())
 	}
 	return nil
 }
 
 // gateRedirectHop holds a redirect hop of http_request or send_request to the
 // engagement scope: a redirect must not reach what a direct request is refused.
-// A refused hop is audited; a followed one is part of the call already recorded.
+// In a passive scan the hop must itself be a passive source, so a lookup cannot
+// be bounced to the target. A refused hop is audited; a followed one is part of
+// the call already recorded.
 func (a *Agent) gateRedirectHop(rawURL string) error {
 	if !a.requestGateOn() {
 		return nil
 	}
 	call := httpCall(rawURL)
 	call.Tool = "http_redirect"
+	if call.Unreadable == "" {
+		// A hop is followed with the method of a read: the passive floor let the
+		// first request through only as a GET or HEAD without a body.
+		call.PassiveSource, _ = passiveSourceRead("GET", rawURL, "", "")
+	}
 	enf := a.shellGateEnforcement()
 	v := enf.JudgeRequest(call)
 	if v.Allowed {
@@ -540,6 +597,9 @@ func (a *Agent) checkBrowserDestination(destination string) error {
 	}
 	if a.browserRefused.first(destination) {
 		enf.AuditRequest(call, "browser connection to "+destination, a.requestContextID(), v)
+	}
+	if a.shellGatePassiveNow() {
+		return fmt.Errorf("the scan is passive-only, so its browser connects to nothing: %s was not reached.", destination)
 	}
 	return fmt.Errorf("the scan's authorization does not cover %s: it is outside the engagement scope, or the scan has no authorized engagement.", destination)
 }

@@ -26,6 +26,10 @@ import (
 // Like the shell gate it does not classify a request by what it does to the
 // target: a request that changes state needs no operator approval here. That is
 // the typed layer's job. See the hand-over note.
+//
+// A passive scan is held to the passive floor here too, with or without an
+// engagement: every request is refused except a read (GET or HEAD, no body) of
+// one of the fixed passive-recon sources, the same list the shell gate reads.
 
 // Audit identifiers of a request call (capability.AuditRecord.Capability).
 const (
@@ -50,6 +54,12 @@ type RequestCall struct {
 	// Forbidden, when set, says why the call is refused under any engagement
 	// (a write to a client configuration file).
 	Forbidden string
+	// PassiveSource, when set, names the fixed passive-recon source the call
+	// reads: a GET or HEAD without a body whose only destination is that
+	// source. Such a call sends nothing to the scan target, so a passive scan
+	// lets it run. It changes nothing for a scan that is not passive, where
+	// every request needs the engagement.
+	PassiveSource string
 }
 
 // RequestVerdict is the decision on one request call.
@@ -61,7 +71,8 @@ type RequestVerdict struct {
 	// Target is the destination the verdict turned on: the first one refused, or
 	// the first one allowed.
 	Target string
-	// Mode is the audit mode: "active", or "unreadable" when the destination
+	// Mode is the audit mode: "active", "passive" for a lookup of a passive
+	// source that a passive scan let run, or "unreadable" when the destination
 	// could not be read.
 	Mode string
 
@@ -84,7 +95,7 @@ func (e *Enforcement) JudgeRequest(c RequestCall) RequestVerdict {
 	case c.Unreadable != "":
 		v.Mode = "unreadable"
 		v.Reason = c.Tool + " is refused: " + c.Unreadable +
-			". A scan that is not passive only sends requests whose destination can be read from the call, whatever its engagement says"
+			". A request is only sent when its destination can be read from the call, in any mode and whatever its engagement says"
 		return v
 	}
 
@@ -93,8 +104,18 @@ func (e *Enforcement) JudgeRequest(c RequestCall) RequestVerdict {
 		reach = "reaches " + strings.Join(c.Destinations, ", ")
 	}
 	if e.Passive != nil && e.Passive() {
+		// The passive floor. It needs no engagement and none lifts it: the one
+		// request that runs is a read of a fixed passive source, which sends
+		// nothing to the scan target.
+		if c.PassiveSource != "" {
+			v.Allowed = true
+			v.Mode = "passive"
+			v.detail = "passive lookup of " + c.PassiveSource + "; no engagement is needed"
+			return v
+		}
 		v.Reason = "passive-only scan: " + c.Tool + " " + reach + ", so it is not run. " +
-			"Passive lookups (web_search, public datasets) still run; launch the scan in an active, approval or attended mode, with an authorization, to reach a target"
+			"web_search and a GET through http_request to one of the fixed passive sources (certificate transparency, web archives, passive DNS, search engines) still run; " +
+			"launch the scan in an active, approval or attended mode, with an authorization, to reach a target"
 		return v
 	}
 	if eng := e.Engagement; eng != nil && strings.EqualFold(strings.TrimSpace(eng.Mode), "passive") {

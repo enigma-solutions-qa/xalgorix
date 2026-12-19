@@ -22,8 +22,9 @@ import (
 )
 
 // These tests hold the free-form shell of a specialist scan that is not passive
-// to the same authorization a typed capability gets. Every target is a
-// non-resolvable ".invalid" name with DNS stubbed, and what is judged is never
+// to the same authorization a typed capability gets, and the shell of every
+// passive scan to the passive floor. Every target is a non-resolvable ".invalid"
+// name or a documentation address, with DNS stubbed, and what is judged is never
 // executed: the guard chain is called directly, and where a command does run
 // (batch_exec, the agent loop) it is local file processing or a refused command
 // that leaves a marker only if it ran.
@@ -274,45 +275,121 @@ func TestShellGateEngagementThatDoesNotAuthorizeRefuses(t *testing.T) {
 	}
 }
 
-// A passive scan keeps the passive floor it has always had: the gate steps aside
-// (it neither widens nor replaces it), so active recon is still refused by the
-// legacy guard and the passive lookups still run.
-func TestShellGatePassiveScanKeepsItsOwnFloor(t *testing.T) {
-	sink := &enforce.MemorySink{}
-	eng := authzEngagement(t, "eng-p", "lab.invalid")
-	a := shellGateAgent(t, "passive", &enforce.Enforcement{Engagement: eng, Audit: sink})
+// A passive scan is held to the passive floor by the gate itself, with or
+// without an engagement. A command that would send traffic is refused however it
+// names the target, and so is all Python; local file processing and the fixed
+// passive lookups run; every refusal and every lookup is one audit record.
+//
+// The gate used to step aside here and leave the scan to the older activity
+// policy, which matches tool names and the target's host name in the call's
+// text. A command with neither went through. The second and third cases below
+// are of that kind.
+func TestShellGateHoldsAPassiveScanToThePassiveFloor(t *testing.T) {
+	for name, eng := range map[string]*engagement.Engagement{
+		"no engagement":            nil,
+		"an authorized engagement": authzEngagement(t, "eng-p", "lab.invalid"),
+	} {
+		sink := &enforce.MemorySink{}
+		a := shellGateAgent(t, "passive", &enforce.Enforcement{ScanID: "scan-p", Engagement: eng, Audit: sink})
+		a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
+
+		refused := []struct {
+			tool string
+			args map[string]string
+			want string
+		}{
+			{"terminal_execute", shellArgs("nmap -sT lab.invalid"), "would send traffic"},
+			{"terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/rest/products"), "would send traffic"},
+			{"terminal_execute", shellArgs("./probe.sh"), "would send traffic"},
+			{"python_action", map[string]string{"code": "import json\nprint(len(json.load(open('crt.json'))))"}, "cannot be shown to stay off the network"},
+			{"python_action", map[string]string{"code": "import urllib.request\nurllib.request.urlopen('http://203.0.113.9:3000/')"}, "would send traffic"},
+		}
+		for _, c := range refused {
+			reason, blocked := runGate(a, c.tool, c.args)
+			if !blocked || !strings.HasPrefix(reason, shellGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") ||
+				!strings.Contains(reason, c.want) || !strings.Contains(reason, "fixed policy") {
+				t.Errorf("%s, %s %v: blocked=%v reason=%q", name, c.tool, c.args, blocked, reason)
+			}
+		}
+
+		local := []string{
+			"sort -u subs.txt | wc -l",
+			"jq -r '.[].name_value' crt.json | sort -u > names.txt",
+			"grep -c lab.invalid subs.txt",
+		}
+		lookups := []string{
+			"curl -s 'https://crt.sh/?q=%25.lab.invalid&output=json'",
+			"subfinder -d lab.invalid -silent",
+		}
+		for _, c := range append(append([]string{}, local...), lookups...) {
+			if reason, blocked := runGate(a, "terminal_execute", shellArgs(c)); blocked {
+				t.Errorf("%s: %q must still run in a passive scan: %s", name, c, reason)
+			}
+		}
+
+		recs := shellRecords(sink)
+		if want := len(refused) + len(lookups); len(recs) != want {
+			t.Fatalf("%s: audit records = %d, want %d (one per refusal and per lookup, none for local work): %+v", name, len(recs), want, recs)
+		}
+		for i, r := range recs[:len(refused)] {
+			if r.Action != "refuse" || r.Status != "refused" || r.Executed || r.ScanID != "scan-p" || r.ContextID != a.scanCtx.ID ||
+				!strings.Contains(r.Reason, "passive-only scan") {
+				t.Errorf("%s: refusal record %d: %+v", name, i, r)
+			}
+		}
+		if recs[1].Target != "http://203.0.113.9:3000/rest/products" || len(recs[1].Argv) != 1 ||
+			recs[1].Argv[0] != "curl -s http://203.0.113.9:3000/rest/products" {
+			t.Errorf("%s: the refusal does not record what was asked and where it was aimed: %+v", name, recs[1])
+		}
+		for i, r := range recs[len(refused):] {
+			if r.Action != "allow" || !r.Executed || r.Mode != "passive" || !strings.Contains(r.Reason, "no engagement is needed") {
+				t.Errorf("%s: lookup record %d: %+v", name, i, r)
+			}
+		}
+	}
+}
+
+// The older activity policy still runs after the gate, so a passive scan must
+// pass both. whois of the target is a passive lookup to the gate; the older
+// policy refuses it because the command names the target, as it did before.
+func TestShellGateLeavesTheOlderPassivePolicyInPlace(t *testing.T) {
+	a := shellGateAgent(t, "passive", &enforce.Enforcement{Audit: &enforce.MemorySink{}})
 	a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
 
-	if blocked, _ := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap lab.invalid")); blocked {
-		t.Fatal("the shell gate must not judge a passive scan")
+	if blocked, why := a.shouldBlockForShellReach("terminal_execute", shellArgs("whois lab.invalid")); blocked {
+		t.Fatalf("the gate reads whois as a passive lookup: %s", why)
 	}
-	reason, blocked := a.guardToolCall("terminal_execute", shellArgs("nmap -sT lab.invalid"))
-	if !blocked || strings.HasPrefix(reason, shellGateBlockPrefix) {
-		t.Fatalf("active recon in a passive scan must still be refused, by the legacy floor: blocked=%v reason=%q", blocked, reason)
-	}
-	if reason, blocked := a.guardToolCall("terminal_execute", shellArgs("curl -s 'https://crt.sh/?q=%25.lab.invalid&output=json'")); blocked {
-		t.Fatalf("passive recon through the shell must keep working: %s", reason)
-	}
-	if recs := shellRecords(sink); len(recs) != 0 {
-		t.Fatalf("the gate wrote audit records for a passive scan: %+v", recs)
+	reason, blocked := a.guardToolCall("terminal_execute", shellArgs("whois lab.invalid"))
+	if !blocked || !strings.HasPrefix(reason, "⛔ ACTIVITY POLICY BLOCKED TOOL — ") {
+		t.Fatalf("the older passive policy no longer has its say: blocked=%v reason=%q", blocked, reason)
 	}
 }
 
 // The activity policy is applied after construction: a scan that turns passive
-// later stops being judged by the gate, one that was passive and is not, starts.
+// later is held to the passive floor from then on, and one that stops being
+// passive is held to its authorization again.
 func TestShellGateFollowsTheLiveActivityPolicy(t *testing.T) {
-	a := shellGateAgent(t, "active", &enforce.Enforcement{})
-	if blocked, _ := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap lab.invalid")); !blocked {
-		t.Fatal("an active scan with no engagement must be judged")
+	a := shellGateAgent(t, "active", &enforce.Enforcement{Engagement: authzEngagement(t, "eng-live", "lab.invalid")})
+	if blocked, why := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap lab.invalid")); blocked {
+		t.Fatalf("an authorized active scan reaches its target: %s", why)
 	}
 	a.SetActivityPolicy("passive", "passive", nil)
-	if blocked, _ := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap lab.invalid")); blocked {
-		t.Fatal("a scan floored to passive after construction is left to the passive floor")
+	if blocked, why := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap lab.invalid")); !blocked || !strings.Contains(why, "passive-only scan") {
+		t.Fatalf("a scan floored to passive after construction must be held to the passive floor: blocked=%v why=%q", blocked, why)
+	}
+	a.SetActivityPolicy("active", "active", nil)
+	if blocked, why := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap lab.invalid")); blocked {
+		t.Fatalf("back in an active mode the engagement decides again: %s", why)
+	}
+	if blocked, why := a.shouldBlockForShellReach("terminal_execute", shellArgs("nmap elsewhere.invalid")); !blocked || !strings.Contains(why, "outside the authorized scope") {
+		t.Fatalf("back in an active mode the scope is enforced: blocked=%v why=%q", blocked, why)
 	}
 }
 
 // Only a specialist scan (or an agent one delegated to) carries the
-// authorization context the gate judges against; any other scan is not under it.
+// authorization context the gate judges against; a scan with no specialist that
+// is not passive is not under it. A passive scan needs no such context: it is
+// held to the passive floor with or without a specialist.
 func TestShellGateIsArmedOnlyForSpecialistScans(t *testing.T) {
 	plain := newBatchExecAgent(t, false)
 	if blocked, _ := plain.shouldBlockForShellReach("terminal_execute", shellArgs("nmap victim.invalid")); blocked {
@@ -334,6 +411,62 @@ func TestShellGateIsArmedOnlyForSpecialistScans(t *testing.T) {
 		if blocked, _ := armed.shouldBlockForShellReach(tool, map[string]string{"command": "nmap victim.invalid", "url": "http://victim.invalid/"}); blocked {
 			t.Errorf("%s was judged by the shell gate", tool)
 		}
+	}
+}
+
+// A passive scan with no specialist selected is under the passive floor all the
+// same. It is not armed (nothing is authorized or scope-checked), and the audit
+// context the web layer attaches to every scan records what the floor refuses.
+func TestShellGatePassiveFloorCoversAScanWithNoSpecialist(t *testing.T) {
+	noDNS(t)
+	sink := &enforce.MemorySink{}
+	a := newBatchExecAgent(t, false)
+	a.targets = nil
+	WithEnforcement(&enforce.Enforcement{ScanID: "scan-ns", Audit: sink})(a)
+	if a.shellGateArmed() {
+		t.Fatal("an audit context alone must not arm a scan with no specialist")
+	}
+	if blocked, _ := a.shouldBlockForShellReach("terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/")); blocked {
+		t.Fatal("a scan with no specialist that is not passive is not under the gate")
+	}
+
+	a.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
+	for _, c := range []struct {
+		tool string
+		args map[string]string
+	}{
+		{"terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/")},
+		{"terminal_execute", shellArgs("./probe.sh")},
+		{"python_action", map[string]string{"code": "import urllib.request\nurllib.request.urlopen('http://203.0.113.9:3000/')"}},
+	} {
+		reason, blocked := runGate(a, c.tool, c.args)
+		if !blocked || !strings.HasPrefix(reason, shellGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") {
+			t.Errorf("%s %v: blocked=%v reason=%q", c.tool, c.args, blocked, reason)
+		}
+	}
+	for _, c := range []string{"sort -u subs.txt | wc -l", "curl -s 'https://crt.sh/?q=%25.lab.invalid&output=json'"} {
+		if reason, blocked := runGate(a, "terminal_execute", shellArgs(c)); blocked {
+			t.Errorf("%q must still run: %s", c, reason)
+		}
+	}
+	recs := shellRecords(sink)
+	if len(recs) != 4 {
+		t.Fatalf("audit records = %d, want 3 refusals and 1 lookup: %+v", len(recs), recs)
+	}
+	for i, r := range recs {
+		wantRefusal := i < 3
+		if (r.Action == "refuse") != wantRefusal || r.Executed == wantRefusal || r.ScanID != "scan-ns" || r.EngagementID != "" {
+			t.Errorf("record %d: %+v", i, r)
+		}
+	}
+
+	// With no audit context at all (a scan not launched through the web layer)
+	// the floor still refuses; there is only nowhere to record it.
+	bare := newBatchExecAgent(t, false)
+	bare.targets = nil
+	bare.SetActivityPolicy("passive", "passive", nil)
+	if reason, blocked := runGate(bare, "terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/")); !blocked || !strings.HasPrefix(reason, shellGateBlockPrefix) {
+		t.Fatalf("no audit context: blocked=%v reason=%q", blocked, reason)
 	}
 }
 
@@ -371,10 +504,16 @@ func TestShellGateIsInheritedByDelegatedAgents(t *testing.T) {
 		t.Fatal("the shell gate wrote its per-agent seams into the shared Enforcement")
 	}
 
-	// The parent's passive floor reaches the child live.
+	// The parent's passive floor reaches the child live: from then on the child
+	// is refused even what the engagement covers.
 	parent.SetActivityPolicy("passive", "passive", nil)
-	if blocked, _ := child.shouldBlockForShellReach("terminal_execute", shellArgs("nmap elsewhere.invalid")); blocked {
-		t.Fatal("a child of a scan that became passive is left to the passive floor")
+	for _, target := range []string{"elsewhere.invalid", "lab.invalid"} {
+		if blocked, why := child.shouldBlockForShellReach("terminal_execute", shellArgs("nmap "+target)); !blocked || !strings.Contains(why, "passive-only scan") {
+			t.Fatalf("a child of a scan that became passive, nmap %s: blocked=%v why=%q", target, blocked, why)
+		}
+	}
+	if blocked, why := child.shouldBlockForShellReach("terminal_execute", shellArgs("sort -u subs.txt")); blocked {
+		t.Fatalf("the child's local work: %s", why)
 	}
 
 	// A parent with no authorization hands its child the same fail-closed gate.
@@ -386,12 +525,65 @@ func TestShellGateIsInheritedByDelegatedAgents(t *testing.T) {
 		t.Fatalf("child of an unauthorized scan: blocked=%v reason=%q", blocked, reason)
 	}
 
-	// A parent that is not under the gate hands nothing on.
+	// A parent that is not under the gate arms nothing.
 	orphan := newBatchExecAgent(t, false)
 	other := newBatchExecAgent(t, false)
+	other.targets = nil
 	orphan.inheritShellGate(other)
 	if other.shellGateArmed() {
 		t.Fatal("an unarmed parent armed its child")
+	}
+	if blocked, _ := other.shouldBlockForShellReach("terminal_execute", shellArgs("nmap victim.invalid")); blocked {
+		t.Fatal("the child of a scan with no specialist that is not passive is not under the gate")
+	}
+}
+
+// A passive scan with no specialist hands its delegated agents the passive floor
+// and its audit trail, without arming them: by the activity policy a child is
+// given when it is made, and live if the scan turns passive afterwards.
+func TestShellGatePassiveFloorIsInheritedWithoutASpecialist(t *testing.T) {
+	noDNS(t)
+	sink := &enforce.MemorySink{}
+	parent := newBatchExecAgent(t, false)
+	parent.targets = nil
+	WithEnforcement(&enforce.Enforcement{ScanID: "scan-nsc", Audit: sink})(parent)
+
+	// What the agent does when it delegates (agent.go): policy, then the gate.
+	delegate := func() *Agent {
+		child := newBatchExecAgent(t, false)
+		child.targets = nil
+		child.SetActivityPolicy(parent.reconMode, parent.scanIntensity, parent.activityHosts)
+		parent.inheritShellGate(child)
+		return child
+	}
+
+	early := delegate() // made while the scan is not passive
+	if blocked, _ := early.shouldBlockForShellReach("terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/")); blocked {
+		t.Fatal("the child of a scan that is not passive and has no specialist is not under the gate")
+	}
+
+	parent.SetActivityPolicy("passive", "passive", []string{"lab.invalid"})
+	late := delegate() // made after
+	for name, child := range map[string]*Agent{"made before the scan turned passive": early, "made after": late} {
+		if child.shellGateArmed() {
+			t.Fatalf("%s: the passive floor must not arm the child", name)
+		}
+		reason, blocked := runGate(child, "terminal_execute", shellArgs("curl -s http://203.0.113.9:3000/"))
+		if !blocked || !strings.HasPrefix(reason, shellGateBlockPrefix) || !strings.Contains(reason, "passive-only scan") {
+			t.Errorf("%s: blocked=%v reason=%q", name, blocked, reason)
+		}
+		if reason, blocked := runGate(child, "terminal_execute", shellArgs("sort -u subs.txt")); blocked {
+			t.Errorf("%s: local work was refused: %s", name, reason)
+		}
+	}
+	recs := shellRecords(sink)
+	if len(recs) != 2 {
+		t.Fatalf("each child's refusal goes to the scan's audit trail: got %d: %+v", len(recs), recs)
+	}
+	for _, r := range recs {
+		if r.Action != "refuse" || r.Executed || r.ScanID != "scan-nsc" {
+			t.Errorf("child refusal record: %+v", r)
+		}
 	}
 }
 
