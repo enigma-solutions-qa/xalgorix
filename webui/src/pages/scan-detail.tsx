@@ -15,8 +15,10 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
+import { stoppedForAuthorization } from "@/lib/authorization";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -96,6 +98,7 @@ import type { SubScanSummary, VulnSummary, WSEvent } from "@/types/api";
 
 export default function ScanDetailPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const { scanId } = useParams<{ scanId: string }>();
   const id = scanId ?? "";
@@ -331,11 +334,13 @@ export default function ScanDetailPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
-                  "Permanently delete this scan and all its events?",
-                )
+                await confirm({
+                  title: "Permanently delete this scan and all its events?",
+                  destructive: true,
+                  confirmLabel: "Delete",
+                })
               ) {
                 del.mutate(scan.id, {
                   onSuccess: () => {
@@ -350,6 +355,18 @@ export default function ScanDetailPage() {
           </Button>
         </div>
       </header>
+
+      {stoppedForAuthorization(scan) && (
+        <div
+          role="note"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+        >
+          <p className="font-medium">{t("scanDetail.stop.authorizationRequired.title")}</p>
+          <p className="mt-1 text-xs text-muted-foreground text-pretty">
+            {t("scanDetail.stop.authorizationRequired.body")}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -757,6 +774,7 @@ function FindingsTab({
   scanId: string;
 }) {
   const del = useDeleteVuln();
+  const confirm = useConfirm();
   const [selected, setSelected] = useState<VulnSummary | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const sorted = useMemo(
@@ -814,7 +832,8 @@ function FindingsTab({
       unique.size === 1
         ? "Permanently delete this finding?"
         : `Permanently delete ${unique.size} selected findings?`;
-    if (!window.confirm(label)) return;
+    if (!(await confirm({ title: label, destructive: true, confirmLabel: "Delete" })))
+      return;
     for (const identity of unique.values()) {
       await del.mutateAsync(identity);
     }
@@ -930,7 +949,7 @@ function FindingsTab({
                     </div>
                   </CardContent>
                 </button>
-                <FindExploitsButton findingId={f.id} findingTitle={f.title} />
+                <FindExploitsButton findingId={f.id} findingTitle={f.title} scanId={scanId} />
                 <FindingRowMenu
                   finding={f}
                   scanId={scanId}

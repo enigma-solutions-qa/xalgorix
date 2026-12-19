@@ -1,6 +1,8 @@
 // Types mirror Go structs in internal/web/server.go.
 // These are inferred from the actual backend, not invented.
 
+import type { ScanAuthorization } from "@/lib/authorization";
+
 export interface VulnSummary {
   id: string;
   source_scan_id?: string;
@@ -371,8 +373,11 @@ export interface ScanRequest {
   // A–S specialist disciplines for this scan (ids "A".."S" or slugs). When
   // non-empty the backend validates + uses them (manual/multi); when empty it
   // auto-classifies instruction+target. specialist_mode is the execution mode
-  // applied to all selected profiles — only "passive" is a hard backend floor,
-  // the others are agent-guided; empty = each profile's own default. Mirrors
+  // applied to all selected profiles; empty = each profile's own default.
+  // "passive" is a hard floor. In active/approval/attended a specialist scan's
+  // typed capabilities, shell commands, HTTP requests and browser reach the
+  // target solely under a recorded `authorization` with the target in scope
+  // (typed capabilities that change it also wait for an operator approval). Mirrors
   // ScanRequest.Specialists/SpecialistMode, already wired into scan execution.
   specialists?: string[];
   specialist_mode?: SpecialistExecutionMode | "";
@@ -389,6 +394,65 @@ export interface ScanRequest {
   bluetooth_device?: string;
   bluetooth_device_owned?: boolean;
   bluetooth_pairing_approved?: boolean;
+  // The recorded authorization for this scan: who authorized it and the ticket /
+  // rules-of-engagement / written approval behind it. The server persists an
+  // active engagement scoped to exactly the targets above and binds the scan to
+  // it; without one a specialist scan still runs, but every typed capability
+  // that is not purely passive and read-only, every shell command that can reach
+  // a target, and every HTTP request and browser call is refused at execution.
+  // Not accepted with save_only (400): a saved scan carries none. Its optional
+  // page_hosts are hosts the scan's browser may load from when a page asks for
+  // them; they are not targets, and no tool may be aimed at one. Mirrors
+  // ScanRequest.Authorization.
+  authorization?: ScanAuthorization;
+}
+
+// ---------------------------------------------------------------------------
+// Operator approvals (GET /api/approvals, POST /api/approvals/decide)
+//
+// Mirror internal/approval.Request. A capability the gate holds for approval
+// (mutating, or an approval-mode one) queues one of these; only an interactive
+// dashboard session can list or decide them. An approval covers exactly one
+// (engagement, capability, target) and a decision cannot be flipped (409).
+
+export type ApprovalState = "pending" | "approved" | "denied" | "expired";
+
+export interface ApprovalRequest {
+  id: string;
+  engagement_id: string;
+  capability_id: string;
+  tool_name?: string;
+  target: string;
+  effect?: string; // the capability's effect class, e.g. "mutating"
+  reason?: string; // why approval is required
+  state: ApprovalState;
+  requested_at: string;
+  decided_at?: string;
+  decided_by?: string;
+  note?: string;
+  // Set for a held call that is not a typed capability (internal/enforce,
+  // effect.go): a request tool, the scan's browser or a shell command. `target`
+  // is then the approval's whole reach, written out.
+  kind?: string; // "request" | "browser" | "shell"
+  method?: string; // HTTP method, browser action group, or program ("curl POST")
+  destination?: string; // host:port the approval covers; absent when the call names none
+  detail?: string; // the call that asked, secrets masked
+}
+
+// `pending` is null (not []) when nothing is waiting: Go marshals a nil slice.
+export interface ApprovalsResponse {
+  pending: ApprovalRequest[] | null;
+}
+
+export interface ApprovalDecisionRequest {
+  id: string;
+  approve: boolean;
+  note?: string;
+}
+
+export interface ApprovalDecisionResponse {
+  status: "approved" | "denied";
+  id: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -424,10 +488,16 @@ export interface WirelessInventory {
 // the embedded internal/specialist catalog already used by scans.
 // ---------------------------------------------------------------------------
 
-// SpecialistExecutionMode is an operator-selectable execution posture. Only
-// "passive" is a hard backend floor (agent.WithSpecialists forces passive scan
-// intensity); "active"/"approval"/"attended" are surfaced in the agent prompt
-// but NOT guard-enforced — present them as agent-guided, not hard controls.
+// SpecialistExecutionMode is an operator-selectable execution posture. "passive"
+// is a hard backend floor (agent.WithSpecialists forces passive scan intensity).
+// In "active"/"approval"/"attended" three backend gates hold a specialist scan's
+// typed capabilities, shell commands, and HTTP requests and browser to a recorded
+// authorization with the target in scope. Typed capabilities that change the
+// target also need an operator approval, intrusive ones attended mode. The shell
+// and request gates read the command or URL text (not a sandbox) and hold nothing
+// for approval, and a scan with no specialist is under none of them — so never
+// present these modes as fully hard-enforced. The `enforced` flag from
+// /api/specialists is true only for passive and is unchanged on purpose.
 export type SpecialistExecutionMode = "passive" | "active" | "approval" | "attended";
 
 export interface SpecialistExecutionModeOption {

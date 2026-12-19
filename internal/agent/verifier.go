@@ -60,6 +60,8 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 	vreg.SetScanContextID(a.scanCtx.ID)
 	vreg.SetRequestGuard(a.checkHTTPHop)
 	vreg.SetDialGuard(a.checkDialAddr)
+	vreg.SetDestinationGuard(a.checkBrowserDestination)
+	vreg.SetDocumentGuard(a.checkToolDocument)
 	terminal.Register(vreg)
 	httpclient.Register(vreg)
 	browser.Register(vreg)
@@ -125,20 +127,26 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 			return reporting.VerificationVerdict{Inconclusive: true, Reason: "verification exceeded time budget"}
 		}
 
+		callStart := time.Now()
 		resp, usage, err := a.client.ChatWithUsage(msgs)
-		a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, 0)
+		a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, 0, time.Since(callStart))
 		if err != nil {
 			// One retry is enough for a transient transport failure. More retries
 			// multiply provider usage while the main scan is already blocked on
 			// report_vulnerability.
 			for retry := 0; retry < 1 && err != nil; retry++ {
 				time.Sleep(500 * time.Millisecond)
+				callStart = time.Now()
 				resp, usage, err = a.client.ChatWithUsage(msgs)
-				a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, retry+1)
+				a.recordTokenAttribution(usage, msgs, turn, scanctx.CategoryVerifier, retry+1, time.Since(callStart))
 			}
 			if err != nil {
 				return reporting.VerificationVerdict{Inconclusive: true, Reason: "verifier LLM error: " + err.Error()}
 			}
+		}
+
+		if cut := a.observeVerifierUsage(msgs, usage); cut != nil {
+			return reporting.VerificationVerdict{Inconclusive: true, Reason: cut.Error()}
 		}
 
 		clean := stripThink(resp)
@@ -187,8 +195,9 @@ func (a *Agent) verifyFinding(req reporting.VerificationRequest) reporting.Verif
 		// real findings), make the verifier commit to a verdict from what it has
 		// already observed. No tools — decision only.
 		msgs = append(msgs, llm.Message{Role: "user", Content: "Your re-testing budget is exhausted — do NOT run any more tools. Based ONLY on what you have already observed, call submit_verdict NOW: 'confirmed' if you reproduced real impact, 'rejected' only if you positively DISPROVED it, otherwise 'inconclusive'."})
-		if resp, usage, err := a.client.ChatWithUsage(msgs); err == nil {
-			a.recordTokenAttribution(usage, msgs, verifierMaxTurns, scanctx.CategoryVerifier, 0)
+		callStart := time.Now()
+		if resp, usage, err := a.client.ChatWithUsage(msgs); err == nil && a.observeVerifierUsage(msgs, usage) == nil {
+			a.recordTokenAttribution(usage, msgs, verifierMaxTurns, scanctx.CategoryVerifier, 0, time.Since(callStart))
 			for _, tc := range llm.ParseToolCalls(stripThink(resp)) {
 				if tc.Name == "submit_verdict" {
 					_, _ = vreg.Execute(tc.Name, tc.Args)
@@ -242,10 +251,32 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 			"\nIf the finding depends on it, it is outside this scan — submit an 'inconclusive' verdict."}
 	}
 
+	// The free-form shell reaches a target without any of the guards above, so
+	// the verifier's shell is held to the same gate as the main agent's: the
+	// scan's authorization, or the passive floor when the scan is passive (the
+	// verifier never consults the older activity policy, so the gate is the only
+	// thing that keeps a passive scan's re-tests off the target). A refusal is
+	// an Error, not Output, so it never counts as an independent re-test.
+	if reason, blocked := a.guardShellOnly(name, args); blocked {
+		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
+	}
+	// The request tools are the third way to a target, held to the same
+	// authorization (request_gate.go), with the refusal an Error for the same
+	// reason.
+	if reason, blocked := a.guardRequestOnly(name, args); blocked {
+		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested here — submit an 'inconclusive' verdict."}
+	}
+	// A re-test that changes state on the target is held for an operator like
+	// the main agent's (effect_hold.go). It is an Error for the same reason.
+	if reason, blocked := a.guardEffectOnly(name, args); blocked {
+		return tools.Result{Error: reason + "\nIf the finding depends on it, it cannot be re-tested until an operator approves it — submit an 'inconclusive' verdict."}
+	}
+
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return tools.Result{Error: "[verifier deadline reached]"}
 	}
+	a.releaseShellCall(name, args)
 	resultCh := make(chan tools.Result, 1)
 	go func() {
 		defer func() {
@@ -270,6 +301,11 @@ func (a *Agent) execVerifierToolGuarded(vreg *tools.Registry, name string, args 
 	select {
 	case res := <-resultCh:
 		a.touchActivity()
+		// As in the dispatch loop: a request the effect hold kept back is said
+		// in the result, whatever the tool did with its error.
+		if held := a.takeHoldNotes(); held != "" {
+			res.Output = strings.TrimSpace(res.Output + "\n\n" + held)
+		}
 		return res
 	case <-timer.C:
 		return tools.Result{Error: fmt.Sprintf("[verifier tool %q TIMEOUT after %s]", name, timeout)}

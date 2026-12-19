@@ -9,6 +9,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useConfirm } from "@/components/ui/confirm";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -1474,6 +1475,17 @@ export default function SettingsPage() {
   );
 }
 
+// resolveModel maps a configured model name onto a discovered one, tolerating
+// Ollama's implicit ":latest" tag. Returns "" when nothing matches.
+function resolveModel(models: string[], value: string): string {
+  if (!value) return "";
+  if (models.includes(value)) return value;
+  const alt = value.endsWith(":latest")
+    ? value.slice(0, -":latest".length)
+    : `${value}:latest`;
+  return models.includes(alt) ? alt : "";
+}
+
 function CatalogModelField({
   provider,
   value,
@@ -1504,9 +1516,8 @@ function CatalogModelField({
         {
           onSuccess: (result) => {
             setDiscoveredModels(result.models);
-            if (result.models.length > 0 && !result.models.includes(value)) {
-              onChange(result.models[0]);
-            }
+            const match = resolveModel(result.models, value);
+            if (match && match !== value) onChange(match);
           },
         },
       );
@@ -1520,9 +1531,13 @@ function CatalogModelField({
     label: model,
     value: model,
   }));
-  const selected = options.some((option) => option.value === value)
-    ? value
-    : options[0]?.value;
+  // Never silently substitute: a configured model that discovery does not
+  // list stays selectable as an explicit option.
+  const resolved = resolveModel(models, value);
+  if (value && !resolved) {
+    options.unshift({ label: `${value} (configured)`, value });
+  }
+  const selected = resolved || value || options[0]?.value;
 
   return (
     <div className="space-y-2">
@@ -1593,9 +1608,8 @@ function CatalogModelField({
                   onSuccess: (result) => {
                     setDiscoveredModels(result.models);
                     setManualEntry(false);
-                    if (result.models.length > 0 && !result.models.includes(value)) {
-                      onChange(result.models[0]);
-                    }
+                    const match = resolveModel(result.models, value);
+                    if (match && match !== value) onChange(match);
                   },
                 },
               );
@@ -1860,6 +1874,7 @@ function BackupMigrationCard({
   onRestartRequired: (required: boolean) => void;
 }) {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const importSettings = useImportSettings();
   const fileRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -1896,7 +1911,14 @@ function BackupMigrationCard({
         `${backup.profiles?.length ?? 0} profiles`,
         `${backup.llm_keys?.length ?? 0} provider keys`,
       ].join(", ");
-      if (!window.confirm(`${t("settings.backup.confirm")}\n${counts}`)) return;
+      if (
+        !(await confirm({
+          title: t("settings.backup.confirm"),
+          description: counts,
+          confirmLabel: "Import",
+        }))
+      )
+        return;
       const res: SettingsImportResult = await importSettings.mutateAsync(backup);
       const bits = [
         `${res.env_applied} env vars`,

@@ -145,13 +145,31 @@ func TestNormalizeNmapVulnVulnerableBlock(t *testing.T) {
 
 // TestNormalizeNmapVulnClean returns no findings for benign output.
 func TestNormalizeNmapVulnClean(t *testing.T) {
-	clean := "Nmap scan report for 10.0.0.3\n22/tcp open ssh OpenSSH 9.6\n80/tcp open http nginx 1.25\n"
-	fs, err := normalizeNmapVuln(ExecResult{Output: clean}, map[string]string{"host": "10.0.0.3"})
+	// A COMPLETED clean scan: benign services and the "Nmap done" trailer nmap
+	// prints when it finishes. No vulns -> no findings (the runner records clean).
+	clean := "Nmap scan report for 10.0.0.3\n22/tcp open ssh OpenSSH 9.6\n80/tcp open http nginx 1.25\n" +
+		"Nmap done: 1 IP address (1 host up) scanned in 12.34 seconds\n"
+	fs, err := normalizeNmapVuln(ExecResult{Output: clean, ExitCode: 0}, map[string]string{"host": "10.0.0.3"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(fs) != 0 {
-		t.Errorf("benign output should yield no findings, got %+v", fs)
+		t.Errorf("completed benign output should yield no findings, got %+v", fs)
+	}
+}
+
+// TestNormalizeNmapVulnTruncated is the §14.13 fail-closed regression: a scan
+// killed by the executor timeout (no "Nmap done" trailer, negative exit) with no
+// findings must be not_assessable, NEVER clean.
+func TestNormalizeNmapVulnTruncated(t *testing.T) {
+	// Only a partial banner, no completion marker, killed (exit -1).
+	partial := "Starting Nmap 7.94\nNmap scan report for 10.0.0.3\n22/tcp open ssh\n"
+	fs, err := normalizeNmapVuln(ExecResult{Output: partial, ExitCode: -1}, map[string]string{"host": "10.0.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 || fs[0].Status != StatusNotAssessable {
+		t.Fatalf("truncated/killed scan must be not_assessable, got %+v", fs)
 	}
 }
 
@@ -212,5 +230,18 @@ func TestVulnScanGate(t *testing.T) {
 	grant := func(string, string) bool { return true }
 	if d := Decide(agg, "192.0.2.1", EngagementCtx{Policy: pol, InScope: inScope, HumanPresent: true, ApprovalGranted: grant}); d.Action != ActAllow {
 		t.Errorf("aggressive w/ operator + approval should be ActAllow, got %v (%s)", d.Action, d.Reason)
+	}
+}
+
+// TestNormalizeNetNucleiTruncated is the §14.13 fail-closed regression: a nuclei
+// run killed by the executor timeout (negative exit, no matches) must be
+// not_assessable, never clean.
+func TestNormalizeNetNucleiTruncated(t *testing.T) {
+	fs, err := normalizeNetNuclei(ExecResult{Output: "", ExitCode: -1}, map[string]string{"host": "10.0.0.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 || fs[0].Status != StatusNotAssessable {
+		t.Fatalf("killed nuclei run must be not_assessable, got %+v", fs)
 	}
 }

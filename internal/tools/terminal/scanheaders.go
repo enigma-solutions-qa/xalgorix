@@ -24,13 +24,25 @@ type scanHeaderTool struct {
 	dedicated map[string][]string
 }
 
-// scanHeaderTools are the HTTP tools whose invocations get the scan headers.
-// httpx, nuclei and curl take a repeatable -H "Name: value". wget must use
-// --header=: its -H is --span-hosts, so a -H would switch on recursive
-// cross-host fetching and turn the header text into an extra URL.
+// scanHeaderTools are the HTTP tools whose invocations get the scan headers
+// (and, by default, the anonymous User-Agent — see InjectScanHeadersIntoCommand).
+// httpx, nuclei, ffuf, katana, feroxbuster and curl take a repeatable
+// -H "Name: value". wget must use --header=: its -H is --span-hosts, so a -H
+// would switch on recursive cross-host fetching and turn the header text into
+// an extra URL. dedicated maps a header to the tool's own option so a value the
+// agent set that way (curl -A, feroxbuster -a, ...) is not duplicated.
 var scanHeaderTools = []scanHeaderTool{
 	{name: "httpx", flag: "-H %s"},
 	{name: "nuclei", flag: "-H %s"},
+	{name: "ffuf", flag: "-H %s"},
+	{name: "katana", flag: "-H %s"},
+	// feroxbuster: -a/--user-agent sets the User-Agent (an appended -H would
+	// replace it); -A/--random-agent picks a random one per request, which
+	// wins over any -H anyway. Either way the agent chose the User-Agent, so
+	// no default is appended.
+	{name: "feroxbuster", flag: "-H %s", dedicated: map[string][]string{
+		"user-agent": {"-a", "--user-agent", "-A", "--random-agent"},
+	}},
 	{name: "curl", flag: "-H %s", dedicated: map[string][]string{
 		"user-agent": {"-A", "--user-agent"},
 		"referer":    {"-e", "--referer"},
@@ -41,15 +53,39 @@ var scanHeaderTools = []scanHeaderTool{
 	}},
 }
 
-// InjectScanHeadersIntoCommand appends the operator-configured scan headers
-// (XALGORIX_SCAN_HEADERS / -H) to every httpx, nuclei, curl and wget
-// invocation in command, each in that tool's own header syntax, so terminal
-// traffic carries the same identifying header as the agent's own requests. It
-// is pipe-aware (each piped stage is handled independently) and idempotent: a
-// header already present on a stage is never duplicated. Returns command
-// unchanged when no scan headers are configured or no matching tool is invoked.
+// InjectScanHeadersIntoCommand appends scan headers to every httpx, nuclei,
+// ffuf, katana, feroxbuster, curl and wget invocation in command, each in that
+// tool's own header syntax, so terminal traffic matches the agent's own
+// requests. The operator-configured headers (XALGORIX_SCAN_HEADERS / -H) are
+// applied, plus a default User-Agent so these tools do not announce themselves
+// with their native User-Agent (e.g. "Nuclei - ...") — the scan stays anonymous
+// out of the box, or carries the operator's configured identity. It is
+// pipe-aware (each piped stage is handled independently) and idempotent: a
+// header already present on a stage, or a User-Agent the agent set via the
+// tool's own option, is never duplicated. Returns command unchanged when no
+// matching tool is invoked.
 func InjectScanHeadersIntoCommand(command string) string {
-	return injectScanHeaders(command, config.Get().ScanHeaders)
+	cfg := config.Get()
+	return injectScanHeaders(command, withDefaultUserAgent(cfg.ScanHeaders, cfg.EffectiveScanUserAgent()))
+}
+
+// withDefaultUserAgent returns headers with a "User-Agent: <ua>" entry appended
+// when the operator did not already configure one, so scan tools present the
+// anonymous (or operator-chosen) User-Agent rather than their tool-native one.
+// A User-Agent the agent sets on the command itself still wins: the per-segment
+// injection skips any header the command already carries.
+func withDefaultUserAgent(headers []string, ua string) []string {
+	if strings.TrimSpace(ua) == "" {
+		return headers
+	}
+	for _, h := range headers {
+		if strings.EqualFold(scanHeaderName(h), "user-agent") {
+			return headers
+		}
+	}
+	out := make([]string, 0, len(headers)+1)
+	out = append(out, headers...)
+	return append(out, "User-Agent: "+ua)
 }
 
 // injectScanHeaders is the pure core of InjectScanHeadersIntoCommand, taking
@@ -87,25 +123,26 @@ func injectScanHeadersIntoSegment(segment string, headers []string) string {
 }
 
 // segmentHasHeader reports whether segment already passes a -H / -header /
-// --header flag for the same header name (case-insensitive), so an
-// operator-configured header the agent happened to add itself is not
-// duplicated.
+// --header flag (or katana's -headers) for the same header name
+// (case-insensitive), so an operator-configured header the agent happened to
+// add itself is not duplicated.
 func segmentHasHeader(segment, header string) bool {
 	name := scanHeaderName(header)
 	if name == "" {
 		return false
 	}
-	re := regexp.MustCompile(`(?i)(?:^|\s)-{1,2}(?:h|header)[=\s]+['"]?` + regexp.QuoteMeta(name) + `\s*:`)
+	re := regexp.MustCompile(`(?i)(?:^|\s)-{1,2}(?:h|headers?)[=\s]+['"]?` + regexp.QuoteMeta(name) + `\s*:`)
 	return re.MatchString(segment)
 }
 
 // argsAfterTool returns the part of segment after the first word naming tool
 // (bare or as a path), so options of a wrapper in front of it, like the -e of
-// "stdbuf -eL curl ...", are not read as the tool's own. It returns segment
+// "stdbuf -eL curl ...", are not read as the tool's own. The tool word is
+// looked up outside quotes (X='a curl b' curl -A x ...). It returns segment
 // unchanged when the tool word is not found.
 func argsAfterTool(segment, tool string) string {
 	re := regexp.MustCompile(`(?i)(?:^|[\s/(])` + regexp.QuoteMeta(tool) + `(?:\s|$)`)
-	if loc := re.FindStringIndex(segment); loc != nil {
+	if loc := re.FindStringIndex(blankQuotedText(segment)); loc != nil {
 		return segment[loc[1]:]
 	}
 	return segment
@@ -114,9 +151,14 @@ func argsAfterTool(segment, tool string) string {
 // segmentSetsHeaderViaOption reports whether args set header through one of
 // the tool's dedicated options (curl -A "x", wget --user-agent=x, ...). Short
 // options may carry their value attached (-Ax), long ones take it after a
-// space or "=".
+// space or "=". Quoted text is ignored, so an option-like word inside a value
+// (--data 'cmd=ls -al') does not count.
 func segmentSetsHeaderViaOption(args, header string, dedicated map[string][]string) bool {
 	opts := dedicated[strings.ToLower(scanHeaderName(header))]
+	if len(opts) == 0 {
+		return false
+	}
+	args = blankQuotedText(args)
 	for _, opt := range opts {
 		pattern := `(?:^|\s)` + regexp.QuoteMeta(opt)
 		if strings.HasPrefix(opt, "--") {
@@ -127,6 +169,33 @@ func segmentSetsHeaderViaOption(args, header string, dedicated map[string][]stri
 		}
 	}
 	return false
+}
+
+// blankQuotedText returns s with every character inside single or double
+// quotes replaced by '_' (the quotes stay), following shell rules: no escapes
+// inside single quotes, backslash escapes inside double quotes and outside
+// quotes. The length is unchanged and no whitespace is added, so options
+// outside the quotes keep their word boundaries.
+func blankQuotedText(s string) string {
+	b := []byte(s)
+	var quote byte
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case quote == 0 && c == '\\':
+			i++ // the escaped character is literal text outside quotes
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == '"' && c == '\\' && i+1 < len(b):
+			b[i], b[i+1] = '_', '_'
+			i++
+		case quote != 0:
+			b[i] = '_'
+		}
+	}
+	return string(b)
 }
 
 // scanHeaderName returns the trimmed name part of a "Name: value" header, or

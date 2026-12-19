@@ -47,9 +47,18 @@ type specialistProfileDTO struct {
 }
 
 // executionModeDTO describes one operator-selectable execution mode. Enforced is
-// true only for the mode the backend actually guarantees (the passive floor);
-// the others are surfaced in the agent prompt but NOT guard-enforced, so the UI
-// must present them honestly as agent-guided rather than hard controls.
+// true only for the mode the backend guarantees on EVERY tool path (the passive
+// floor). Active, approval and attended are enforced by three gates on a
+// specialist scan: typed capabilities (internal/capability), shell commands
+// (internal/shellgate) and the request tools and browser
+// (internal/agent/request_gate.go) each need an active, authorized engagement
+// whose scope contains the target (internal/enforce, scan_engagement.go), and
+// typed capabilities that change the target also need an operator's approval or
+// presence. Enforced stays false for those modes all the same: the shell and
+// request gates read text rather than sandbox the process, they hold no
+// intrusive command or state-changing request for approval, and a scan with no
+// specialist is under none of them. The UI says exactly that instead of
+// claiming more than holds.
 type executionModeDTO struct {
 	ID       string `json:"id"`
 	Enforced bool   `json:"enforced"`

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/agent"
+	"github.com/xalgord/xalgorix/v4/internal/approval"
 	"github.com/xalgord/xalgorix/v4/internal/auth"
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
@@ -205,6 +206,34 @@ func noIndexMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// securityHeadersMiddleware sets conservative browser hardening headers on every
+// response. The CSP is intentionally limited to directives that cannot break the
+// SPA (framing, base URI, plugins, form targets); it is not a script-src policy.
+func securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// readOnlyEndpoint restricts a handler to GET/HEAD so a write verb is a clear
+// 405 instead of silently succeeding as a read.
+func readOnlyEndpoint(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		next(w, r)
+	}
 }
 
 // handleRobotsTxt serves a disallow-all robots.txt so crawlers never index
@@ -458,6 +487,13 @@ type ScanRequest struct {
 	// backend passive floor (see internal/specialist and agent.WithSpecialists).
 	Specialists    []string `json:"specialists,omitempty"`
 	SpecialistMode string   `json:"specialist_mode,omitempty"`
+	// Authorization records who authorized the test and the reference behind it.
+	// It is what lets the scan run active, approval or attended capabilities: it
+	// becomes an active engagement scoped to Targets (see scan_engagement.go).
+	// Without it the scan runs fail-closed — passive capabilities only.
+	// Its optional page_hosts are hosts the scan's browser may load from when a
+	// page asks for them; they are not targets and widen nothing else.
+	Authorization *ScanAuthorization `json:"authorization,omitempty"`
 	// WirelessInterface names the radio adapter (e.g. "wlan0", "wlx00c0...") the
 	// Wi-Fi/Bluetooth specialist (discipline C) assesses. When set, the agent's
 	// radio tool commands (aircrack-ng, wifite, kismet, …) are routed to the
@@ -478,8 +514,8 @@ type ScanRequest struct {
 	BluetoothDevice          string `json:"bluetooth_device,omitempty"`
 	BluetoothDeviceOwned     bool   `json:"bluetooth_device_owned,omitempty"`
 	BluetoothPairingApproved bool   `json:"bluetooth_pairing_approved,omitempty"`
-	CompanyName       string `json:"company_name"` // report branding: company name
-	LogoPath          string `json:"logo_path"`    // report branding: logo file path
+	CompanyName              string `json:"company_name"` // report branding: company name
+	LogoPath                 string `json:"logo_path"`    // report branding: logo file path
 	// TargetAuth carries per-scan authenticated-scanning material so the
 	// agent can exercise post-login attack surface. Format mirrors
 	// XALGORIX_TARGET_AUTH (see httpclient/sessionauth.go): a header/cookie
@@ -716,25 +752,25 @@ type ScanRecord struct {
 	// record for the final root plan. Skips carry justifications but are not
 	// executed coverage; unfinished work is visible here instead of being
 	// folded into a single percentage or completion label.
-	PlanTasksTotal           int       `json:"plan_tasks_total,omitempty"`
-	PlanTasksCompleted       int       `json:"plan_tasks_completed,omitempty"`
-	PlanTasksSkipped         int       `json:"plan_tasks_skipped,omitempty"`
-	PlanTasksUnfinished      int       `json:"plan_tasks_unfinished,omitempty"`
-	ScanMode                 string    `json:"scan_mode,omitempty"`                  // single, wildcard, dast
-	Instruction              string    `json:"instruction,omitempty"`                // custom scan instructions
-	SeverityFilter           []string  `json:"severity_filter,omitempty"`            // severity filter for scan
-	DiscordWebhook           string    `json:"discord_webhook,omitempty"`            // discord notification webhook
-	DiscordWebhookConfigured bool      `json:"discord_webhook_configured,omitempty"` // true when a per-scan or global webhook is configured
-	MachineOrigin            bool      `json:"machine_origin,omitempty"`             // a machine API token started or saved the scan (kept across restarts; see ScanRequest.MachineOrigin)
-	TelegramConfigured       bool      `json:"telegram_configured,omitempty"`        // true when global Telegram notifications are configured (token never exposed)
-	ReconMode                string    `json:"recon_mode,omitempty"`                 // active or passive reconnaissance
-	ScanIntensity            string    `json:"scan_intensity,omitempty"`             // active or passive testing/scanning
-	Specialists              []string  `json:"specialists,omitempty"`
-	SpecialistMode           string    `json:"specialist_mode,omitempty"`
+	PlanTasksTotal           int      `json:"plan_tasks_total,omitempty"`
+	PlanTasksCompleted       int      `json:"plan_tasks_completed,omitempty"`
+	PlanTasksSkipped         int      `json:"plan_tasks_skipped,omitempty"`
+	PlanTasksUnfinished      int      `json:"plan_tasks_unfinished,omitempty"`
+	ScanMode                 string   `json:"scan_mode,omitempty"`                  // single, wildcard, dast
+	Instruction              string   `json:"instruction,omitempty"`                // custom scan instructions
+	SeverityFilter           []string `json:"severity_filter,omitempty"`            // severity filter for scan
+	DiscordWebhook           string   `json:"discord_webhook,omitempty"`            // discord notification webhook
+	DiscordWebhookConfigured bool     `json:"discord_webhook_configured,omitempty"` // true when a per-scan or global webhook is configured
+	MachineOrigin            bool     `json:"machine_origin,omitempty"`             // a machine API token started or saved the scan (kept across restarts; see ScanRequest.MachineOrigin)
+	TelegramConfigured       bool     `json:"telegram_configured,omitempty"`        // true when global Telegram notifications are configured (token never exposed)
+	ReconMode                string   `json:"recon_mode,omitempty"`                 // active or passive reconnaissance
+	ScanIntensity            string   `json:"scan_intensity,omitempty"`             // active or passive testing/scanning
+	Specialists              []string `json:"specialists,omitempty"`
+	SpecialistMode           string   `json:"specialist_mode,omitempty"`
 	// WirelessInterface names the radio adapter a Wi-Fi/Bluetooth scan ran
 	// against. Its presence forces the wireless methodology, but no longer gates
 	// it: the selected discipline does (see WirelessMethodology).
-	WirelessInterface        string    `json:"wireless_interface,omitempty"`
+	WirelessInterface string `json:"wireless_interface,omitempty"`
 	// WirelessMethodology is the server-computed disposition (set at response
 	// finalization) telling the UI to render the W1-W7 wireless methodology
 	// instead of the web 22 phases. It is true when the Wi-Fi/Bluetooth
@@ -742,7 +778,7 @@ type ScanRecord struct {
 	// with no adapter, which WirelessInterface alone cannot express. The UI holds
 	// only discipline ids, not slugs, so this boolean keeps the slug match on the
 	// server.
-	WirelessMethodology      bool      `json:"wireless_methodology,omitempty"`
+	WirelessMethodology bool `json:"wireless_methodology,omitempty"`
 	// BluetoothAdapter names the HCI adapter a Bluetooth/BLE (D) scan ran
 	// against ("" = none selected); BluetoothMethodology is the server-computed
 	// disposition telling the UI/report the scan ran D's Bluetooth methodology
@@ -880,14 +916,14 @@ type ScanInstance struct {
 	// instances view: true when the Wi-Fi/Bluetooth discipline was selected (or a
 	// radio adapter attached), so the UI renders the W1-W7 phase strip for a
 	// running wireless scan even with no adapter.
-	WirelessMethodology bool                    `json:"wireless_methodology,omitempty"`
+	WirelessMethodology bool `json:"wireless_methodology,omitempty"`
 	// BluetoothMethodology mirrors ScanRecord.BluetoothMethodology: true when
 	// the Bluetooth/BLE discipline (D) was selected (or an HCI adapter picked),
 	// so the UI renders D's Bluetooth methodology phases for the running scan.
-	BluetoothMethodology bool                   `json:"bluetooth_methodology,omitempty"`
-	CompanyName         string                  `json:"company_name,omitempty"` // report branding: company name
-	LogoPath            string                  `json:"logo_path,omitempty"`    // report branding: logo path
-	DiscordWebhook      string                  `json:"-"`                      // discord webhook (not exposed to API)
+	BluetoothMethodology bool   `json:"bluetooth_methodology,omitempty"`
+	CompanyName          string `json:"company_name,omitempty"` // report branding: company name
+	LogoPath             string `json:"logo_path,omitempty"`    // report branding: logo path
+	DiscordWebhook       string `json:"-"`                      // discord webhook (not exposed to API)
 	// Per-scan auth/whitebox/context, restored when a saved scan is started.
 	// Kept in-memory only (json:"-", like DiscordWebhook) so third-party
 	// credentials and token-bearing source URLs are never written to the
@@ -989,6 +1025,8 @@ var dashboardRoutes = []string{
 	"/api/stop",
 	"/api/restart",
 	"/api/status",
+	"/api/approvals",
+	"/api/approvals/decide",
 	"/api/findings/summary",
 	"/api/findings",
 	"/api/findings/",
@@ -1005,6 +1043,7 @@ var dashboardRoutes = []string{
 	"/api/upload-source",
 	"/uploads/logos/",
 	"/api/report/",
+	"/api/report/engagement/",
 	"/api/settings/rate-limit",
 	"/api/settings/agentmail",
 	"/api/settings/llm",
@@ -1018,6 +1057,7 @@ var dashboardRoutes = []string{
 	"/api/stop-notify",
 	"/api/instances",
 	"/api/instances/",
+	"/api/egress",
 	"/api/chat",
 
 	// Dashboard auth (login/logout/status). Distinct from the new
@@ -1059,8 +1099,12 @@ type Server struct {
 	// forceRestartFn performs an immediate restart for POST /api/restart?force=true.
 	// nil in production (the handler re-execs via restartNow); tests set it to a
 	// stub so the force path can be exercised without exec'ing the process.
-	forceRestartFn         func()
-	dataDir                string
+	forceRestartFn func()
+	dataDir        string
+	// approvals is the operator approval queue for capabilities the gate holds
+	// for approval; opened lazily by approvalQueue() (see scan_engagement.go).
+	approvalsMu            sync.Mutex
+	approvals              *approval.Queue
 	currentScanDir         string
 	currentScanID          string
 	discordWebhook         string
@@ -1472,7 +1516,9 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/scan", s.handleScan)
 	mux.HandleFunc("/api/stop", s.handleStop)
 	mux.HandleFunc("/api/restart", s.handleRestart)
-	mux.HandleFunc("/api/status", s.handleStatus)
+	mux.HandleFunc("/api/status", readOnlyEndpoint(s.handleStatus))
+	mux.HandleFunc("/api/approvals", s.handleApprovals)
+	mux.HandleFunc("/api/approvals/decide", s.handleApprovalDecide)
 	mux.HandleFunc("/api/findings/summary", s.handleFindingsSummary)
 	mux.HandleFunc("/api/findings", s.handleFindingsList)
 	// Read-only exploit-candidate lookup: GET /api/findings/{id}/exploit-candidates
@@ -1480,7 +1526,7 @@ func (s *Server) Start() error {
 	// subtree handler serves only the /exploit-candidates suffix.
 	mux.HandleFunc("/api/findings/", s.handleFindingExploitCandidates)
 	mux.HandleFunc("/api/legacy-import/status", s.handleLegacyImportStatus)
-	mux.HandleFunc("/api/scans", s.handleListScans)
+	mux.HandleFunc("/api/scans", readOnlyEndpoint(s.handleListScans))
 	mux.HandleFunc("/api/scans/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/vulns/") && r.Method == http.MethodDelete {
 			s.handleDeleteVuln(w, r)
@@ -1518,6 +1564,11 @@ func (s *Server) Start() error {
 	_ = os.MkdirAll(logosDir, 0700)
 	mux.Handle("/uploads/logos/", http.StripPrefix("/uploads/logos/", http.FileServer(http.Dir(logosDir))))
 	mux.HandleFunc("/api/report/", s.handleDownloadReport)
+	// Engagement reporting (read-only; feat/reporting-engine). Nested under the
+	// existing /api/report/ subtree (ServeMux routes the longer pattern here),
+	// kept as its own block so it merges cleanly alongside other sessions' route
+	// additions and leaves the /api/engagement* path space free.
+	mux.HandleFunc("/api/report/engagement/", s.handleEngagementReport)
 	mux.HandleFunc("/api/settings/rate-limit", s.handleRateLimit)
 	mux.HandleFunc("/api/settings/agentmail", s.handleAgentMailSettings)
 	mux.HandleFunc("/api/settings/llm", s.handleLLMSettings)
@@ -1534,10 +1585,11 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/queue/status", s.handleQueueStatus)
 	mux.HandleFunc("/api/queue/resume", s.handleQueueResume)
 	mux.HandleFunc("/api/queue/clear", s.handleQueueClear)
-	mux.HandleFunc("/api/version", s.handleVersion)
+	mux.HandleFunc("/api/version", readOnlyEndpoint(s.handleVersion))
 	mux.HandleFunc("/api/stop-notify", s.handleStopNotify)
 	mux.HandleFunc("/api/instances", s.handleInstances)
 	mux.HandleFunc("/api/instances/", s.handleInstanceAction)
+	mux.HandleFunc("/api/egress", s.handleEgress)
 
 	mux.HandleFunc("/api/chat", s.handleChat)
 
@@ -1585,7 +1637,7 @@ func (s *Server) Start() error {
 
 	// A–R specialist catalog (read-only). Explicit patterns so ServeMux
 	// longest-match routes them ahead of the "/" SPA catch-all.
-	mux.HandleFunc("/api/specialists", s.handleListSpecialists)
+	mux.HandleFunc("/api/specialists", readOnlyEndpoint(s.handleListSpecialists))
 	mux.HandleFunc("/api/specialists/classify", s.handleClassifySpecialists)
 	mux.HandleFunc("/api/tools", s.handleListTools)
 	mux.HandleFunc("/api/wireless/adapters", s.handleWirelessAdapters)
@@ -1703,7 +1755,7 @@ func (s *Server) Start() error {
 		// emits a structured log line with stack trace, and returns 500.
 		// gzip sits innermost (closest to the mux) so it compresses handler
 		// output after auth + rate limiting have run; it skips /ws.
-		Handler: safe.HTTPMiddleware(noIndexMiddleware(authMw(rlMiddleware(gzipMiddleware(mux))))),
+		Handler: safe.HTTPMiddleware(securityHeadersMiddleware(noIndexMiddleware(authMw(rlMiddleware(gzipMiddleware(mux)))))),
 		// Bound the time spent reading request headers so a slow client
 		// cannot hold a connection open indefinitely (Slowloris). The
 		// dashboard serves interactive traffic, so keep this generous.
@@ -1977,6 +2029,9 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
+	// A new engagement (saved, queued or started) must show up in GET /api/scans
+	// immediately, not after the list-cache TTL.
+	defer s.invalidateScanListCache()
 
 	var req ScanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -2000,6 +2055,13 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	normalizeScanRequestActivity(&req)
+
+	// Structural input validation: unknown specialist ids and malformed
+	// targets are refused before any engagement is created or persisted.
+	if err := validateScanInput(req.Targets, req.Specialists); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	// Reject up front when every requested target is a local/internal IP or
 	// the dashboard's own listener. runMultiScan filters these out anyway,
@@ -2098,29 +2160,38 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	scanCfg := *s.cfg // shallow copy
 	applyScanLLMOverrides(&scanCfg, req)
 
+	// Authorization: validate it (400 on a malformed or unstorable one) and derive
+	// the engagement scope BEFORE anything is reserved. It is persisted below, once
+	// the scan has an instance id. No authorization means the scan runs fail-closed.
+	engPlan, engErr := planScanEngagement(req, &scanCfg)
+	if engErr != nil {
+		http.Error(w, engErr.Error(), http.StatusBadRequest)
+		return
+	}
+
 	// Save-only mode: create a persistent scan config without starting execution
 	if req.SaveOnly {
 		instanceID := randomSlug()
 		now := time.Now().Format(time.RFC3339Nano)
 		inst := &ScanInstance{
-			ID:             instanceID,
-			Name:           req.Name,
-			Targets:        strings.Join(req.Targets, ", "),
-			Status:         "saved",
-			StartedAt:      now,
-			ScanMode:       req.ScanMode,
-			Instruction:    req.Instruction,
-			SeverityFilter: req.SeverityFilter,
-			Phases:         req.Phases,
-			ReconMode:      req.ReconMode,
-			ScanIntensity:  req.ScanIntensity,
-			Specialists:    req.Specialists,
-			SpecialistMode: req.SpecialistMode,
+			ID:                  instanceID,
+			Name:                req.Name,
+			Targets:             strings.Join(req.Targets, ", "),
+			Status:              "saved",
+			StartedAt:           now,
+			ScanMode:            req.ScanMode,
+			Instruction:         req.Instruction,
+			SeverityFilter:      req.SeverityFilter,
+			Phases:              req.Phases,
+			ReconMode:           req.ReconMode,
+			ScanIntensity:       req.ScanIntensity,
+			Specialists:         req.Specialists,
+			SpecialistMode:      req.SpecialistMode,
 			WirelessMethodology: scanRunsWirelessMethodology(req.Specialists, req.WirelessInterface),
-			CurrentPhase:   firstSelectedPhase(req.Phases),
-			CompanyName:    req.CompanyName,
-			LogoPath:       req.LogoPath,
-			DiscordWebhook: req.DiscordWebhook,
+			CurrentPhase:        firstSelectedPhase(req.Phases),
+			CompanyName:         req.CompanyName,
+			LogoPath:            req.LogoPath,
+			DiscordWebhook:      req.DiscordWebhook,
 			// Retained in-memory so "Save for later" → start keeps the
 			// operator's authenticated-scanning + whitebox + context config.
 			TargetAuth:           req.TargetAuth,
@@ -2228,6 +2299,19 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = strings.TrimSpace(req.Name) // propagate name to running scans too
 	req.InstanceID = instanceID
+	// Persist the scan's authorization before it can run (or retire a stale one
+	// under a reused dispatch id). If that fails the scan must NOT start: starting
+	// it would silently drop the authorization the operator supplied.
+	if err := s.commitScanEngagement(engPlan, instanceID); err != nil {
+		log.Printf("[scan] could not record the authorization for %s: %v", instanceID, err)
+		if abortErr := s.abortPendingDispatchSnapshot(instanceID, "engagement_persist_failed"); abortErr != nil {
+			log.Printf("[scan] failed to terminalize dispatch %s after engagement error: %v", instanceID, abortErr)
+		}
+		ownership.release()
+		s.releaseDispatchID(instanceID)
+		http.Error(w, "could not record the scan's authorization", http.StatusInternalServerError)
+		return
+	}
 	if err := s.saveQueueStateDurable(0, req); err != nil {
 		if abortErr := s.abortPendingDispatchSnapshot(instanceID, "queue_state_persist_failed"); abortErr != nil {
 			log.Printf("[scan] failed to terminalize dispatch %s after queue-state error: %v", instanceID, abortErr)
@@ -2702,45 +2786,45 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 	for _, inst := range s.instances {
 		inst.mu.RLock()
 		instances = append(instances, &ScanInstance{
-			AssessmentProgress:  inst.AssessmentProgress,
-			ID:                  inst.ID,
-			Name:                inst.Name,
-			Targets:             inst.Targets,
-			Status:              inst.Status,
-			StartedAt:           inst.StartedAt,
-			FinishedAt:          inst.FinishedAt,
-			StopReason:          inst.StopReason,
-			WorkStarted:         inst.WorkStarted,
-			Completion:          inst.Completion,
-			PlanPresent:         inst.PlanPresent,
-			PlanTasksTotal:      inst.PlanTasksTotal,
-			PlanTasksCompleted:  inst.PlanTasksCompleted,
-			PlanTasksSkipped:    inst.PlanTasksSkipped,
-			PlanTasksUnfinished: inst.PlanTasksUnfinished,
-			AdmittedAt:          inst.AdmittedAt,
-			ResumedAt:           inst.ResumedAt,
-			Iterations:          inst.Iterations,
-			ToolCalls:           inst.ToolCalls,
-			VulnCount:           inst.VulnCount,
-			TotalTokens:         inst.TotalTokens,
-			ScanMode:            inst.ScanMode,
-			Instruction:         inst.Instruction,
-			SeverityFilter:      append([]string(nil), inst.SeverityFilter...),
-			Phases:              inst.Phases,
-			ReconMode:           inst.ReconMode,
-			ScanIntensity:       inst.ScanIntensity,
-			Specialists:         inst.Specialists,
-			SpecialistMode:      inst.SpecialistMode,
-			WirelessMethodology: inst.WirelessMethodology,
+			AssessmentProgress:   inst.AssessmentProgress,
+			ID:                   inst.ID,
+			Name:                 inst.Name,
+			Targets:              inst.Targets,
+			Status:               inst.Status,
+			StartedAt:            inst.StartedAt,
+			FinishedAt:           inst.FinishedAt,
+			StopReason:           inst.StopReason,
+			WorkStarted:          inst.WorkStarted,
+			Completion:           inst.Completion,
+			PlanPresent:          inst.PlanPresent,
+			PlanTasksTotal:       inst.PlanTasksTotal,
+			PlanTasksCompleted:   inst.PlanTasksCompleted,
+			PlanTasksSkipped:     inst.PlanTasksSkipped,
+			PlanTasksUnfinished:  inst.PlanTasksUnfinished,
+			AdmittedAt:           inst.AdmittedAt,
+			ResumedAt:            inst.ResumedAt,
+			Iterations:           inst.Iterations,
+			ToolCalls:            inst.ToolCalls,
+			VulnCount:            inst.VulnCount,
+			TotalTokens:          inst.TotalTokens,
+			ScanMode:             inst.ScanMode,
+			Instruction:          inst.Instruction,
+			SeverityFilter:       append([]string(nil), inst.SeverityFilter...),
+			Phases:               inst.Phases,
+			ReconMode:            inst.ReconMode,
+			ScanIntensity:        inst.ScanIntensity,
+			Specialists:          inst.Specialists,
+			SpecialistMode:       inst.SpecialistMode,
+			WirelessMethodology:  inst.WirelessMethodology,
 			BluetoothMethodology: inst.BluetoothMethodology,
-			CompanyName:         inst.CompanyName,
-			LogoPath:            inst.LogoPath,
-			CurrentPhase:        inst.CurrentPhase,
-			SubScans:            cloneSubScanSummaries(inst.SubScans),
-			SubScanTotal:        inst.SubScanTotal,
-			SubScanCompleted:    inst.SubScanCompleted,
-			SubScanRunning:      inst.SubScanRunning,
-			SubScanRemaining:    inst.SubScanRemaining,
+			CompanyName:          inst.CompanyName,
+			LogoPath:             inst.LogoPath,
+			CurrentPhase:         inst.CurrentPhase,
+			SubScans:             cloneSubScanSummaries(inst.SubScans),
+			SubScanTotal:         inst.SubScanTotal,
+			SubScanCompleted:     inst.SubScanCompleted,
+			SubScanRunning:       inst.SubScanRunning,
+			SubScanRemaining:     inst.SubScanRemaining,
 		})
 		inst.mu.RUnlock()
 	}
@@ -3342,51 +3426,51 @@ func (s *Server) handleInstanceAction(w http.ResponseWriter, r *http.Request) {
 // scanSession isolates all per-scan state. Crashes in one session
 // cannot corrupt server-level state or leak into subsequent scans.
 type scanSession struct {
-	id                  string
-	target              string
-	parentTarget        string // parent domain for subdomain scans (wildcard mode)
-	scanDir             string
-	cfg                 *config.Config
-	agent               *agent.Agent
-	events              chan agent.Event
-	record              *ScanRecord
-	recordTokenOffset   int
-	lastSessionTokens   int
-	lastSessionProgress int
-	server              *Server
-	instruction         string
-	name                string
-	userInstruction     string
-	severityFilter      []string
-	discordWebhook      string
-	discoveryMode       bool
-	genReport           bool
-	resetState          bool
-	instanceID          string               // parent instance ID for multi-instance tracking
-	parentCtx           context.Context      // parent target context; canceled by exact stop
-	scanMode            string               // single, wildcard, dast — persisted so dashboard shows correct mode
-	sctx                *scanctx.ScanContext // per-session isolated state
-	companyName         string               // report branding: company name
-	logoPath            string               // report branding: logo path
-	phases              []int                // selected methodology phases
-	reconMode           string               // active or passive reconnaissance
-	scanIntensity       string               // active or passive testing/scanning
-	specialists         []string             // selected A–R specialist ids (empty = auto-classify from instruction)
-	specialistMode      string               // execution-mode override for the specialists (e.g. "passive" floor)
-	wirelessIface       string               // radio adapter for the Wi-Fi/Bluetooth specialist; routes radio tools to the wireless sidecar
-	bluetoothAdapter    string               // HCI adapter for the Bluetooth/BLE specialist (D); executed via the wireless sidecar
-	bluetoothDevice     string               // the one device D may connect to (see ScanRequest.BluetoothDevice)
-	bluetoothDeviceOwned     bool            // operator stated they own / may test bluetoothDevice
-	bluetoothPairingApproved bool            // operator approved the intrusive pairing check for this scan
-	targetAuth          string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
-	targetAuthB         string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
-	targetLogin         *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)
-	targetLoginB        *LoginConfig         // per-scan credential login for role B (see ScanRequest.TargetLoginSecondary)
-	sourceRepo          string               // per-scan whitebox source repo/path (see ScanRequest.SourceRepo)
-	scanContext         string               // per-scan attack-surface context path (see ScanRequest.ScanContext)
-	machineOrigin       bool                 // started by a machine API token (see ScanRequest.MachineOrigin); persisted on the record
-	codeScanMode        agent.CodeScanMode   // code-first scan mode (see ScanRequest.CodeScan)
-	allowLoopbackPorts  []int                // per-scan loopback allowlist for provision scans (scope-guard exemption)
+	id                       string
+	target                   string
+	parentTarget             string // parent domain for subdomain scans (wildcard mode)
+	scanDir                  string
+	cfg                      *config.Config
+	agent                    *agent.Agent
+	events                   chan agent.Event
+	record                   *ScanRecord
+	recordTokenOffset        int
+	lastSessionTokens        int
+	lastSessionProgress      int
+	server                   *Server
+	instruction              string
+	name                     string
+	userInstruction          string
+	severityFilter           []string
+	discordWebhook           string
+	discoveryMode            bool
+	genReport                bool
+	resetState               bool
+	instanceID               string               // parent instance ID for multi-instance tracking
+	parentCtx                context.Context      // parent target context; canceled by exact stop
+	scanMode                 string               // single, wildcard, dast — persisted so dashboard shows correct mode
+	sctx                     *scanctx.ScanContext // per-session isolated state
+	companyName              string               // report branding: company name
+	logoPath                 string               // report branding: logo path
+	phases                   []int                // selected methodology phases
+	reconMode                string               // active or passive reconnaissance
+	scanIntensity            string               // active or passive testing/scanning
+	specialists              []string             // selected A–R specialist ids (empty = auto-classify from instruction)
+	specialistMode           string               // execution-mode override for the specialists (e.g. "passive" floor)
+	wirelessIface            string               // radio adapter for the Wi-Fi/Bluetooth specialist; routes radio tools to the wireless sidecar
+	bluetoothAdapter         string               // HCI adapter for the Bluetooth/BLE specialist (D); executed via the wireless sidecar
+	bluetoothDevice          string               // the one device D may connect to (see ScanRequest.BluetoothDevice)
+	bluetoothDeviceOwned     bool                 // operator stated they own / may test bluetoothDevice
+	bluetoothPairingApproved bool                 // operator approved the intrusive pairing check for this scan
+	targetAuth               string               // per-scan authenticated-scanning material (see ScanRequest.TargetAuth)
+	targetAuthB              string               // per-scan second account for IDOR/BOLA (see ScanRequest.TargetAuthSecondary)
+	targetLogin              *LoginConfig         // per-scan credential login for role A (see ScanRequest.TargetLogin)
+	targetLoginB             *LoginConfig         // per-scan credential login for role B (see ScanRequest.TargetLoginSecondary)
+	sourceRepo               string               // per-scan whitebox source repo/path (see ScanRequest.SourceRepo)
+	scanContext              string               // per-scan attack-surface context path (see ScanRequest.ScanContext)
+	machineOrigin            bool                 // started by a machine API token (see ScanRequest.MachineOrigin); persisted on the record
+	codeScanMode             agent.CodeScanMode   // code-first scan mode (see ScanRequest.CodeScan)
+	allowLoopbackPorts       []int                // per-scan loopback allowlist for provision scans (scope-guard exemption)
 
 	// llmClient, when non-nil, is a pre-built llm.Client carrying
 	// a per-scan endpoint resolver derived from the originating
@@ -3798,7 +3882,7 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"version": Version,
 		"ai": map[string]any{
-			"configured": s.cfg.APIKey != "" && s.cfg.LLM != "",
+			"configured": s.cfg.LLMConfigured(),
 			"provider":   llmProviderLabel(s.cfg.LLM, s.cfg.APIBase),
 			"model":      s.cfg.LLM,
 			"gateway":    llmGatewayName(s.cfg.LLM, s.cfg.APIBase),

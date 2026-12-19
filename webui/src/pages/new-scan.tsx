@@ -1,5 +1,5 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n";
 import {
   ChevronLeft,
@@ -29,13 +29,25 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { PHASES } from "@/components/phase-progress";
-import { api } from "@/api/client";
+import { api, serverErrorText } from "@/api/client";
 import { useAuthProfiles, useLLMSettings, useProviders, useSpecialists, useStartScan } from "@/api/queries";
 import { cn } from "@/lib/utils";
 import {
   SpecialistSelect,
   type SpecialistSelection,
 } from "@/components/specialist-select";
+import {
+  AuthorizationFields,
+  authorizationFieldId,
+  type AuthorizationError,
+} from "@/components/authorization-fields";
+import {
+  EMPTY_AUTHORIZATION,
+  authorizationForLaunch,
+  authorizationServerError,
+  modeNeedsAuthorization,
+  type AuthorizationDraft,
+} from "@/lib/authorization";
 import type { LoginConfig, SpecialistProfile } from "@/types/api";
 
 // loginConfig builds a credential-login payload from the form fields, or
@@ -101,14 +113,14 @@ export default function NewScanPage() {
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
   const [instruction, setInstruction] = useState("");
   // Optional deep-link preselect from the Specialist Assessments page, e.g.
-  // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–R
+  // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–S
   // and the mode to the known postures; absent/invalid params fall back to the
   // empty default, so direct visits behave exactly as before.
   const [specialistSel, setSpecialistSel] = useState<SpecialistSelection>(() => {
     const ids = (searchParams.get("specialists") ?? "")
       .split(",")
       .map((s) => s.trim().toUpperCase())
-      .filter((s) => /^[A-R]$/.test(s));
+      .filter((s) => /^[A-S]$/.test(s));
     const modeRaw = (searchParams.get("specialist_mode") ?? "").toLowerCase();
     const mode = ["passive", "active", "approval", "attended"].includes(modeRaw)
       ? (modeRaw as SpecialistSelection["specialist_mode"])
@@ -160,6 +172,10 @@ export default function NewScanPage() {
   const [loginUserB, setLoginUserB] = useState("");
   const [loginPassB, setLoginPassB] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Authorization for active / approval / attended modes (sent as
+  // `authorization` on POST /api/scan; the server records it as the engagement).
+  const [authDraft, setAuthDraft] = useState<AuthorizationDraft>(EMPTY_AUTHORIZATION);
+  const [authError, setAuthError] = useState<AuthorizationError | null>(null);
 
   const targets = useMemo(
     () =>
@@ -169,6 +185,13 @@ export default function NewScanPage() {
         .filter(Boolean),
     [targetsText],
   );
+
+  // The Authorization section is for the modes that act on the target. "Testing
+  // phases: Passive only" floors the scan at passive whatever the mode says, so
+  // then there is nothing to authorize and nothing is sent.
+  const authSection = modeNeedsAuthorization(specialistSel.specialist_mode);
+  const passiveFloor = scanIntensity === "passive";
+  const authApplies = authSection && !passiveFloor;
 
   // Profile picker source. Profiles drive the picker; the catalog
   // (separate query) supplies the human-readable displayName per
@@ -259,12 +282,37 @@ export default function NewScanPage() {
     await submitScan(false);
   }
 
+  // A second click or Enter can arrive before React has re-rendered the
+  // disabled button (isPending is state). This ref is set in the same tick as
+  // the first submit, so a double click sends one request and starts one scan.
+  const submitting = useRef(false);
+
   async function submitScan(saveOnly: boolean) {
+    if (submitting.current) return;
     setError(null);
     if (!targets.length) {
       setError("At least one target is required.");
       return;
     }
+    // Authorization: validate it the way the server will, and never send one
+    // with a saved scan (the server answers 400: a saved scan carries none).
+    const launch = authorizationForLaunch({
+      applies: authApplies,
+      draft: authDraft,
+      saveOnly,
+    });
+    if (!launch.ok) {
+      setAuthError({ field: launch.field, message: launch.message });
+      setError(launch.message);
+      if (launch.field) {
+        document
+          .getElementById(authorizationFieldId("scan-auth", launch.field))
+          ?.focus();
+      }
+      return;
+    }
+    setAuthError(null);
+    submitting.current = true;
     try {
       const res = await startScan.mutateAsync({
         targets,
@@ -288,6 +336,7 @@ export default function NewScanPage() {
         target_auth_b: targetAuthB.trim() || undefined,
         target_login: loginConfig(loginUrlA, loginUserA, loginPassA),
         target_login_b: loginConfig(loginUrlB, loginUserB, loginPassB),
+        authorization: launch.authorization,
         save_only: saveOnly || undefined,
       });
       const id =
@@ -296,13 +345,20 @@ export default function NewScanPage() {
       if (id) nav(`/scans/${id}`);
       else nav("/scans");
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : saveOnly
-            ? "Failed to save scan"
-            : "Failed to start scan",
+      // Show the server's own words (a 400 names exactly what to fix), not the
+      // "HTTP 400 Bad Request:" envelope.
+      const text = serverErrorText(
+        err,
+        saveOnly ? "Failed to save scan" : "Failed to start scan",
       );
+      setError(text);
+      // A refusal of the authorization goes to its section; one of the
+      // page-dependency hosts goes to that field.
+      const authRefusal = authApplies ? authorizationServerError(text) : null;
+      if (authRefusal) setAuthError(authRefusal);
+    } finally {
+      // After a refusal the operator can correct the form and submit again.
+      submitting.current = false;
     }
   }
 
@@ -326,7 +382,7 @@ export default function NewScanPage() {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground text-pretty">
           {scopedProfiles.length
-            ? "Launch a scoped assessment for the discipline below. These options configure the engagement; the agent's scope and safety restrictions stay enforced by the backend."
+            ? "Launch a scoped assessment for the discipline below. These options configure the engagement. In the active, approval and attended modes the agent's tools reach the target only under the authorization you record: typed capabilities, shell commands, HTTP requests and the browser are all held to it and to its scope."
             : "Configure target, scope, and methodology phases. Enigma Security orchestrates recon and active probes, then synthesizes findings with the agent."}
         </p>
       </div>
@@ -346,8 +402,8 @@ export default function NewScanPage() {
                       key={m}
                       title={
                         m === "passive"
-                          ? "Backend-enforced floor"
-                          : "Agent-guided posture (not hard-enforced)"
+                          ? t("modes.badge.passive")
+                          : t("modes.badge.other")
                       }
                       className={cn(
                         "rounded-sm border px-1 py-0.5 text-[10px]",
@@ -703,6 +759,11 @@ export default function NewScanPage() {
                   );
                 })}
               </div>
+              {reconMode === "passive" && scanIntensity === "active" && (
+                <p className="text-[11px] text-muted-foreground text-pretty">
+                  {t("recon.passiveNote")}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label className="flex items-center gap-2">
@@ -857,7 +918,7 @@ export default function NewScanPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {PHASES.map((p) => {
                 const active = selectedPhases.includes(p.id);
                 return (
@@ -866,7 +927,7 @@ export default function NewScanPage() {
                     key={p.id}
                     onClick={() => togglePhase(p.id)}
                     className={cn(
-                      "flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left text-xs transition-colors",
+                      "flex min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left text-xs transition-colors",
                       "hover:border-foreground/30",
                       active &&
                         "border-primary/70 bg-primary/5 text-foreground",
@@ -997,15 +1058,19 @@ export default function NewScanPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
               <ShieldCheck className="h-4 w-4" />
-              Specialists (A–R)
+              Specialists (A–S)
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-[11px] text-muted-foreground">
               Pick the penetration-testing discipline(s) that guide the agent, or
               let it auto-detect from your instruction. Selection shapes the
-              agent's system prompt and preferred skills — scope and safety stay
-              enforced by the backend.
+              agent&apos;s system prompt and preferred skills. The execution mode
+              below decides what the scan may do to the target: outside passive,
+              its typed capabilities, shell commands, HTTP requests and browser
+              all need the authorization. That holds when you choose none as
+              well: the server assigns disciplines from the full instruction
+              it builds for the scan.
             </p>
             <SpecialistSelect
               value={specialistSel}
@@ -1016,8 +1081,29 @@ export default function NewScanPage() {
           </CardContent>
         </Card>
 
+        {authSection && (
+          <AuthorizationFields
+            idPrefix="scan-auth"
+            mode={specialistSel.specialist_mode}
+            targets={targets}
+            scanMode={scanMode}
+            passiveFloor={passiveFloor}
+            showSavedNote
+            value={authDraft}
+            onChange={(next) => {
+              setAuthDraft(next);
+              setAuthError(null);
+              setError(null);
+            }}
+            error={authError}
+          />
+        )}
+
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div
+            role="alert"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
             {error}
           </div>
         )}

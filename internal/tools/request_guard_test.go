@@ -24,7 +24,7 @@ func TestGuardRedirectsRefusesAHopWithoutFollowingIt(t *testing.T) {
 	defer start.Close()
 
 	client := &http.Client{}
-	refused := GuardRedirects(client, func(raw string) error {
+	refused := GuardRedirects(client, func(_, raw string, _ bool) error {
 		if strings.HasPrefix(raw, final.URL) {
 			return errors.New("not allowed")
 		}
@@ -47,7 +47,7 @@ func TestGuardRedirectsRefusesAHopWithoutFollowingIt(t *testing.T) {
 
 	// Allowed hops are followed as before.
 	client = &http.Client{}
-	refused = GuardRedirects(client, func(string) error { return nil })
+	refused = GuardRedirects(client, func(string, string, bool) error { return nil })
 	resp, err = client.Get(start.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestGuardRedirectsKeepsTheRedirectLimit(t *testing.T) {
 	}))
 	defer loop.Close()
 	client := &http.Client{}
-	GuardRedirects(client, func(string) error { return nil })
+	GuardRedirects(client, func(string, string, bool) error { return nil })
 	if _, err := client.Get(loop.URL); err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
 		t.Fatalf("err = %v, want the 10-redirect limit", err)
 	}
@@ -83,8 +83,8 @@ func TestRegistryRequestGuard(t *testing.T) {
 	if r.RequestGuard() != nil {
 		t.Fatal("new registry has a guard")
 	}
-	r.SetRequestGuard(func(string) error { return errors.New("no") })
-	if g := r.RequestGuard(); g == nil || g("http://x") == nil {
+	r.SetRequestGuard(func(string, string, bool) error { return errors.New("no") })
+	if g := r.RequestGuard(); g == nil || g("GET", "http://x", false) == nil {
 		t.Fatal("guard not installed")
 	}
 }

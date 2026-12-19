@@ -84,14 +84,28 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Translate a key for a specific language, with graceful fallback. */
-export function translate(lang: LanguageCode, key: string): string {
-  return translations[lang]?.[key] ?? translations[DEFAULT_LANGUAGE][key] ?? key;
+export type TranslateVars = Record<string, string | number>;
+
+/** Fill `{name}` placeholders; an unknown placeholder is left as written. */
+function interpolate(template: string, vars?: TranslateVars): string {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole,
+  );
+}
+
+/**
+ * Translate a key for a specific language, with graceful fallback. Optional
+ * `vars` fill `{name}` placeholders in the string (e.g. "{n} actions").
+ */
+export function translate(lang: LanguageCode, key: string, vars?: TranslateVars): string {
+  const raw = translations[lang]?.[key] ?? translations[DEFAULT_LANGUAGE][key] ?? key;
+  return interpolate(raw, vars);
 }
 
 export interface I18n {
   lang: LanguageCode;
-  t: (key: string) => string;
+  t: (key: string, vars?: TranslateVars) => string;
   setLanguage: (raw: string | LanguageCode) => void;
 }
 
@@ -100,7 +114,7 @@ export function useI18n(): I18n {
   const lang = useSyncExternalStore(subscribe, getLanguage, () => DEFAULT_LANGUAGE);
   return {
     lang,
-    t: (key: string) => translate(lang, key),
+    t: (key: string, vars?: TranslateVars) => translate(lang, key, vars),
     setLanguage,
   };
 }

@@ -90,9 +90,10 @@ func StartGuardedLocal(upstream *Proxy, guard GuardFunc, opts GuardedOptions) (*
 		return nil, errors.New("guarded local proxy needs a guard")
 	}
 	h := &localHandler{
-		guard:   guard,
-		exempt:  map[string]bool{},
-		tunnels: &tunnelSet{conns: map[net.Conn]struct{}{}},
+		guard:       guard,
+		destination: opts.Destination,
+		exempt:      map[string]bool{},
+		tunnels:     &tunnelSet{conns: map[net.Conn]struct{}{}},
 	}
 	if upstream != nil {
 		route, err := newUpstreamRoute(upstream)
@@ -137,7 +138,23 @@ type GuardedOptions struct {
 	// connection to the proxy itself is not. CONNECT tunnels are looked up
 	// as https URLs. Ignored when there is an upstream.
 	Proxy func(*http.Request) (*url.URL, error)
+	// Destination, when non-nil, is a second check on every destination, made
+	// once with the "host:port" the client asked for (never with an address
+	// that name resolved to) before the guard runs. It is for a policy on
+	// names, such as an engagement scope, which the address-level guard cannot
+	// express: that guard is also called with resolved addresses and could not
+	// tell them from a destination the page named by address. An exempt
+	// CONNECT destination is not asked. To give the client a reason, return a
+	// *DestinationRefusal.
+	Destination GuardFunc
 }
+
+// DestinationRefusal is a refusal whose Reason may be shown to the client (the
+// page that made the request can read it), in place of the local-network
+// guard's general wording.
+type DestinationRefusal struct{ Reason string }
+
+func (e *DestinationRefusal) Error() string { return e.Reason }
 
 // URL is the proxy's address, for example http://127.0.0.1:41234.
 func (g *GuardedLocal) URL() string {
@@ -397,6 +414,11 @@ func (h *localHandler) dialConnect(ctx context.Context, target string) (net.Conn
 		}
 		return conn, conn, nil
 	}
+	if h.destination != nil {
+		if err := h.destination(target); err != nil {
+			return nil, nil, &refusedDestinationError{address: target, err: err}
+		}
+	}
 	if err := h.guard(target); err != nil {
 		return nil, nil, &refusedDestinationError{address: target, err: err}
 	}
@@ -484,6 +506,10 @@ func refuseDestination(w http.ResponseWriter, address string, err error) {
 	msg := "Forbidden: the local-network guard refused this destination because it is the machine running the scan, its dashboard, or an address that reaches only that machine's own environment (such as its cloud metadata service). Nothing was sent to it."
 	if errors.Is(err, errUnresolved) {
 		msg = "Forbidden: the name does not resolve on the machine running the scan, so the local-network guard could not check it. Nothing was sent."
+	}
+	var named *DestinationRefusal
+	if errors.As(err, &named) {
+		msg = "Forbidden: " + named.Reason + " Nothing was sent to it."
 	}
 	http.Error(w, msg+notFromTarget, http.StatusForbidden)
 }

@@ -71,6 +71,21 @@ func ComprehensiveReconMissing(state *ScanState) []string {
 		missing = append(missing, fmt.Sprintf(format, args...))
 	}
 
+	// Capability-first engagement (shell cut over): the shell/web reconnaissance
+	// dimensions below (HTTP fingerprinting, content discovery, crawling, JS/API
+	// mapping) require a shell and a reachable web surface that this engagement has
+	// no way to touch — the typed, gated capabilities are its only path to the
+	// target. The discipline's typed recon capabilities ARE the reconnaissance
+	// here, so require only that at least one ran and demand none of the web
+	// dimensions. This stays a function of ScanState alone: ShellDisabled is an
+	// engagement-mode fact (terminal_execute withheld), not a specialist accelerant.
+	if s.ShellDisabled {
+		if s.CapabilityCalls < 1 {
+			return []string{"run the discipline's typed reconnaissance capabilities (host/service discovery) before finishing"}
+		}
+		return nil
+	}
+
 	// ── Baseline floor (legacy booleans, now result-validated) ──
 	if !s.ReconDone {
 		add("recon baseline: HTTP fingerprinting of the live surface (curl -sI / whatweb / httpx)")
@@ -558,6 +573,14 @@ func hookDeepReconDirector(state *ScanState, args map[string]string) HookResult 
 		return HookResult{}
 	}
 	if state.Iteration < 5 {
+		return HookResult{}
+	}
+	// Every duty below sends traffic to the target (curl, httpx, whatweb, a
+	// wordlist pass). While the scan is held to passive work the gates refuse
+	// each of them, so asking for them only sends the model into refusals: a
+	// passive scan is never asked, and a full scan with passive-only
+	// reconnaissance is asked once its passive first step is complete.
+	if state.PassiveScan || state.PassiveReconGuardActive {
 		return HookResult{}
 	}
 	missing := ComprehensiveReconMissing(state)

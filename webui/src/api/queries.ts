@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
-import type { ListParams, ScanRequest, ScanSchedule } from "@/types/api";
+import type {
+  ApprovalDecisionRequest,
+  ListParams,
+  ScanRequest,
+  ScanSchedule,
+} from "@/types/api";
 
 export const qk = {
   authStatus: ["auth", "status"] as const,
@@ -33,6 +38,9 @@ export const qk = {
   specialistClassify: (instruction: string, target: string) =>
     ["specialists", "classify", instruction, target] as const,
   tools: ["tools"] as const,
+  // Pending operator approvals (all engagements); polled so a held action shows
+  // up while the scan that queued it is still running.
+  approvals: ["approvals"] as const,
   wirelessAdapters: ["wireless-adapters"] as const,
   // Shared between /findings and /overview so the totals widget
   // reads a single cache entry across both pages.
@@ -244,6 +252,33 @@ export function useEnvironmentSettings() {
   });
 }
 
+// Pending approval requests (GET /api/approvals), newest-state polled every few
+// seconds so an action the capability gate is holding appears while its scan is
+// still running. retry:false and a quiet failure: an older server without the
+// route (404) or a session-less call simply shows nothing, never a broken shell.
+export function useApprovals() {
+  return useQuery({
+    queryKey: qk.approvals,
+    queryFn: async () => (await api.listApprovals()).pending ?? [],
+    refetchInterval: 4000,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+// Approve or deny one pending request. A decision cannot be flipped, so a 409
+// (already decided / expired) is surfaced by the caller; either way the list is
+// refetched so the row goes away.
+export function useDecideApproval() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: ApprovalDecisionRequest) => api.decideApproval(req),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.approvals });
+    },
+  });
+}
+
 export function useStartScan() {
   const qc = useQueryClient();
   return useMutation({
@@ -271,7 +306,10 @@ export function useStopInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.stopInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -279,7 +317,10 @@ export function usePauseInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.pauseInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -287,7 +328,10 @@ export function useResumeInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.resumeInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -295,7 +339,10 @@ export function useRestartInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.restartInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 
@@ -303,7 +350,10 @@ export function useStartSavedInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.startSavedInstance(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.instances }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.instances });
+      qc.invalidateQueries({ queryKey: qk.status });
+    },
   });
 }
 

@@ -181,3 +181,47 @@ func TestHandleScanTokenUsage_RejectsBadPath(t *testing.T) {
 		t.Fatalf("code = %d, want 400", w.Code)
 	}
 }
+
+// A scan that has made no model request (a capability-only run, or one that
+// has just started) must still get a document the dashboard can iterate: every
+// list is [] and every map is {}, never null. The Token usage tab crashed on
+// "agents": null.
+func TestServeTokenUsageNeverSendsNullCollections(t *testing.T) {
+	for name, diag := range map[string]scanctx.TokenDiagnostics{
+		"tracker with no records": scanctx.NewTokenTracker().Diagnostics(),
+		"zero document":           {},
+	} {
+		rec := httptest.NewRecorder()
+		serveTokenUsage(rec, diag, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", name, rec.Code)
+		}
+		var doc struct {
+			Diagnostics map[string]json.RawMessage `json:"diagnostics"`
+			Series      json.RawMessage            `json:"series"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := string(doc.Series); got != "[]" {
+			t.Errorf("%s: series = %s, want []", name, got)
+		}
+		if got := string(doc.Diagnostics["agents"]); got != "[]" {
+			t.Errorf("%s: agents = %s, want []", name, got)
+		}
+		for _, key := range []string{"specialist_tokens", "agent_type_tokens", "category_tokens"} {
+			if got := string(doc.Diagnostics[key]); got != "{}" {
+				t.Errorf("%s: %s = %s, want {}", name, key, got)
+			}
+		}
+		var sources struct {
+			Latest json.RawMessage `json:"latest"`
+		}
+		if err := json.Unmarshal(doc.Diagnostics["sources"], &sources); err != nil {
+			t.Fatalf("%s: sources: %v", name, err)
+		}
+		if got := string(sources.Latest); got != "[]" {
+			t.Errorf("%s: sources.latest = %s, want []", name, got)
+		}
+	}
+}

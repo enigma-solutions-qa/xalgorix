@@ -176,6 +176,22 @@ type osvReport struct {
 
 func normalizeOSV(raw ExecResult, in map[string]string) ([]Finding, error) {
 	out := strings.TrimSpace(raw.Output)
+	// §14.13 fail-closed: osv-scanner exits 0 (scanned, no vulns) or 1 (vulns
+	// found). Any other exit — notably 128 "no package sources found" when the
+	// path holds no manifest osv recognises — means NOTHING was scanned, so it
+	// must be not_assessable, never a false "no vulnerable dependencies". An
+	// executor error is treated the same.
+	if raw.Err != nil || (raw.ExitCode != 0 && raw.ExitCode != 1) {
+		detail := "osv-scanner did not scan any dependency manifest"
+		if raw.Err != nil {
+			detail += ": " + firstLine(raw.Err.Error())
+		} else {
+			detail += fmt.Sprintf(" (exited %d — supply a recognised lockfile/manifest, e.g. requirements.txt, package-lock.json)", raw.ExitCode)
+		}
+		return []Finding{{Severity: "info", Status: StatusNotAssessable, Confidence: "needs-review",
+			Title: "Dependency scan not assessable (no manifest scanned)", Detail: detail,
+			Evidence: []Evidence{{Kind: "command", Detail: "osv-scanner"}}}}, nil
+	}
 	if out == "" {
 		return []Finding{{Severity: "info", Status: StatusClean, Confidence: "tool-asserted",
 			Title: "No vulnerable dependencies reported", Evidence: []Evidence{{Kind: "command", Detail: "osv-scanner"}}}}, nil

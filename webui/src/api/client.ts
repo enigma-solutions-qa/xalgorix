@@ -1,4 +1,7 @@
 import type {
+  ApprovalDecisionRequest,
+  ApprovalDecisionResponse,
+  ApprovalsResponse,
   AuthProfile,
   AuthStatus,
   AgentMailSettings,
@@ -108,6 +111,28 @@ export class HttpError extends Error {
     this.data = opts.data;
     this.retryAfter = opts.retryAfter;
   }
+}
+
+/**
+ * The server's own words for a failed request, without the "HTTP 400 Bad
+ * Request:" envelope HttpError.message carries. A JSON `{error}` body wins, then
+ * the plain-text body (what http.Error writes), then the generic message. Use it
+ * where the server's reason is the thing the operator needs to read (a 400 that
+ * says exactly which field to fix).
+ */
+export function serverErrorText(err: unknown, fallback = "Request failed"): string {
+  if (err instanceof HttpError) {
+    const d = err.data;
+    if (d && typeof d === "object" && "error" in (d as Record<string, unknown>)) {
+      const e = String((d as { error?: unknown }).error ?? "").trim();
+      if (e) return e;
+    }
+    const body = err.body.trim();
+    if (body) return body;
+    return err.statusText || err.message || fallback;
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }
 
 async function http<T>(
@@ -280,6 +305,18 @@ export const api = {
 
   startScan: (req: ScanRequest) =>
     http<{ status: string; instance_id: string }>("/api/scan", {
+      method: "POST",
+      json: req,
+    }),
+
+  // Operator approval queue. Dashboard session only: the server rejects machine
+  // tokens on both routes. `pending` comes back null when nothing is waiting.
+  listApprovals: (engagement?: string) =>
+    http<ApprovalsResponse>(
+      `/api/approvals${engagement ? `?engagement=${encodeURIComponent(engagement)}` : ""}`,
+    ),
+  decideApproval: (req: ApprovalDecisionRequest) =>
+    http<ApprovalDecisionResponse>("/api/approvals/decide", {
       method: "POST",
       json: req,
     }),

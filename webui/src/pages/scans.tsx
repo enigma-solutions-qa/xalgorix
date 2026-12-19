@@ -3,6 +3,7 @@ import { useI18n } from "@/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +35,7 @@ import NewScanDialog from "@/components/new-scan-dialog";
 
 export default function ScansPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string>("all");
   const [newOpen, setNewOpen] = useState(false);
@@ -93,7 +95,8 @@ export default function ScansPage() {
       uniqueIds.length === 1
         ? "Permanently delete this scan?"
         : `Permanently delete ${uniqueIds.length} selected scans?`;
-    if (!window.confirm(label)) return;
+    if (!(await confirm({ title: label, destructive: true, confirmLabel: "Delete" })))
+      return;
     for (const id of uniqueIds) {
       await del.mutateAsync(id);
     }

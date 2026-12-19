@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { router } from "./router";
 import { useTheme } from "./store/theme";
+import { ConfirmProvider } from "./components/ui/confirm";
 import "./styles.css";
 
 // Toaster wired to the active theme. Colors reference the app tokens (which
@@ -40,7 +41,9 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ConfirmProvider>
+        <RouterProvider router={router} />
+      </ConfirmProvider>
       <AppToaster />
     </QueryClientProvider>
   </StrictMode>,

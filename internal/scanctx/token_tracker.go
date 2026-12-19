@@ -86,6 +86,10 @@ type TokenAttribution struct {
 	ConversationBufferBytes int `json:"conversation_buffer_bytes"`
 	// CompactionCount is the agent's context-compaction count at request time.
 	CompactionCount int `json:"compaction_count"`
+	// LatencyMS is the wall time of the call, including queueing and retries.
+	LatencyMS int64 `json:"latency_ms"`
+	// ContextWindow is the model's real window in tokens, 0 when unknown.
+	ContextWindow int `json:"context_window"`
 	// AgentCumulativePrompt/Output are the calling agent's own cumulative
 	// counters (per cloned client), not scan-wide totals.
 	AgentCumulativePrompt int `json:"agent_cumulative_prompt"`
@@ -918,6 +922,8 @@ type persistedAttribution struct {
 	AP int    `json:"ap"` // agent cumulative prompt
 	AO int    `json:"ao"` // agent cumulative output
 	SD string `json:"sd"` // scan id
+	LT int64  `json:"lt"` // latency in ms
+	CW int    `json:"cw"` // context window, 0 = unknown
 }
 
 func toPersisted(r TokenAttribution) persistedAttribution {
@@ -949,6 +955,8 @@ func toPersisted(r TokenAttribution) persistedAttribution {
 		AP: r.AgentCumulativePrompt,
 		AO: r.AgentCumulativeOutput,
 		SD: r.ScanID,
+		LT: r.LatencyMS,
+		CW: r.ContextWindow,
 	}
 }
 
@@ -987,6 +995,8 @@ func (p persistedAttribution) toAttribution() TokenAttribution {
 		SkillResultBytes:        p.SB,
 		ConversationBufferBytes: p.MB,
 		CompactionCount:         p.X,
+		LatencyMS:               p.LT,
+		ContextWindow:           p.CW,
 		AgentCumulativePrompt:   p.AP,
 		AgentCumulativeOutput:   p.AO,
 		RequestCategory:         p.C,

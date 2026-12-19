@@ -120,8 +120,36 @@ func readSmallJSONFile(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+// normalizeTokenDiagnostics gives every list and map of the document a value.
+// A scan that has made no model request yet (a capability-only run, or one
+// that has just started) has none of them, and a nil slice or map is sent as
+// JSON null, which the dashboard's Token usage tab cannot iterate.
+func normalizeTokenDiagnostics(d *scanctx.TokenDiagnostics) {
+	if d.Agents == nil {
+		d.Agents = []scanctx.AgentTokenBreakdown{}
+	}
+	for i := range d.Agents {
+		if d.Agents[i].AgentIDs == nil {
+			d.Agents[i].AgentIDs = []string{}
+		}
+	}
+	if d.Sources.Latest == nil {
+		d.Sources.Latest = []scanctx.AgentContextComposition{}
+	}
+	if d.SpecialistTokens == nil {
+		d.SpecialistTokens = map[string]int{}
+	}
+	if d.AgentTypeTokens == nil {
+		d.AgentTypeTokens = map[string]int{}
+	}
+	if d.CategoryTokens == nil {
+		d.CategoryTokens = map[string]int{}
+	}
+}
+
 func serveTokenUsage(w http.ResponseWriter, diag scanctx.TokenDiagnostics, series []scanctx.TokenRequestPoint) {
 	w.Header().Set("Content-Type", "application/json")
+	normalizeTokenDiagnostics(&diag)
 	if series == nil {
 		series = []scanctx.TokenRequestPoint{}
 	}

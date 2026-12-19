@@ -60,12 +60,44 @@ func (a *Agent) shouldUsePassiveReconGuard() bool {
 		!isReconReportOnlyPhaseSelection(a.allowedPhases)
 }
 
+// passiveReconWholeRun reports whether "Recon phase: Passive only" makes this
+// whole run passive: a discovery-only scan, or one limited to the recon and
+// report phases. Testing is left active on such a scan, but it has no testing
+// part.
+func (a *Agent) passiveReconWholeRun() bool {
+	return normalizeActivityMode(a.reconMode) == activityModePassive &&
+		(a.discoveryMode || isReconReportOnlyPhaseSelection(a.allowedPhases))
+}
+
+// wholeRunPassive reports whether this run is held to passive work from start to
+// end: the scan is passive, or its reconnaissance is passive-only and the run
+// has no testing part. The engine's own prompts to the model read it
+// (ScanState.PassiveScan): the recon directive and the finish contract do not
+// ask such a run for target traffic.
+func (a *Agent) wholeRunPassive() bool {
+	return a.scanIsPassive() || a.passiveReconWholeRun()
+}
+
+// passiveReconGuardNow reports whether this agent of a full scan is still in the
+// passive reconnaissance it has to do before anything else.
+func (a *Agent) passiveReconGuardNow() bool {
+	return a.passiveReconGuardLive.Load() && a.shouldUsePassiveReconGuard()
+}
+
+// passiveReconNow reports whether "Recon phase: Passive only" holds this agent
+// to passive work right now. The activity policy below and the shell and
+// request gates both read it, so the two cannot disagree about when that is.
+func (a *Agent) passiveReconNow() bool {
+	return a.passiveReconWholeRun() || a.passiveReconGuardNow()
+}
+
 func (a *Agent) refreshPassiveReconGuard() {
 	if a.shouldUsePassiveReconGuard() {
 		a.passiveReconGuardActive = !a.passiveReconGuardDone
 	} else {
 		a.passiveReconGuardActive = false
 	}
+	a.passiveReconGuardLive.Store(a.passiveReconGuardActive)
 	a.syncPassiveReconGuardState()
 }
 
@@ -89,6 +121,7 @@ func (a *Agent) syncPassiveReconGuardState() {
 	if a.state == nil {
 		return
 	}
+	a.state.PassiveScan = a.wholeRunPassive()
 	a.state.PassiveReconGuardActive = a.passiveReconGuardActive
 	a.state.PassiveReconGuardDone = a.passiveReconGuardDone
 	a.state.PassiveReconSourceKeys = a.passiveReconSourceKeys
@@ -118,6 +151,7 @@ func (a *Agent) recordPassiveReconBlock() {
 
 func (a *Agent) finishPassiveReconGuard() {
 	a.passiveReconGuardActive = false
+	a.passiveReconGuardLive.Store(false)
 	a.passiveReconGuardDone = true
 	a.syncPassiveReconGuardState()
 }
@@ -375,8 +409,8 @@ func (a *Agent) shouldBlockForShellCutover(toolName string, toolArgs map[string]
 
 func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[string]string) (bool, string) {
 	passiveScan := normalizeActivityMode(a.scanIntensity) == activityModePassive
-	passiveReconGuard := a.passiveReconGuardActive && a.shouldUsePassiveReconGuard()
-	passiveRecon := normalizeActivityMode(a.reconMode) == activityModePassive && (a.discoveryMode || isReconReportOnlyPhaseSelection(a.allowedPhases) || passiveReconGuard)
+	passiveReconGuard := a.passiveReconGuardNow()
+	passiveRecon := a.passiveReconWholeRun() || passiveReconGuard
 	if !passiveScan && !passiveRecon {
 		return false, ""
 	}
@@ -403,7 +437,10 @@ func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[strin
 		combined += " " + strings.ToLower(value)
 	}
 	if isAllowedPassiveLookup(combined, a.activityHosts) {
-		if passiveReconGuard {
+		// batch_exec is judged again one sub-command at a time, and each lookup
+		// in it is counted there. Counting the batch as a whole as well let one
+		// lookup count twice toward completing the passive first step.
+		if passiveReconGuard && lowerTool != "batch_exec" {
 			a.recordPassiveReconLookup(toolName, toolArgs)
 		}
 		return false, ""
@@ -416,7 +453,7 @@ func (a *Agent) shouldBlockForActivityPolicy(toolName string, toolArgs map[strin
 	}
 	if referencesActivityTarget(combined, a.activityHosts) {
 		if isAllowedLocalArtifactAnalysis(lowerTool, toolArgs) {
-			if passiveReconGuard {
+			if passiveReconGuard && lowerTool != "batch_exec" {
 				a.recordPassiveReconLookup(toolName, toolArgs)
 			}
 			return false, ""
@@ -553,7 +590,7 @@ func httpToolDestinations(raw string) []string {
 // reach what a direct request is refused: the operator's machine or listener
 // (shouldBlockForOutOfScope) or another port of a port-pinned target
 // (shouldBlockForTargetScope).
-func (a *Agent) checkHTTPHop(rawURL string) error {
+func (a *Agent) checkHTTPHop(method, rawURL string, resendsBody bool) error {
 	if scopeguard.IsLocalOrListener(a.localGuard, rawURL) {
 		return fmt.Errorf("it points at the operator's machine or the dashboard's listener")
 	}
@@ -563,7 +600,9 @@ func (a *Agent) checkHTTPHop(rawURL string) error {
 				host, pinnedPortList(pins[host]))
 		}
 	}
-	return nil
+	// A scan under the request gate also holds the hop to its engagement scope.
+	// It also holds a hop that sends a state-changing request again.
+	return a.gateRedirectHop(method, rawURL, resendsBody)
 }
 
 // checkDialAddr is the dial guard the agent installs on its tool registries
@@ -634,6 +673,11 @@ func (a *Agent) operatorTargets() []string {
 // sendRaw is httpclient.SendRaw with the agent's dial guard, for the probe and
 // verify tools that check a host by name before sending to it.
 func (a *Agent) sendRaw(req httpclient.RawRequest) (*httpclient.RawResponse, error) {
+	// The request gate judges the URL the tool resolved, which the tool's
+	// arguments do not always show (request_gate.go).
+	if err := a.gateRawRequest(req); err != nil {
+		return nil, err
+	}
 	req.DialGuard = a.checkDialAddr
 	return httpclient.SendRaw(req)
 }

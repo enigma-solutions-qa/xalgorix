@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 )
 
@@ -117,6 +118,19 @@ type ScanState struct {
 	ScanContextID       string // owning scan-context ID, so hooks can reach shared stores (notes) without an import cycle
 	TerminalCalls       int
 	MeaningfulTestCalls int
+	// ShellDisabled is true when the capability cutover withheld terminal_execute
+	// for this engagement (cfg.SpecialistHideShell → Agent.shellCutover). The
+	// typed capabilities are then the ONLY reach into the target, so the finish
+	// contract and recon predicate switch to a capability basis instead of the
+	// shell-command and shell/web-recon floors.
+	ShellDisabled bool
+	// CapabilityCalls counts typed-capability tool calls (CapabilityToolNames) —
+	// the capability-first equivalent of TerminalCalls, so a shell-disabled
+	// specialist's real work is not read as "0 commands executed".
+	CapabilityCalls int
+	// CapabilityToolNames is the set of typed-capability tool names surfaced for
+	// this engagement (from the Agent). Nil for non-capability scans.
+	CapabilityToolNames map[string]bool
 	SkillsLoaded        int
 	UniqueToolsUsed     map[string]bool
 	ReconDone           bool
@@ -167,11 +181,17 @@ type ScanState struct {
 	AuthContextKnown             bool // engine evaluated operator/ingested auth before planning
 	AuthContextAvailable         bool // at least one legitimate account/session is available
 	AllowedPhases                []int
-	PassiveReconGuardActive      bool
-	PassiveReconGuardDone        bool
-	PassiveReconSourceKeys       map[string]bool
-	PassiveReconPassiveLookups   int
-	PassiveReconBlockedActive    int
+	// PassiveScan says the run is held to passive work from start to end: the
+	// scan is passive (scan intensity or specialist mode), or its reconnaissance
+	// is passive-only and the run has no testing part. PassiveEvidenceCalls
+	// counts the passive evidence such a run collected (isPassiveEvidenceCall).
+	PassiveScan                bool
+	PassiveEvidenceCalls       int
+	PassiveReconGuardActive    bool
+	PassiveReconGuardDone      bool
+	PassiveReconSourceKeys     map[string]bool
+	PassiveReconPassiveLookups int
+	PassiveReconBlockedActive  int
 	// ScanDepth is the explicit depth mode: "deep" enforces the full-
 	// methodology recon requirements (service enumeration, parameter
 	// discovery), "standard" treats them as recommended. It is derived once
@@ -326,6 +346,25 @@ type ScanState struct {
 	// response that re-issues a blocked call is exactly the loop.
 	ConsecutiveBlockedCalls int
 	LastBlockedCallHash     string
+
+	// CutoverShellRefusals counts, cumulatively across the whole engagement, the
+	// terminal_execute calls refused by the shell cutover (ShellDisabled). Unlike
+	// ConsecutiveBlockedCalls it is NEVER reset by an interleaved allowed call: a
+	// model told to perform an action with no typed capability in this discipline
+	// (e.g. an online brute-force under the network specialist) alternates blocked
+	// shell attempts with allowed capability re-runs, which resets the consecutive
+	// counter forever and defeats the per-call nudges; on a reachable target the
+	// target-unresponsive breaker never fires either, so the scan loops without
+	// ever calling finish. CutoverShellRefusalKillThreshold bounds it — see
+	// noteCutoverShellRefusal and the dispatch-loop breaker.
+	CutoverShellRefusals int
+
+	// AuthorizationRefusals counts, cumulatively, the calls the gates (typed
+	// capabilities, the shell, the request tools) refused while this agent's
+	// scan had no operational engagement. It stays 0 for an authorized scan, a
+	// passive scan and a scan with no specialist. AuthorizationRefusalLimit
+	// bounds it: see authorization_stop.go.
+	AuthorizationRefusals int
 
 	// CumulativeRateLimitWait tracks time spent parked in the
 	// provider-rate-limit backoff loop during a CONTINUOUS outage. It bounds an
@@ -663,6 +702,15 @@ const (
 	BlockedCallSoftNudge = 3 // consecutive guard-blocked calls → soft corrective nudge
 	BlockedCallHardNudge = 6 // consecutive guard-blocked calls → hard "stop / pivot / finish" nudge
 
+	// CutoverShellRefusalKillThreshold bounds the capability-cutover
+	// persistent-block loop: once the free-form shell has been refused this many
+	// times CUMULATIVELY in a shell-cutover engagement (ScanState.ShellDisabled),
+	// the scan stops cleanly with its findings preserved instead of looping on a
+	// reachable target it cannot act on with a typed capability. Set above a clean
+	// cutover run's incidental count (a well-behaved specialist pivots to typed
+	// capabilities after the first refusal) so it never trips a healthy scan.
+	CutoverShellRefusalKillThreshold = 5
+
 	// NoToolSoftNudgeAt and the related thresholds govern reasoning-loop
 	// recovery, which is NUDGE-ONLY. A reasoning loop is the model emitting
 	// think-only / prose responses with NO tool call. We do NOT compact the
@@ -721,6 +769,24 @@ func noteBlockedToolCall(state *ScanState, name string, args map[string]string) 
 		return fmt.Sprintf("\n\n⚠️ You have attempted this exact blocked action %d times in a row — it will never be permitted. Stop repeating it and pick a different, in-scope and policy-allowed action.", state.ConsecutiveBlockedCalls)
 	}
 	return fmt.Sprintf("\n\n⚠️ %d of your last actions were blocked by scan guards. Change approach — only in-scope targets and policy-allowed actions will run.", state.ConsecutiveBlockedCalls)
+}
+
+// noteCutoverShellRefusal records a shell-cutover block (the free-form shell
+// refused because the specialist engagement runs under the capability cutover)
+// and reports whether the capability-cutover persistent-block breaker should now
+// stop the scan. It is armed ONLY under the cutover (state.ShellDisabled) and
+// ONLY for the shell-cutover block reason (blockReason carries the guard prefix);
+// any other block reason, or a shell-enabled engagement, records nothing and
+// returns false — so the shell-enabled dispatch path is completely unaffected.
+// The counter is cumulative across the engagement and, unlike ConsecutiveBlocked-
+// Calls, is never reset by an interleaved allowed call: alternating a blocked
+// shell attempt with an allowed capability re-run is exactly the loop it bounds.
+func noteCutoverShellRefusal(state *ScanState, blockReason string) bool {
+	if state == nil || !state.ShellDisabled || !strings.HasPrefix(blockReason, shellCutoverBlockPrefix) {
+		return false
+	}
+	state.CutoverShellRefusals++
+	return state.CutoverShellRefusals >= CutoverShellRefusalKillThreshold
 }
 
 // ── Per-Role Temperatures ────────────────────────────────────────────────────
@@ -1220,6 +1286,19 @@ func hookWorkTracker(state *ScanState, args map[string]string) HookResult {
 	if isMeaningfulSecurityTestCall(toolName, args) {
 		state.MeaningfulTestCalls++
 	}
+	// A typed-capability call is real testing work. Counted separately from
+	// TerminalCalls (shell) so the completion gate can recognise a capability-first
+	// (shell-disabled) specialist's work. CapabilityToolNames is nil for scans that
+	// surfaced no capabilities, so this is a no-op there.
+	if state.CapabilityToolNames[toolName] {
+		state.CapabilityCalls++
+	}
+	// This hook runs once every guard has passed, so in a run held to passive
+	// work a call counted here is one the passive floor released: a passive
+	// lookup, a passive capability, or local work on what was collected.
+	if state.PassiveScan && isPassiveEvidenceCall(toolName) {
+		state.PassiveEvidenceCalls++
+	}
 	// OAST coverage belongs to the whole scan, not to whichever delegated
 	// specialist happened to plant the callback. Without this shared marker a
 	// child can complete a valid blind probe, then the coordinator repeats the
@@ -1295,7 +1374,7 @@ func hookWorkTracker(state *ScanState, args map[string]string) HookResult {
 			strings.Contains(cmd, "sleep(") || strings.Contains(cmd, "alert(") ||
 			strings.Contains(cmd, "<script>") || strings.Contains(cmd, "' or ") ||
 			strings.Contains(cmd, "' and ") || strings.Contains(cmd, "{{7*7}}") ||
-			strings.Contains(cmd, "etc/passwd") || strings.Contains(cmd, "xalg0r1x") ||
+			strings.Contains(cmd, "etc/passwd") ||
 			strings.Contains(cmd, "$ne") || strings.Contains(cmd, "$gt") ||
 			strings.Contains(cmd, "__proto__") || strings.Contains(cmd, "%0d%0a") ||
 			(strings.Contains(cmd, "content-length") && strings.Contains(cmd, "transfer-encoding"))
@@ -1959,7 +2038,8 @@ func extractHostFromCmd(cmd string) string {
 
 // ── hookCurlPreference ───────────────────────────────────────────────────────
 // Enforces the policy: prefer curl (via terminal_execute) for all HTTP requests.
-// send_request truncates responses at 10KB and doesn't track endpoints.
+// send_request shows only the first 10KB of a response and doesn't track
+// endpoints.
 // browser_action is slow and heavyweight — only justified for auth flows,
 // dynamic JS rendering, or form interaction.
 func hookCurlPreference(state *ScanState, args map[string]string) HookResult {
@@ -2015,7 +2095,7 @@ Switch to curl now — it's faster and gives you full response bodies.`,
 		if !hasAuthHeaders && state.SendRequestCalls == 1 {
 			return HookResult{
 				Nudge: fmt.Sprintf(`💡 TIP: Prefer curl over send_request for %s requests.
-send_request truncates responses at 10KB — JS bundles, API responses, and HTML pages are often 50-500KB.
+send_request shows only the first 10KB of a response (the full body goes to a file you then have to grep) — JS bundles, API responses, and HTML pages are often 50-500KB.
 Use instead: curl -sk -X %s <URL> -H "header: value"
 Reserve send_request for short authenticated requests (session cookies or auth headers).`, method, method),
 			}
@@ -2024,7 +2104,7 @@ Reserve send_request for short authenticated requests (session cookies or auth h
 		// 3 uses without auth context: stronger warning once
 		if !hasAuthHeaders && state.SendRequestCalls == 3 {
 			return HookResult{
-				Nudge: fmt.Sprintf(`⛔ STOP using send_request (%d calls) — you are missing data due to 10KB truncation.
+				Nudge: fmt.Sprintf(`⛔ STOP using send_request (%d calls) — it shows only the first 10KB of each response; curl gives you the whole body.
 Switch to curl immediately:
   curl -sk -X %s <URL> -H "Content-Type: application/json" -d '{"key":"value"}'
   mkdir -p tmp && curl -sk <URL> -o tmp/response.html && wc -c tmp/response.html
@@ -2903,10 +2983,110 @@ func hookFinishGatekeeper(state *ScanState, args map[string]string) HookResult {
 	return result
 }
 
+// capabilityFinishGate is the finish contract for a capability-first engagement
+// (the shell was cut over, so terminal_execute is withheld). The shell-command
+// and shell/web-recon floors enforced by the main gate cannot be met — the typed
+// capabilities are the only reach into the target — so completion is gated on a
+// floor of real capability calls (the vacuous-pass guard: a finish with little or
+// no testing is still rejected) plus the sanity iteration floor. It never
+// demands a web surface, so a network (or other non-web) specialist can finish
+// once it has exercised its discipline's typed capabilities.
+func capabilityFinishGate(state *ScanState) HookResult {
+	const minCapabilityActions = 3
+	// Shell calls (if any slipped through in a shadow→cutover edge) also count as
+	// testing actions; CapabilityCalls is the capability-first equivalent.
+	actions := state.CapabilityCalls + state.TerminalCalls
+	if actions < minCapabilityActions {
+		return HookResult{
+			Block:       true,
+			BlockReason: fmt.Sprintf("Only %d capability action(s) executed. Run the discipline's typed capabilities (for example host/service discovery and service-specific probes) before finishing.", actions),
+		}
+	}
+	if state.Iteration < 3 {
+		return HookResult{
+			Block:       true,
+			BlockReason: fmt.Sprintf("Only %d iteration(s) completed. Exercise more of the discipline's capabilities before finishing.", state.Iteration+1),
+		}
+	}
+	return HookResult{}
+}
+
+// isPassiveEvidenceCall reports whether a call that ran in a run held to passive
+// work is passive evidence gathering: a shell command (local work or one of the
+// fixed passive lookups: nothing else runs), web_search, a read of a fixed
+// passive source through http_request, or a typed capability whose own mode is
+// passive. A capability of another mode is refused inside the call there, so it
+// is not counted.
+func isPassiveEvidenceCall(toolName string) bool {
+	switch toolName {
+	case "terminal_execute", "web_search", "http_request":
+		return true
+	}
+	c, ok := capability.ByToolName(toolName)
+	return ok && c.Mode == capability.Passive
+}
+
+// passiveFinishMinEvidence is how many passive evidence steps a run held to
+// passive work makes before it may finish.
+const passiveFinishMinEvidence = 3
+
+// passiveFinishGate is the finish contract of a run held to passive work from
+// start to end. The standard contract asks for port scanning, directory
+// brute-forcing, parameter testing, per-endpoint coverage and callback probes,
+// and the passive floor refuses every one of them. A passive run was therefore
+// told at each finish to do what it would be refused, and ended only at the
+// rejection ceiling. This contract asks for what such a run can do, and keeps a
+// floor so that it cannot finish having looked at nothing.
+func passiveFinishGate(state *ScanState) HookResult {
+	need := passiveFinishMinEvidence
+	if state.DelegatedAgent {
+		need = 1
+	}
+	if state.PassiveEvidenceCalls >= need {
+		return HookResult{}
+	}
+	return HookResult{
+		Block: true,
+		BlockReason: fmt.Sprintf("This run is held to passive work, and only %d passive evidence step(s) ran (%d needed). "+
+			"Before finishing, collect passive evidence: web_search, a read of the fixed passive sources (certificate transparency, web archives, passive DNS), a passive typed capability, or local analysis of files already collected. "+
+			"Nothing is sent to the target in this run, so port scanning, directory brute-forcing and parameter testing are not asked for and would be refused: record what could not be tested as not assessed.",
+			state.PassiveEvidenceCalls, need),
+	}
+}
+
+// finishRejectionMessage is what the model is shown when its finish is sent
+// back: the reason, and what to do next. A run held to passive work is not told
+// to go on to a next phase of testing, which it has not got.
+func finishRejectionMessage(state *ScanState, reason string) string {
+	if state != nil && state.PassiveScan {
+		return fmt.Sprintf("⚠️ FINISH REJECTED — %s\n\nDo not call finish again until that is done.", reason)
+	}
+	return fmt.Sprintf("⚠️ FINISH REJECTED — %s\n\nDO NOT call finish again until you have done more testing.\nContinue with the NEXT PHASE of testing NOW.", reason)
+}
+
 // finishGatekeeperChecks is the finish contract hookFinishGatekeeper enforces
 // below the rejection ceiling: it returns a blocking result naming the work
 // still owed, or an empty result when the finish may go through.
 func finishGatekeeperChecks(state *ScanState, maxRejections int) HookResult {
+	// A run held to passive work can meet none of the contracts below (see
+	// passiveFinishGate). Checked first: it holds with or without the cutover,
+	// for the root agent and for a delegated one.
+	if state.PassiveScan {
+		return passiveFinishGate(state)
+	}
+
+	// Capability-first engagement (shell cut over): the typed, gated capabilities
+	// are the ONLY reach into the target, so the shell-command floors and the
+	// shell/web reconnaissance milestones enforced below cannot be met — a network
+	// (or other non-web) specialist that ran its typed capabilities would otherwise
+	// be told it executed "0 commands" and loop until the rejection ceiling. Switch
+	// to a capability contract (vacuous-pass guard preserved). Delegated specialists
+	// keep their own lane contract below, made capability-aware. The shell-enabled
+	// path is entirely unchanged.
+	if state.ShellDisabled && !state.DelegatedAgent {
+		return capabilityFinishGate(state)
+	}
+
 	// Discovery mode (Phase 1 enumeration): allow finish after minimum work
 	if state.DiscoveryMode {
 		if state.TerminalCalls < 3 {
@@ -2944,7 +3124,9 @@ func finishGatekeeperChecks(state *ScanState, maxRejections int) HookResult {
 	// inventory, and 50-iteration gates creates runaway workers that the root can
 	// never collect. Still require a real security action and honor their plan.
 	if state.DelegatedAgent {
-		if state.MeaningfulTestCalls < 1 {
+		// Capability calls count as a security test too, so a shell-disabled
+		// delegated specialist is not stalled for having run "no" shell command.
+		if state.MeaningfulTestCalls < 1 && state.CapabilityCalls < 1 {
 			return HookResult{
 				Block:       true,
 				BlockReason: "Delegated specialist has not performed a security test yet. Exercise or verify at least one assigned hypothesis, record the evidence, then finish.",

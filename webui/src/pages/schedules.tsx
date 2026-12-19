@@ -1,7 +1,9 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useI18n } from "@/i18n";
+import { modeNeedsAuthorization } from "@/lib/authorization";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -121,6 +123,7 @@ function formatScheduleWindow(s: ScanSchedule): string {
 
 export default function SchedulesPage() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const { data, isLoading, error, refetch } = useSchedulesList();
   const createMutation = useCreateSchedule();
   const updateMutation = useUpdateSchedule();
@@ -274,7 +277,8 @@ export default function SchedulesPage() {
 
   // Trigger ad-hoc scan execution
   async function handleTrigger(sch: ScanSchedule) {
-    if (!window.confirm(`Trigger ad-hoc scan for "${sch.name}" now?`)) return;
+    if (!(await confirm({ title: `Trigger ad-hoc scan for "${sch.name}" now?`, confirmLabel: "Trigger" })))
+      return;
     try {
       await triggerMutation.mutateAsync(sch.id);
       alert("Scan triggered successfully!");
@@ -286,9 +290,11 @@ export default function SchedulesPage() {
   // Delete schedule
   async function handleDelete(sch: ScanSchedule) {
     if (
-      !window.confirm(
-        `Are you sure you want to delete the schedule "${sch.name}"?`,
-      )
+      !(await confirm({
+        title: `Delete the schedule "${sch.name}"?`,
+        destructive: true,
+        confirmLabel: "Delete",
+      }))
     )
       return;
     try {
@@ -757,13 +763,22 @@ export default function SchedulesPage() {
             </div>
 
             <div className="space-y-2">
-              <Label>Specialists (A–R)</Label>
+              <Label>Specialists (A–S)</Label>
               <SpecialistSelect
                 value={specialistSel}
                 onChange={setSpecialistSel}
                 instruction={instruction}
                 target={targetsText}
+                authorizationAvailable={false}
               />
+              {modeNeedsAuthorization(specialistSel.specialist_mode) && (
+                <p
+                  data-testid="schedule-authorization-note"
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 text-pretty"
+                >
+                  {t("schedules.authorization.note")}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

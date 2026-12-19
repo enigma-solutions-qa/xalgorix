@@ -150,6 +150,9 @@ type localHandler struct {
 	bridgeTransports sync.Map // *Proxy -> *http.Transport
 	// guard, when non-nil, refuses destinations (see StartGuardedLocal).
 	guard GuardFunc
+	// destination, when non-nil, is asked about each destination as the client
+	// named it, before guard (GuardedOptions.Destination).
+	destination GuardFunc
 	// fixed is the upstream a guarded handler forwards everything through,
 	// or nil.
 	fixed *upstreamRoute
@@ -184,6 +187,12 @@ func (h *localHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	transport := h.transport
 	target := requestHostPort(r.URL)
 	if h.guard != nil {
+		if h.destination != nil {
+			if err := h.destination(target); err != nil {
+				refuseDestination(w, target, err)
+				return
+			}
+		}
 		if err := h.guard(target); err != nil {
 			refuseDestination(w, target, err)
 			return

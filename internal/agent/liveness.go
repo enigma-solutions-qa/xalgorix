@@ -172,12 +172,21 @@ func (a *Agent) semanticIdleRemaining() time.Duration {
 	if a.cfg == nil || a.cfg.MaxNonProgressSec <= 0 || a.scanBudget == nil {
 		return time.Duration(1<<63 - 1)
 	}
+	return a.semanticIdleRemainingWithin(a.cfg.MaxNonProgressSec)
+}
+
+// semanticIdleRemainingWithin is semanticIdleRemaining for a limit that was read
+// earlier. The watchdog goroutine calls it with the limit it was started with:
+// the owner loop may replace a.cfg after the watchdog starts (the context fit
+// swaps in a copy with a smaller checklist), and the goroutine must not read
+// that field while it is being written. The copy carries the same limit.
+func (a *Agent) semanticIdleRemainingWithin(limitSec int) time.Duration {
 	a.scanBudget.persistMu.Lock()
 	defer a.scanBudget.persistMu.Unlock()
 	if a.scanBudget.progressAt.IsZero() {
 		a.scanBudget.progressAt = time.Now()
 	}
-	return time.Until(a.scanBudget.progressAt.Add(time.Duration(a.cfg.MaxNonProgressSec) * time.Second))
+	return time.Until(a.scanBudget.progressAt.Add(time.Duration(limitSec) * time.Second))
 }
 
 // The active idle clock also bounds a blocked model request or tool wait.
@@ -190,10 +199,11 @@ func (a *Agent) startSemanticWatchdog() func() {
 	a.ctx = ctx
 	a.client.SetContext(ctx)
 	done := make(chan struct{})
+	limitSec := a.cfg.MaxNonProgressSec
 	go func() {
 		defer close(done)
 		for {
-			remaining := a.semanticIdleRemaining()
+			remaining := a.semanticIdleRemainingWithin(limitSec)
 			if remaining <= 0 {
 				a.livenessExpired.Store(true)
 				cancel()

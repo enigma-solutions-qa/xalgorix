@@ -53,7 +53,7 @@ export default function ToolExplorerPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Tool Explorer</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The supported toolbox, drawn from the A–R specialists and probed for
+          The supported toolbox, drawn from the A–S specialists and probed for
           availability in this environment. The agent selects and runs these
           automatically; experienced testers can also launch an installed tool
           in the operator terminal.

@@ -23,6 +23,13 @@ func (a *Agent) normalizeTerminalCommand(command string) (normalized, note strin
 	return normalized, note
 }
 
+// shellCutoverBlockPrefix is the block-message prefix emitted when the free-form
+// shell is refused because the specialist engagement runs under the capability
+// cutover (ScanState.ShellDisabled). It is also how the dispatch loop attributes
+// a block to the cutover for the persistent-block breaker — see
+// noteCutoverShellRefusal.
+const shellCutoverBlockPrefix = "⛔ CAPABILITY CUTOVER — SHELL DISABLED — "
+
 // toolBlockGuard is one pre-execution block guard with the prefix used when it
 // blocks a call.
 type toolBlockGuard struct {
@@ -30,27 +37,40 @@ type toolBlockGuard struct {
 	check  func(toolName string, toolArgs map[string]string) (bool, string)
 }
 
+// activityPolicyBlockPrefix opens the refusal of a call the activity policy
+// stopped (a passive scan, or reconnaissance that is passive-only).
+const activityPolicyBlockPrefix = "⛔ ACTIVITY POLICY BLOCKED TOOL — "
+
 // toolBlockGuards is the ordered list of block guards every tool call passes
 // before it runs. The main dispatch loop and batch_exec both evaluate this one
 // list, so a sub-command batch_exec runs cannot skip a guard the loop enforces
 // (the drift that let an earlier batch design bypass scope and rate limits).
 func (a *Agent) toolBlockGuards() []toolBlockGuard {
 	return []toolBlockGuard{
-		{"⛔ CAPABILITY CUTOVER — SHELL DISABLED — ", a.shouldBlockForShellCutover},
-		{"⛔ ACTIVITY POLICY BLOCKED TOOL — ", a.shouldBlockForActivityPolicy},
+		{shellCutoverBlockPrefix, a.shouldBlockForShellCutover},
+		{shellGateBlockPrefix, a.shouldBlockForShellReach},
+		{requestGateBlockPrefix, a.shouldBlockForRequestReach},
+		{activityPolicyBlockPrefix, a.shouldBlockForActivityPolicy},
 		{"⛔ PHASE RESTRICTION BLOCKED TOOL — ", a.shouldBlockForPhaseRestriction},
 		{"⛔ AUTH PREREQUISITE GUARD BLOCKED TOOL — ", a.shouldBlockForMissingAuthPrerequisites},
 		{"⛔ OUT-OF-SCOPE TARGET BLOCKED — ", a.shouldBlockForOutOfScope},
 		{"⛔ OUTSIDE SCAN BOUNDARY — ", a.shouldBlockForTargetScope},
+		// Last on purpose: the effect hold asks an operator, so it only judges
+		// a call every guard above released (effect_hold.go).
+		{effectHoldBlockPrefix, a.shouldBlockForEffectHold},
 	}
 }
 
 // firstToolBlockReason returns the block message (guard prefix + reason) from the
-// first guard that refuses (name, args), and whether any guard blocked. It has NO
-// side effects: a caller that wants the consecutive-blocked-call streak updated
-// (the main dispatch loop does this once per tool call) appends
-// noteBlockedToolCall itself. batch_exec checks many sub-commands in one tool
-// call, so it must NOT bump that per-call streak counter per sub-command.
+// first guard that refuses (name, args), and whether any guard blocked. It writes
+// nothing to the audit trail and asks for no approval: guardToolCall does both,
+// once the whole chain has decided. Its one side effect is the activity
+// policy's count of the passive lookups an agent makes in its passive first
+// step (recordPassiveReconLookup). A caller that wants the
+// consecutive-blocked-call streak updated (the main dispatch loop does this once
+// per tool call) appends noteBlockedToolCall itself. batch_exec checks many
+// sub-commands in one tool call, so it must NOT bump that per-call streak counter
+// per sub-command.
 func (a *Agent) firstToolBlockReason(toolName string, toolArgs map[string]string) (string, bool) {
 	for _, g := range a.toolBlockGuards() {
 		if blocked, reason := g.check(toolName, toolArgs); blocked {

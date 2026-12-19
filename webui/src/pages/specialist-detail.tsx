@@ -21,6 +21,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { modeTooltip } from "@/lib/execution-modes";
+import {
+  AuthorizationFields,
+  authorizationFieldId,
+  type AuthorizationError,
+} from "@/components/authorization-fields";
+import {
+  EMPTY_AUTHORIZATION,
+  authorizationForLaunch,
+  authorizationServerError,
+  modeNeedsAuthorization,
+  type AuthorizationDraft,
+} from "@/lib/authorization";
+import { serverErrorText } from "@/api/client";
 import {
   useSpecialists,
   useStartScan,
@@ -182,6 +196,11 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
   const [btOwned, setBtOwned] = useState(false);
   const [btPairing, setBtPairing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Authorization for a non-passive posture (sent as `authorization`; the server
+  // records it as the scan's engagement). Radio launchers (Wi-Fi / Bluetooth)
+  // keep their own adapter and device gates and do not use it.
+  const [authDraft, setAuthDraft] = useState<AuthorizationDraft>(EMPTY_AUTHORIZATION);
+  const [authError, setAuthError] = useState<AuthorizationError | null>(null);
 
   const profile = useMemo(
     () => (data?.profiles ?? []).find((p) => p.id === wantId),
@@ -238,6 +257,8 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
       : "";
   }, [mode, profile]);
 
+  const authApplies = !isRadioLauncher && modeNeedsAuthorization(effectiveMode);
+
   async function run() {
     if (!profile) return;
     const tgt = target.trim();
@@ -263,6 +284,22 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
       setError("Enter a target to assess.");
       return;
     }
+    const launch = authorizationForLaunch({
+      applies: authApplies,
+      draft: authDraft,
+      saveOnly: false,
+    });
+    if (!launch.ok) {
+      setAuthError({ field: launch.field, message: launch.message });
+      setError(launch.message);
+      if (launch.field) {
+        document
+          .getElementById(authorizationFieldId("assess-auth", launch.field))
+          ?.focus();
+      }
+      return;
+    }
+    setAuthError(null);
     setError(null);
     try {
       // Radio discovery has no URL target: the subject is the local RF
@@ -282,6 +319,7 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
         scan_intensity: intensityFor(effectiveMode),
         recon_mode: intensityFor(effectiveMode),
         instruction: instruction.trim() || undefined,
+        authorization: launch.authorization,
         wireless_interface: isWireless ? wirelessIface : undefined,
         bluetooth_adapter: isBluetooth ? btAdapter : undefined,
         ...(isBluetooth && btDevice.trim()
@@ -297,9 +335,12 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
         (res as { id?: string }).id;
       nav(sid ? `/scans/${sid}` : "/scans");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to start assessment",
-      );
+      const text = serverErrorText(err, "Failed to start assessment");
+      setError(text);
+      // A refusal of the authorization goes to its section; one of the
+      // page-dependency hosts goes to that field.
+      const authRefusal = authApplies ? authorizationServerError(text) : null;
+      if (authRefusal) setAuthError(authRefusal);
     }
   }
 
@@ -364,11 +405,7 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
               {profile.execution_modes.map((m) => (
                 <span
                   key={m}
-                  title={
-                    m === "passive"
-                      ? "Backend-enforced floor"
-                      : "Agent-guided posture (not hard-enforced)"
-                  }
+                  title={modeTooltip(m)}
                   className={cn(
                     "rounded-sm border px-1 py-0.5 text-[10px]",
                     m === "passive"
@@ -559,6 +596,23 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
             />
           </div>
 
+          {authApplies && (
+            <AuthorizationFields
+              compact
+              idPrefix="assess-auth"
+              mode={effectiveMode}
+              targets={target.trim() ? [target.trim()] : []}
+              scanMode=""
+              value={authDraft}
+              onChange={(next) => {
+                setAuthDraft(next);
+                setAuthError(null);
+                setError(null);
+              }}
+              error={authError}
+            />
+          )}
+
           {isWireless && !WIRELESS_METHODOLOGY_READY && (
             <div className="rounded-md border border-warning/40 bg-warning/[0.06] px-3 py-2 text-xs text-muted-foreground">
               <span className="font-medium text-foreground">
@@ -571,7 +625,10 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
           )}
 
           {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
               {error}
             </div>
           )}
@@ -612,8 +669,10 @@ function SpecialistDetail({ wantId }: { wantId: string }) {
           </div>
           <p className="text-[11px] text-muted-foreground">
             Starts a scan scoped to this discipline and opens its live view. The
-            agent runs the discipline&apos;s tools; scope and safety stay
-            enforced by the backend.
+            agent runs the discipline&apos;s tools. In the active, approval and
+            attended postures they reach the target only under the authorization
+            above: typed capabilities, shell commands, HTTP requests and the
+            browser are all held to it and to its scope.
           </p>
         </CardContent>
       </Card>

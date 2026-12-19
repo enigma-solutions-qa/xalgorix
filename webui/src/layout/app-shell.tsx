@@ -6,6 +6,7 @@ import { Topbar } from "./topbar";
 import { GlobalStatusBar } from "@/components/status-bar";
 import { ConnectionBanner } from "@/components/connection-status";
 import { LegacyImportBanner } from "@/components/legacy-import-banner";
+import { ApprovalsPanel } from "@/components/approvals-panel";
 import { CommandPalette } from "@/components/command-palette";
 import { useWSStore } from "@/store/ws";
 import { useI18n } from "@/i18n";
@@ -83,6 +84,8 @@ export function AppShell() {
         <GlobalStatusBar />
         <ConnectionBanner />
         <LegacyImportBanner />
+        {/* Held actions wait for an operator: shown on every page while a scan has one. */}
+        <ApprovalsPanel />
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6">
             <Outlet />

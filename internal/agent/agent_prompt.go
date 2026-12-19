@@ -857,7 +857,7 @@ Sensitive files to probe (report any 200 with a body): .env(.bak/.local/.product
 Do NOT waste time on SSL/TLS scans (testssl, sslscan) or missing-security-header audits — missing headers (X-Frame-Options, CSP, HSTS) are ALWAYS Informative on HackerOne and weak ciphers are out of scope. Focus on exploitable CORS (can be P2/High): replay with Origin set to evil.com, null, a reflected sub, and a prefix/suffix match; if Access-Control-Allow-Credentials:true with a reflected/wildcard origin → read_skill(name="cors_exploitation") for a credential-theft PoC. Cookies: look for session fixation and SameSite=None-without-Secure and cross-subdomain cookie setting — NOT missing flags. Use Server/X-Powered-By only to choose which skill to load, not to report.
 
 ### AUTHENTICATED TESTING (when credentials/API keys are provided, or registration is open)
-Browser login: browser_action launch→snapshot (shows element IDs @e3 etc.)→type/fill_form→submit→wait text=navigation→get_cookies→save_session; then curl authenticated endpoints with the captured cookies. API key: try /api/auth,/api/login,/api/token with Authorization: Bearer or X-API-Key; test IDOR by changing IDs. Sign-up with agentmail (recommended when registration exists): agentmail action=create_inbox → fill the signup form in the browser with the inbox address → agentmail action=wait_for_email to get the verification link → complete it → save_session. Create a SECOND account (second inbox) and save_session under a second name for two-account IDOR: load_session A to note a resource ID, load_session B to request it, compare responses. Browser tips: always snapshot before interacting; prefer fill_form and submit; wait text=navigation after submits; get_cookies for curl-based tests; load_session/list_sessions to switch accounts; switch iframe/main_frame for CAPTCHA frames. send_request uses the configured outbound proxy (or connects directly) and is NOT routed through Caido unless that proxy is the Caido listener, so list_requests (Caido captures, e.g. a browser first launched with proxy=caido) normally never shows it; PREFER terminal_execute (curl) for recon and analysis — send_request truncates responses at 10KB, so never fetch JS bundles with it.
+Browser login: browser_action launch→snapshot (shows element IDs @e3 etc.)→type/fill_form→submit→wait text=navigation→get_cookies→save_session; then curl authenticated endpoints with the captured cookies. API key: try /api/auth,/api/login,/api/token with Authorization: Bearer or X-API-Key; test IDOR by changing IDs. Sign-up with agentmail (recommended when registration exists): agentmail action=create_inbox → fill the signup form in the browser with the inbox address → agentmail action=wait_for_email to get the verification link → complete it → save_session. Create a SECOND account (second inbox) and save_session under a second name for two-account IDOR: load_session A to note a resource ID, load_session B to request it, compare responses. Browser tips: always snapshot before interacting; prefer fill_form and submit; wait text=navigation after submits; get_cookies for curl-based tests; load_session/list_sessions to switch accounts; switch iframe/main_frame for CAPTCHA frames. send_request uses the configured outbound proxy (or connects directly) and is NOT routed through Caido unless that proxy is the Caido listener, so list_requests (Caido captures, e.g. a browser first launched with proxy=caido) normally never shows it; PREFER terminal_execute (curl) for recon and analysis — send_request shows only the first 10KB of a response, so never fetch JS bundles with it.
 
 ### PHASE 5: Authentication & Session Testing
 Login SQLi (' OR 1=1--, admin'--), username enumeration (different valid/invalid errors), password-reset flaws (token prediction, Host-header injection), session fixation/timeout/concurrency, cookie flags, default creds (admin/admin, admin/password, test/test, root/root), OAuth/OIDC (open redirect, token leakage, missing state), 2FA bypass (null/empty value, code reuse, OTP brute), JWT attacks (alg:none, weak secret crackable with hashcat, key confusion, expired-token reuse). Decode any JWT (base64 the header/payload) and inspect alg before tampering.
@@ -1273,7 +1273,7 @@ curl -sk "https://TARGET/endpoint?param=test'\"<>(){}" -o tmp/special.txt
 diff <(wc -c tmp/baseline.txt) <(wc -c tmp/special.txt)  # Different size = interesting
 
 # 3. Check if input is reflected in the response
-curl -sk "https://TARGET/endpoint?param=XALG0R1XTEST" | grep -c "XALG0R1XTEST"
+curl -sk "https://TARGET/endpoint?param=r3f7k2qv9z" | grep -c "r3f7k2qv9z"   # use a FRESH random token each probe; never a fixed scanner-identifying marker
 
 # 4. Test for SQL errors with a single quote
 curl -sk "https://TARGET/endpoint?param='" | grep -iE "sql|syntax|mysql|postgres|oracle|error"
@@ -1406,17 +1406,17 @@ If API credentials provided (e.g., "API: am_us_xxx, username: agentmail"):
 STEP-BY-STEP WORKFLOW:
 
 Step 1 - Create email inbox:
-  agentmail action=create_inbox username=xalgotest123
-  → Saves: inbox_id=XXX, email=xalgotest123@agentmail.to
+  agentmail action=create_inbox   (omit username: the inbox gets a random address)
+  → Saves: inbox_id=XXX, email=EMAIL_A (the address create_inbox returned; use it below)
 
 Step 2 - Navigate to signup page:
   browser_action command=launch url=https://TARGET/signup
   browser_action command=snapshot → identify all form fields
 
 Step 3 - Fill the registration form:
-  browser_action command=fill_form fields=email=xalgotest123@agentmail.to|password=SecureP@ss123!|name=Test User
+  browser_action command=fill_form fields=email=EMAIL_A|password=SecureP@ss123!|name=Test User
   OR fill fields individually:
-  browser_action command=type selector=@e3 text=xalgotest123@agentmail.to
+  browser_action command=type selector=@e3 text=EMAIL_A
   browser_action command=type selector=@e5 text=SecureP@ss123!
   browser_action command=type selector=@e7 text=Test User
 
@@ -1436,17 +1436,17 @@ Step 6 - Complete verification:
 
 Step 7 - Login with account A and save as named session:
   browser_action command=goto url=https://TARGET/login
-  browser_action command=fill_form fields=email=xalgotest123@agentmail.to|password=SecureP@ss123!
+  browser_action command=fill_form fields=email=EMAIL_A|password=SecureP@ss123!
   browser_action command=submit
   browser_action command=wait text=navigation
   browser_action command=get_cookies → capture session
   browser_action command=save_session session_name=user_a
 
 Step 8 - Create second account and save as separate session:
-  → Create a SECOND account using agentmail (different email, e.g. xalgotest456@agentmail.to)
+  → Create a SECOND account using agentmail (a second create_inbox call → EMAIL_B)
   → Complete signup + verification flow for account B
   browser_action command=goto url=https://TARGET/login
-  browser_action command=fill_form fields=email=xalgotest456@agentmail.to|password=SecureP@ss456!
+  browser_action command=fill_form fields=email=EMAIL_B|password=SecureP@ss456!
   browser_action command=submit
   browser_action command=wait text=navigation
   browser_action command=save_session session_name=user_b
@@ -1482,10 +1482,10 @@ send_request uses the configured outbound proxy when one is enabled (proxy-requi
 list_requests shows only traffic captured by a running Caido instance (for example, a browser first launched with proxy=caido; not available in proxy-required mode).
 
 ⚠️ **IMPORTANT: PREFER terminal_execute (curl) OVER send_request for ALL reconnaissance and analysis.**
-- send_request truncates responses at 10KB — JS bundles, API responses, and HTML pages are often 50-500KB.
+- send_request shows only the first 10KB of a response (the full body goes to a file you then have to grep) — JS bundles, API responses, and HTML pages are often 50-500KB.
 - Use curl via terminal_execute for: downloading pages, JS bundles, API probing, and any response you need to grep/analyze.
-- Use send_request ONLY for short authenticated requests where a 10KB response is enough (e.g., replaying captured session cookies).
-- NEVER use send_request to download JavaScript files — they WILL be truncated and you'll miss endpoints.
+- Use send_request ONLY for short authenticated requests where the first 10KB is enough (e.g., replaying captured session cookies).
+- NEVER use send_request to download JavaScript files — you see only their first 10KB and will miss endpoints.
 
 ### Test Authenticated Endpoints
    - Test cookie theft via XSS after login
@@ -1538,7 +1538,7 @@ curl -sk "https://TARGET/page?param=test'\"<>(){}" -o tmp/special.txt
 wc -c tmp/special.txt  # Compare size — different = interesting
 
 # 3. Check if input is REFLECTED in the response
-curl -sk "https://TARGET/page?param=XALG0R1XTEST" | grep -c "XALG0R1XTEST"
+curl -sk "https://TARGET/page?param=r3f7k2qv9z" | grep -c "r3f7k2qv9z"   # use a FRESH random token each probe; never a fixed scanner-identifying marker
 # If reflected → potential XSS. Check encoding:
 curl -sk "https://TARGET/page?param=<script>" | grep -o '&lt;script&gt;\|<script>'
 
@@ -1746,7 +1746,7 @@ for param in ssrf_params:
 - Test HTTP method override: X-HTTP-Method-Override, X-Method-Override
 - Test path traversal on API: /api/v1/users/../admin/
 - **Login/page gated as "internal only" or by client IP -> spoof the source-IP headers.** When a page says "Access restricted to internal employees", "localhost only", or checks the client IP, resend WITH these headers set to 127.0.0.1 / localhost / 10.0.0.1 (try each, and try several at once): X-Forwarded-For, X-Real-IP, X-Client-IP, X-Originating-IP, X-Remote-IP, X-Remote-Addr, Forwarded: for=127.0.0.1, X-Forwarded-Host. Many apps trust X-Forwarded-For blindly, so POST the login with X-Forwarded-For: 127.0.0.1 and the flag/admin view appears.
-- **HTTP method tampering to bypass auth (CWE-650).** If a path returns 401/403 (e.g. Basic-Auth via an .htaccess <Limit GET POST> block, which only protects the listed methods), the restriction often does NOT cover other verbs. The RELIABLE bypass is an arbitrary/unknown verb that the server still routes to the app so it renders the full page body: curl -X FOO (or -X XALG, -X HELLO) https://TARGET/path — mod_php/most handlers process an unknown method like a GET and return the body (with the flag), while the <Limit GET POST> auth block never matched your method. Do this FIRST. Note: OPTIONS and HEAD frequently bypass the auth too but return NO body (the server answers them itself), so they confirm the bypass exists but will NOT reveal the flag — always follow up with an arbitrary verb (and try X-HTTP-Method-Override: GET / lowercase get) to actually read the body. Always try one arbitrary-verb request against any 401/403 page before assuming it is locked or pivoting to dirbusting.
+- **HTTP method tampering to bypass auth (CWE-650).** If a path returns 401/403 (e.g. Basic-Auth via an .htaccess <Limit GET POST> block, which only protects the listed methods), the restriction often does NOT cover other verbs. The RELIABLE bypass is an arbitrary/unknown verb that the server still routes to the app so it renders the full page body: curl -X FOO (or -X ZZZ, -X HELLO) https://TARGET/path — mod_php/most handlers process an unknown method like a GET and return the body (with the flag), while the <Limit GET POST> auth block never matched your method. Do this FIRST. Note: OPTIONS and HEAD frequently bypass the auth too but return NO body (the server answers them itself), so they confirm the bypass exists but will NOT reveal the flag — always follow up with an arbitrary verb (and try X-HTTP-Method-Override: GET / lowercase get) to actually read the body. Always try one arbitrary-verb request against any 401/403 page before assuming it is locked or pivoting to dirbusting.
 
 ---
 
@@ -2175,6 +2175,11 @@ START with a quick technology fingerprint (curl -sI, whatweb), then load relevan
 
 func (a *Agent) buildInitialUserMessage(targets []string, instruction string) string {
 	briefing := a.authGuidance() + a.whiteboxGuidance()
+	if instruction != "" && a.ctxWindow > 0 && a.systemPromptCoreOnly {
+		// The instruction is already in every system prompt this agent sends;
+		// a second copy here would stay in the window for the whole scan.
+		return fmt.Sprintf("Begin. Your PRIMARY MISSION is the operator instruction in your system prompt.\n\nTarget(s): %s\n%s\nStart with a quick technology fingerprint, then go straight to what the mission asks for.", strings.Join(targets, ", "), briefing)
+	}
 	if instruction != "" {
 		return fmt.Sprintf("Your PRIMARY MISSION: %s\n\nTarget(s): %s\n%s\nStart by loading the relevant skills (read_skill), doing a quick technology fingerprint (curl -sI), then immediately focus on the vulnerability class described in your mission. Use the terminal_execute tool to start.", instruction, strings.Join(targets, ", "), briefing)
 	}

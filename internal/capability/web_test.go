@@ -127,3 +127,20 @@ func TestWebReconRunsInScope(t *testing.T) {
 		t.Fatalf("recon in-scope = %v, want found; %+v", rr.Status, rr.Findings)
 	}
 }
+
+// A target that does not answer leaves whatweb silent with exit 0 (it runs with
+// --no-errors). That must come back not assessable, never clean.
+func TestNormalizeWhatwebNoResponseIsNotAssessable(t *testing.T) {
+	for _, out := range []string{"", "  \n"} {
+		fs, err := normalizeWhatweb(ExecResult{Output: out}, map[string]string{"url": "http://lab.test:3999/"})
+		if err != nil || len(fs) != 1 {
+			t.Fatalf("output %q: findings = %v, err = %v; want one finding", out, fs, err)
+		}
+		if fs[0].Status != StatusNotAssessable {
+			t.Errorf("output %q: status = %q, want %q", out, fs[0].Status, StatusNotAssessable)
+		}
+		if fs[0].Target != "http://lab.test:3999/" {
+			t.Errorf("output %q: target = %q", out, fs[0].Target)
+		}
+	}
+}

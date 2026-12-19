@@ -67,3 +67,13 @@ func TestOSVParsesVulnerableDeps(t *testing.T) {
 		t.Fatalf("osv = %+v", fs)
 	}
 }
+
+// TestOSVNoManifestNotAssessable is the §14.13 fail-closed regression: osv-scanner
+// exit 128 ("no package sources found") means NOTHING was scanned, so the result
+// must be not_assessable, never a false "no vulnerable dependencies".
+func TestOSVNoManifestNotAssessable(t *testing.T) {
+	fs, _ := normalizeOSV(ExecResult{Output: "", ExitCode: 128}, nil)
+	if len(fs) != 1 || fs[0].Status != StatusNotAssessable {
+		t.Fatalf("osv exit 128 must be not_assessable, got %+v", fs)
+	}
+}

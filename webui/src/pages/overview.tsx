@@ -160,11 +160,13 @@ export default function OverviewPage() {
     if (!t) return 0;
     return t.critical + t.high + t.medium + t.low + t.info;
   }, [summary.data]);
-  const totalFindings = Math.max(
-    summaryTotal,
-    scanListFindings,
-    aggregateVulns.length,
-  );
+  // The on-disk summary (/api/findings/summary) is authoritative and is the
+  // same source the Findings page uses, so prefer it once it resolves. Fall
+  // back to the in-memory tallies only on initial load, so the widget is never
+  // blank but never over-counts a stale per-scan vuln_count either.
+  const totalFindings = summary.data?.totals
+    ? summaryTotal
+    : Math.max(scanListFindings, aggregateVulns.length);
   const criticalHigh = useMemo(() => {
     if (summary.data?.totals) {
       return summary.data.totals.critical + summary.data.totals.high;
@@ -174,14 +176,34 @@ export default function OverviewPage() {
       return s === "critical" || s === "high";
     }).length;
   }, [aggregateVulns, summary.data]);
+  // Severity breakdown mirrors the authoritative summary when available (so the
+  // Finding Mix agrees with the headline total and the Findings page); it falls
+  // back to the in-memory aggregate only on initial load.
   const severityCounts = useMemo(() => {
+    if (summary.data?.totals) {
+      const t = summary.data.totals;
+      return {
+        critical: t.critical,
+        high: t.high,
+        medium: t.medium,
+        low: t.low,
+        info: t.info,
+      };
+    }
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     for (const { vuln } of aggregateVulns) {
       counts[normalizeSeverity(vuln.severity)] += 1;
     }
     return counts;
-  }, [aggregateVulns]);
+  }, [aggregateVulns, summary.data]);
+  const severityTotal =
+    severityCounts.critical +
+    severityCounts.high +
+    severityCounts.medium +
+    severityCounts.low +
+    severityCounts.info;
   const severityLoading =
+    !summary.data?.totals &&
     totalFindings > 0 &&
     aggregateVulns.length === 0 &&
     scanDetailQueries.some((q) => q.isLoading || q.isFetching);
@@ -491,16 +513,16 @@ export default function OverviewPage() {
                     key={severity}
                     severity={severity}
                     count={severityCounts[severity]}
-                    total={Math.max(aggregateVulns.length, 1)}
+                    total={Math.max(severityTotal, 1)}
                   />
                 ),
               )}
               <p className="text-[11px] text-muted-foreground">
-                {aggregateVulns.length > 0
-                  ? `${aggregateVulns.length.toLocaleString()} findings with loaded severity detail`
+                {severityTotal > 0
+                  ? `${severityTotal.toLocaleString()} finding${severityTotal === 1 ? "" : "s"} across all scans`
                   : severityLoading
                     ? "Severity detail is still loading"
-                    : "No severity detail loaded yet"}
+                    : "No findings yet"}
               </p>
             </CardContent>
           </Card>

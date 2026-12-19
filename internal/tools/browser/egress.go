@@ -155,6 +155,22 @@ func bindDialGuard(ctxID string, guard tools.DialGuard) {
 	s.mu.Unlock()
 }
 
+// bindDestinationGuard records a registry's destination guard (the scan's
+// engagement-scope check on names) on the scan's browser store, next to the
+// dial guard and under the same lock rules. The browser this scan launches
+// asks it about every destination a page names, before anything is sent. It
+// only takes effect together with a dial guard, which is what puts the browser
+// behind the egress proxy. A nil guard leaves the store unchanged.
+func bindDestinationGuard(ctxID string, guard tools.DestinationGuard) {
+	if guard == nil {
+		return
+	}
+	s := getBrowserStoreByID(ctxID)
+	s.mu.Lock()
+	s.destGuard = guard
+	s.mu.Unlock()
+}
+
 // browserUpstreamProxy returns the proxy URL Chromium is to use for a
 // browser_action proxy argument, or "" for a direct connection.
 func browserUpstreamProxy(proxy string) string {
@@ -204,9 +220,20 @@ func egressUpstream(proxy string, required bool) (*egressproxy.Proxy, error) {
 // environment-configured proxy keeps a working browser. bridgeAddr, when
 // set, is the extension bridge's loopback address, which the embedded
 // extension must still reach; the bridge itself admits only the extension
-// (checkBridgeOrigin).
-func startEgressGuard(up *egressproxy.Proxy, guard tools.DialGuard, bridgeAddr string) (*egressproxy.GuardedLocal, error) {
+// (checkBridgeOrigin). dest, when set, is asked about every destination as the
+// page named it (see bindDestinationGuard).
+func startEgressGuard(up *egressproxy.Proxy, guard tools.DialGuard, dest tools.DestinationGuard, bridgeAddr string) (*egressproxy.GuardedLocal, error) {
 	opts := egressproxy.GuardedOptions{}
+	if dest != nil {
+		// The page that made the request can read the refusal, so it carries
+		// the guard's own wording rather than the local-network one.
+		opts.Destination = func(destination string) error {
+			if err := dest(destination); err != nil {
+				return &egressproxy.DestinationRefusal{Reason: err.Error()}
+			}
+			return nil
+		}
+	}
 	if up == nil {
 		opts.Proxy = http.ProxyFromEnvironment
 	}

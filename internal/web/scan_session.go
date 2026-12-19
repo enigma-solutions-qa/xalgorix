@@ -89,6 +89,27 @@ func truncateForNotification(s string, maxBytes int) string {
 	return s[:cut] + "\n... (truncated)"
 }
 
+// abortedScanProducedResults reports whether a scan that ended on an abort did
+// enough to be recorded as a partial completion with a report, rather than as a
+// failed scan: it saved findings, reached the reporting phases, or made at least
+// five tool calls.
+//
+// A scan ended for want of an authorization (agent.StopReasonAuthorizationRequired)
+// is the exception to the last two: it reached no target, however many calls it
+// made and whichever phase its text mentioned, so only findings it saved (from
+// passive lookups, which need no authorization) make it a partial result. With
+// none it is a failed scan with that stop reason, not a completed scan with an
+// empty report.
+func abortedScanProducedResults(abortReason string, savedFindings, currentPhase, toolCalls int) bool {
+	if savedFindings > 0 {
+		return true
+	}
+	if abortReason == agent.StopReasonAuthorizationRequired {
+		return false
+	}
+	return currentPhase >= 20 || toolCalls >= 5
+}
+
 // shouldFailInstanceOnAbort reports whether an LLM-abort (no-tool / empty /
 // repeated-error / rate-limit) in THIS session may mark the whole scan
 // instance failed.
@@ -283,12 +304,26 @@ func (s *Server) executeScanSession(sess *scanSession) {
 	if sess.llmClient != nil {
 		agentOpts = append(agentOpts, agent.WithLLMClient(sess.llmClient))
 	}
+	// Propagate machine (API-token) origin so the attendance gate never treats an
+	// API-driven scan as human-attended, even if an "attended" specialist mode is
+	// requested (mirrors the !sess.machineOrigin guard on the Bluetooth path).
+	agentOpts = append(agentOpts, agent.WithMachineOrigin(sess.machineOrigin))
 	// Specialist selection: explicit operator choice (manual/multi) or, failing
 	// that, auto-classification from the instruction. A passive specialist mode
-	// is a backend floor applied in the agent; see agent.WithSpecialists.
-	if specIDs, specMode := resolveScanSpecialists(sess.specialists, sess.specialistMode, sess.instruction, sess.target); len(specIDs) > 0 {
-		agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
-	}
+	// is a backend floor applied in the agent; see agent.WithSpecialists. A scan
+	// launched here always carries at least one discipline, because that is what
+	// arms its authorization checks (sessionDisciplines).
+	specIDs, specMode := sessionDisciplines(sess.specialists, sess.specialistMode, sess.instruction, sess.target)
+	agentOpts = append(agentOpts, agent.WithSpecialists(specIDs, specMode))
+	// Hard enforcement of authorization and scope for the typed capabilities a
+	// specialist selection surfaces: the scan's engagement (resolved by instance
+	// id, so a resumed scan finds it), the approval queue and the audit log. A
+	// scan with no authorization is fail-closed: passive capabilities only.
+	//
+	// The same context serves the rule that applies whatever the disciplines:
+	// while a scan is passive, the shell and request gates hold it to the passive
+	// floor, and what they refuse is written to the same audit log.
+	agentOpts = append(agentOpts, agent.WithEnforcement(s.scanEnforcement(sess.instanceID)))
 	agnt := agent.NewAgent(sess.cfg, "EnigmaSecurityAgent", events, scopeguard.Config{
 		BindAddr:           s.cfg.BindAddr,
 		Port:               s.port,
@@ -492,8 +527,11 @@ func (s *Server) executeScanSession(sess *scanSession) {
 		if sess.sctx != nil {
 			reportedVulns = len(reporting.GetVulnerabilitiesForContext(sess.sctx.ID))
 		}
-		producedResults := reportedVulns > 0 || len(sess.record.Vulns) > 0 || sess.record.CurrentPhase >= 20 || sess.record.ToolCalls >= 5
-		if !producedResults {
+		producedResults := abortedScanProducedResults(sess.abortReason, reportedVulns+len(sess.record.Vulns), sess.record.CurrentPhase, sess.record.ToolCalls)
+		// A scan stopped because the model lost its instructions, or never had
+		// room for them, is a failed scan however many calls it made.
+		contextFailure := sess.abortReason == agent.StopReasonContextTruncated || sess.abortReason == agent.StopReasonContextTooSmall
+		if !producedResults || contextFailure {
 			finishedAt := time.Now().Format(time.RFC3339)
 			sess.record.Status = "failed"
 			sess.record.StopReason = sess.abortReason

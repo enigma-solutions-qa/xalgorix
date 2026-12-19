@@ -75,7 +75,10 @@ type browserStore struct {
 	// dialGuard is the scan's local-network guard (see bindDialGuard). When
 	// set, the browser is launched behind egress, which applies it to every
 	// connection Chromium makes.
-	dialGuard     tools.DialGuard
+	dialGuard tools.DialGuard
+	// destGuard is the scan's check on destination names (see
+	// bindDestinationGuard), applied by egress next to dialGuard.
+	destGuard     tools.DestinationGuard
 	egress        *egressproxy.GuardedLocal
 	controlGuard  *controlEndpointGuard // registered DevTools port, released with egress
 	lease         *resources.ToolLease
@@ -85,6 +88,7 @@ type browserStore struct {
 	currentTab    string
 	savedSessions map[string][]*proto.NetworkCookie // keyed by session name
 	sessionDir    string                            // base directory for session files
+	docGuard      tools.DocumentGuard               // the scan's check on the page a browser tool works on (bindDocumentGuard, opendoc.go)
 }
 
 // getBrowserStoreByID returns the browser store for a specific context ID.
@@ -291,9 +295,11 @@ ACTIONS:
 			{Name: "proxy", Description: "Optional browser proxy: 'caido', 'none', or a proxy URL", Required: false},
 		},
 		Execute: func(args map[string]string) (tools.Result, error) {
-			ctxID, guard := r.GetScanContextID(), r.DialGuard()
+			ctxID, guard, dest, doc := r.GetScanContextID(), r.DialGuard(), r.DestinationGuard(), r.DocumentGuard()
 			return withBrowserTransportRecovery(ctxID, func() (tools.Result, error) {
 				bindDialGuard(ctxID, guard)
+				bindDestinationGuard(ctxID, dest)
+				bindDocumentGuard(ctxID, doc)
 				return discoverClientRoutesAtURLAction(ctxID, args["url"], args["proxy"])
 			})
 		},
@@ -531,7 +537,7 @@ func ensureBrowser(ctxID, proxy string) error {
 			return fmt.Errorf("browser egress guard: %w", err)
 		}
 		controlGuard = newControlEndpointGuard(s.dialGuard)
-		egress, err = startEgressGuard(up, controlGuard.check, bridgeAddr)
+		egress, err = startEgressGuard(up, controlGuard.check, s.destGuard, bridgeAddr)
 		if err != nil {
 			return fmt.Errorf("browser egress guard: %w", err)
 		}
@@ -725,9 +731,10 @@ func setupConsoleHandler(ctxID string, p *rod.Page) {
 // The registry's dial guard is bound to the store while the action lock is
 // held, so the store it lands on is the one the action then uses.
 func browserActionForRegistry(reg *tools.Registry, args map[string]string) (tools.Result, error) {
-	ctxID, guard := reg.GetScanContextID(), reg.DialGuard()
+	ctxID, guard, dest := reg.GetScanContextID(), reg.DialGuard(), reg.DestinationGuard()
 	return withBrowserTransportRecovery(ctxID, func() (tools.Result, error) {
 		bindDialGuard(ctxID, guard)
+		bindDestinationGuard(ctxID, dest)
 		return dispatchBrowserAction(ctxID, args)
 	})
 }
@@ -859,9 +866,11 @@ func launchBrowser(ctxID, rawURL, proxy string) (tools.Result, error) {
 	setupDialogHandler(ctxID, p)
 	setupConsoleHandler(ctxID, p)
 
-	// Set a realistic user agent for login flows
+	// Set a realistic user agent for login flows, shared with the agent's HTTP
+	// client so headless and direct traffic present the same identity and the
+	// scan stays anonymous (or carries the operator's configured UA) everywhere.
 	s.page.MustSetUserAgent(&proto.NetworkSetUserAgentOverride{
-		UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+		UserAgent: config.Get().EffectiveScanUserAgent(),
 	})
 
 	if rawURL != "" {
@@ -893,7 +902,7 @@ func navigateTo(ctxID, rawURL string) (tools.Result, error) {
 
 func parseSelector(selector string) string {
 	if strings.HasPrefix(selector, "@e") {
-		return fmt.Sprintf(`[data-xalgo-id="%s"]`, strings.TrimPrefix(selector, "@"))
+		return fmt.Sprintf(`[%s="%s"]`, snapshotRefAttr, strings.TrimPrefix(selector, "@"))
 	}
 	return selector
 }
@@ -1610,7 +1619,7 @@ func takeSnapshot(ctxID string) (tools.Result, error) {
 			if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return;
 			
 			let id = 'e' + counter++;
-			el.setAttribute('data-xalgo-id', id);
+			el.setAttribute('__SNAPSHOT_REF_ATTR__', id);
 			
 			let tag = el.tagName.toLowerCase();
 			let type = el.type ? '(' + el.type + ')' : '';
@@ -1629,7 +1638,7 @@ func takeSnapshot(ctxID string) (tools.Result, error) {
 				// Link label to its input
 				const forEl = el.htmlFor ? document.getElementById(el.htmlFor) : el.querySelector('input,select,textarea');
 				if (forEl) {
-					const forId = forEl.getAttribute('data-xalgo-id');
+					const forId = forEl.getAttribute('__SNAPSHOT_REF_ATTR__');
 					if (forId) text += ' → @' + forId;
 				}
 			} else {
@@ -1658,6 +1667,7 @@ func takeSnapshot(ctxID string) (tools.Result, error) {
 		
 		return output.join('\n');
 	}`
+	script = strings.ReplaceAll(script, snapshotRefAttrPlaceholder, snapshotRefAttr)
 
 	result, err := s.page.Eval(script)
 	if err != nil {

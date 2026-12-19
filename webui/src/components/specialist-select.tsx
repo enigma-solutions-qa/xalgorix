@@ -10,6 +10,7 @@ import {
 import { Loader2, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSpecialistClassify, useSpecialists } from "@/api/queries";
+import { useI18n } from "@/i18n";
 import type { SpecialistExecutionMode, SpecialistProfile } from "@/types/api";
 
 // Operator selection carried into ScanRequest.specialists / specialist_mode.
@@ -55,12 +56,17 @@ export function SpecialistSelect({
   onChange,
   instruction,
   target,
+  authorizationAvailable = true,
 }: {
   value: SpecialistSelection;
   onChange: (next: SpecialistSelection) => void;
   instruction: string;
   target: string;
+  // False where the form has nowhere to record an authorization (a schedule), so
+  // the "Profile default" note must not tell the operator to authorize the scan.
+  authorizationAvailable?: boolean;
 }) {
+  const { t } = useI18n();
   const { data: catalog, isLoading, isError } = useSpecialists();
   const [selMode, setSelMode] = useState<"auto" | "manual">(
     value.specialists.length > 0 ? "manual" : "auto",
@@ -107,7 +113,7 @@ export function SpecialistSelect({
   if (isError) {
     return (
       <p className="text-[11px] text-muted-foreground">
-        Specialist catalog unavailable (server may predate the A–R endpoints).
+        Specialist catalog unavailable (server may predate the specialist endpoints).
         Scans run the base methodology; discipline selection is disabled.
       </p>
     );
@@ -175,9 +181,11 @@ export function SpecialistSelect({
             </div>
           ) : (
             <p className="text-[11px] text-muted-foreground">
-              No discipline detected yet — add detail to the instruction/target,
-              or switch to <span className="font-medium">Choose disciplines</span>.
-              The scan still runs if none is detected.
+              No discipline detected from your text yet — add detail to the
+              instruction/target, or switch to{" "}
+              <span className="font-medium">Choose disciplines</span>. The scan
+              still runs: the server assigns disciplines from the full
+              instruction it builds, which is more than this preview reads.
             </p>
           )}
         </div>
@@ -238,17 +246,30 @@ export function SpecialistSelect({
             {execModes.map((m) => (
               <SelectItem key={m.id} value={m.id}>
                 {m.id}
-                {m.enforced ? " — enforced" : " — agent-guided"}
+                {" — "}
+                {m.enforced ? t("modes.option.passive") : t("modes.option.other")}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <p className="flex items-start gap-1.5 text-[10px] text-muted-foreground">
+        {/* What each mode really enforces — and what it does not. The `enforced`
+            flag from /api/specialists is true only for passive and stays that way
+            on purpose; the typed-capability, shell and request gates do the rest,
+            within the limits modes.limits states (see modes.* copy). */}
+        <div
+          className="flex items-start gap-1.5 text-[10px] text-muted-foreground"
+          data-testid="mode-enforcement-copy"
+        >
           <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" />
-          Only <span className="font-medium">passive</span> is enforced by the
-          backend (no active traffic). Active / approval / attended guide the
-          agent via its prompt but are not hard-enforced here.
-        </p>
+          <div className="space-y-1">
+            <p>{t("modes.passive")}</p>
+            <p>{t("modes.gated")}</p>
+            <p>{t("modes.limits")}</p>
+            {!value.specialist_mode && (
+              <p>{t(authorizationAvailable ? "modes.default" : "modes.default.noauth")}</p>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

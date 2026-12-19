@@ -189,6 +189,10 @@ func (a *Agent) compactThresholdBytes() int {
 	}
 	// Auto / window-relative mode.
 	window := a.cfg.LLMContextWindow
+	density := float64(bytesPerTokenEstimate)
+	if a.ctxWindow > 0 {
+		window, density = a.ctxWindow, a.bytesPerToken
+	}
 	if window <= 0 {
 		return pruneThresholdBytes
 	}
@@ -196,7 +200,7 @@ func (a *Agent) compactThresholdBytes() int {
 	if ratio < 0.5 || ratio > 0.9 {
 		ratio = defaultCompactRatio
 	}
-	return int(float64(window)*ratio) * bytesPerTokenEstimate
+	return int(float64(window) * ratio * density)
 }
 
 // messageBytes estimates the serialized size of one message for the compaction
@@ -232,7 +236,7 @@ func (a *Agent) shouldPruneBeforeLLM() bool {
 
 	size := 0
 	for i := range a.messages {
-		size += messageBytes(a.messages[i]) + perMessageOverheadBytes
+		size += a.sentMessageBytes(i)
 		if size > threshold {
 			return true
 		}
@@ -254,7 +258,7 @@ func (a *Agent) pruneMessages() {
 	}
 	size := 0
 	for i := range a.messages {
-		size += messageBytes(a.messages[i]) + perMessageOverheadBytes
+		size += a.sentMessageBytes(i)
 	}
 	if size <= threshold && len(a.messages) <= maxMessagesBeforePrune {
 		return
@@ -326,11 +330,27 @@ func (a *Agent) pruneMessages() {
 // compacts them into a structured digest that preserves the agent's working
 // memory (tools run, findings, endpoints tested).
 func (a *Agent) forcePruneMessages() {
+	a.compactTo(20, maxRecentMsgBytes)
+}
+
+// compactTo keeps the system prompt, a digest of the older messages and the
+// last keepRecent messages, each cut to at most msgBytes.
+func (a *Agent) compactTo(keepRecent, msgBytes int) {
 	a.msgMu.Lock()
 	defer a.msgMu.Unlock()
 
 	if len(a.messages) <= 3 {
 		// Nothing meaningful to prune — truncate the system prompt if huge
+		// With a known window the prompt was sized to fit. Cutting it would
+		// remove the scope and safety rules, so trim the other messages only.
+		if a.ctxWindow > 0 {
+			for i := 1; i < len(a.messages); i++ {
+				if len(a.messages[i].Content) > msgBytes {
+					a.messages[i].Content = trimToValidUTF8(a.messages[i].Content, msgBytes) + "\n\n[TRUNCATED TO FIT CONTEXT WINDOW]"
+				}
+			}
+			return
+		}
 		if len(a.messages) > 0 && len(a.messages[0].Content) > 8000 {
 			a.messages[0].Content = trimToValidUTF8(a.messages[0].Content, 8000) + "\n\n[SYSTEM PROMPT TRUNCATED TO FIT CONTEXT WINDOW]"
 			log.Printf("[agent] Force-pruned: truncated oversized system prompt")
@@ -340,8 +360,6 @@ func (a *Agent) forcePruneMessages() {
 
 	originalLen := len(a.messages)
 
-	// Aggressive: keep system prompt + last 20 messages (or fewer if small)
-	keepRecent := 20
 	if keepRecent > len(a.messages)-1 {
 		keepRecent = len(a.messages) - 1
 	}
@@ -366,12 +384,19 @@ func (a *Agent) forcePruneMessages() {
 	}
 	sb.WriteString("\n\nYou are still in the MIDDLE of your scan. DO NOT call finish — continue testing from where you left off.")
 
-	pruned = append(pruned, llm.Message{Role: "user", Content: sb.String()})
+	summary := sb.String()
+	if a.ctxWindow > 0 {
+		// The digest and notes grow with the scan; they may not refill the window.
+		if most := int(float64(a.ctxWindow) * 0.12 * a.bytesPerToken); len(summary) > most {
+			summary = trimToValidUTF8(summary, most) + "\n\n[SUMMARY CUT TO FIT CONTEXT WINDOW: use read_notes and read_ledger for the rest. Continue testing.]"
+		}
+	}
+	pruned = append(pruned, llm.Message{Role: "user", Content: summary})
 
 	// Keep recent messages, but truncate any that are excessively long.
 	for _, msg := range a.messages[cutoff:] {
-		if len(msg.Content) > maxRecentMsgBytes {
-			msg.Content = trimToValidUTF8(msg.Content, maxRecentMsgBytes) + "\n\n[OUTPUT TRUNCATED TO FIT CONTEXT WINDOW]"
+		if len(msg.Content) > msgBytes {
+			msg.Content = trimToValidUTF8(msg.Content, msgBytes) + "\n\n[OUTPUT TRUNCATED TO FIT CONTEXT WINDOW]"
 		}
 		pruned = append(pruned, msg)
 	}

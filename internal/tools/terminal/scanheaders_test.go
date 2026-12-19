@@ -154,3 +154,92 @@ func TestInjectScanHeaders(t *testing.T) {
 		})
 	}
 }
+
+const testUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Test/1.0"
+
+func TestWithDefaultUserAgent(t *testing.T) {
+	t.Run("appends a default UA when none is configured", func(t *testing.T) {
+		got := withDefaultUserAgent([]string{"X-Bug-Bounty: u"}, testUA)
+		want := []string{"X-Bug-Bounty: u", "User-Agent: " + testUA}
+		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	})
+	t.Run("keeps an operator-configured User-Agent", func(t *testing.T) {
+		in := []string{"user-agent: MyScanner/9"}
+		got := withDefaultUserAgent(in, testUA)
+		if len(got) != 1 || got[0] != in[0] {
+			t.Fatalf("operator UA was overridden: %v", got)
+		}
+	})
+	t.Run("empty UA is a no-op", func(t *testing.T) {
+		if got := withDefaultUserAgent(nil, "  "); got != nil {
+			t.Fatalf("got %v, want nil", got)
+		}
+	})
+}
+
+func TestBlankQuotedText(t *testing.T) {
+	bs := string(rune(92)) // a literal backslash
+	cases := []struct{ in, want string }{
+		{"-A x --data 'cmd=ls -al'", "-A x --data '__________'"},
+		{`-d "q=1 -A x" -a y`, `-d "________" -a y`},
+		{`-d "a` + bs + `"b -A" -A`, `-d "_______" -A`},
+		{`'it''s' -A`, `'__''_' -A`},
+		{"x " + bs + "'-A y'", "x " + bs + "'-A y'"}, // escaped quote: -A is outside quotes; the last ' opens an empty quote
+		{"--user-agent='Custom/1'", "--user-agent='________'"},
+		{"no quotes -a", "no quotes -a"},
+	}
+	for _, tc := range cases {
+		if got := blankQuotedText(tc.in); got != tc.want {
+			t.Errorf("blankQuotedText(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+		if len(blankQuotedText(tc.in)) != len(tc.in) {
+			t.Errorf("blankQuotedText(%q) changed the length", tc.in)
+		}
+	}
+}
+
+// TestInjectDefaultUserAgentAnonymizesTools mirrors how InjectScanHeadersIntoCommand
+// composes withDefaultUserAgent + injectScanHeaders: with no operator headers,
+// each HTTP tool still gets the anonymous default User-Agent, and a User-Agent
+// the agent set itself is never overridden.
+func TestInjectDefaultUserAgentAnonymizesTools(t *testing.T) {
+	inject := func(cmd string) string {
+		return injectScanHeaders(cmd, withDefaultUserAgent(nil, testUA))
+	}
+	cases := []struct{ name, cmd, want string }{
+		{"nuclei", "nuclei -u https://t.com", "nuclei -u https://t.com -H 'User-Agent: " + testUA + "'"},
+		{"httpx", "httpx -u https://t.com", "httpx -u https://t.com -H 'User-Agent: " + testUA + "'"},
+		{"ffuf", "ffuf -u https://t.com/FUZZ", "ffuf -u https://t.com/FUZZ -H 'User-Agent: " + testUA + "'"},
+		{"katana", "katana -u https://t.com", "katana -u https://t.com -H 'User-Agent: " + testUA + "'"},
+		{"feroxbuster", "feroxbuster -u https://t.com", "feroxbuster -u https://t.com -H 'User-Agent: " + testUA + "'"},
+		{"wget uses --header", "wget https://t.com", "wget https://t.com --header='User-Agent: " + testUA + "'"},
+		{"curl", "curl https://t.com", "curl https://t.com -H 'User-Agent: " + testUA + "'"},
+		// A User-Agent the agent set itself wins; no duplicate is added.
+		{"curl -A respected", "curl -A Mozilla/5.0 https://t.com", "curl -A Mozilla/5.0 https://t.com"},
+		{"feroxbuster --user-agent respected", "feroxbuster --user-agent Custom/1 -u https://t.com", "feroxbuster --user-agent Custom/1 -u https://t.com"},
+		{"feroxbuster -a respected", "feroxbuster -a Custom/1 -u https://t.com", "feroxbuster -a Custom/1 -u https://t.com"},
+		{"feroxbuster -A (random agent) respected", "feroxbuster -A -u https://t.com", "feroxbuster -A -u https://t.com"},
+		{"feroxbuster --random-agent respected", "feroxbuster --random-agent -u https://t.com", "feroxbuster --random-agent -u https://t.com"},
+		{"feroxbuster -aX respected", "feroxbuster -aCustom/1 -u https://t.com", "feroxbuster -aCustom/1 -u https://t.com"},
+		{"tool name inside an earlier quoted value", "X='a feroxbuster b' feroxbuster -a Custom/1 -u https://t.com", "X='a feroxbuster b' feroxbuster -a Custom/1 -u https://t.com"},
+		{"feroxbuster --headers User-Agent respected", "feroxbuster -u https://t.com --headers 'User-Agent: H/1'", "feroxbuster -u https://t.com --headers 'User-Agent: H/1'"},
+		{"katana -headers User-Agent respected", `katana -u https://t.com -headers "User-Agent: Custom/1"`, `katana -u https://t.com -headers "User-Agent: Custom/1"`},
+		// An option-like word that is not the User-Agent option still gets the default.
+		{"feroxbuster --auto-tune is not -a", "feroxbuster --auto-tune -u https://t.com", "feroxbuster --auto-tune -u https://t.com -H 'User-Agent: " + testUA + "'"},
+		{"feroxbuster -a inside a quoted value does not count", "feroxbuster -u https://t.com --data 'cmd=ls -al'", "feroxbuster -u https://t.com --data 'cmd=ls -al' -H 'User-Agent: " + testUA + "'"},
+		{"curl -A inside a quoted body does not count", `curl -d "q=1 -A x" https://t.com`, `curl -d "q=1 -A x" https://t.com -H 'User-Agent: ` + testUA + `'`},
+		{"wget -U respected", "wget -U Custom/1 https://t.com", "wget -U Custom/1 https://t.com"},
+		{"nuclei -H User-Agent respected", `nuclei -u https://t.com -H "User-Agent: Custom/1"`, `nuclei -u https://t.com -H "User-Agent: Custom/1"`},
+		// Non-HTTP tools are left alone.
+		{"nmap untouched", "nmap -sV t.com", "nmap -sV t.com"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inject(tc.cmd); got != tc.want {
+				t.Fatalf("inject(%q) =\n  %q\nwant\n  %q", tc.cmd, got, tc.want)
+			}
+		})
+	}
+}

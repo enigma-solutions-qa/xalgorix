@@ -98,7 +98,7 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 	}
 
 	var out strings.Builder
-	ran, blocked := 0, 0
+	ran, blocked, gateRefused := 0, 0, 0
 	for i, it := range items {
 		cmd := strings.TrimSpace(it.Command)
 		label := strings.TrimSpace(it.Label)
@@ -114,21 +114,26 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 			continue
 		}
 
+		// Same normalization a lone terminal_execute command gets: rate policy,
+		// scan/attribution headers, dirbuster runtime cap, flag fixups. The main
+		// loop applies it BEFORE the guards, so the text the guards judge, the
+		// audit records and the shell runs is one and the same; so does this.
+		normalized, _ := a.normalizeTerminalCommand(cmd)
+		runArgs := map[string]string{"command": normalized}
+
 		// Same pre-dispatch block guards the main loop applies to every tool
 		// call — evaluated per sub-command as terminal_execute, so a batched
 		// command cannot slip past scope/activity/boundary checks. Use the
 		// side-effect-free variant so checking many sub-commands does not inflate
 		// the agent's per-call consecutive-blocked-call counter.
-		if reason, isBlocked := a.firstToolBlockReason("terminal_execute", map[string]string{"command": cmd}); isBlocked {
+		if reason, isBlocked := a.guardToolCall("terminal_execute", runArgs); isBlocked {
 			blocked++
+			gateRefused += a.gateRefusalsInBlockedCall("terminal_execute", runArgs, reason)
 			out.WriteString(batchExecCap(reason, batchExecPerOutputCap) + "\n\n")
 			continue
 		}
 
-		// Same normalization a lone terminal_execute command gets: rate policy,
-		// scan/attribution headers, dirbuster runtime cap, flag fixups.
-		normalized, _ := a.normalizeTerminalCommand(cmd)
-
+		a.releaseShellCall("terminal_execute", runArgs)
 		res, err := terminal.ExecuteCommandForContext(contextID, normalized)
 		ran++
 		body := res.Output
@@ -138,7 +143,7 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 		out.WriteString(batchExecCap(body, batchExecPerOutputCap) + "\n\n")
 	}
 
-	return tools.Result{
+	res := tools.Result{
 		Output: strings.TrimRight(out.String(), "\n"),
 		Metadata: map[string]any{
 			"batch_exec": true,
@@ -146,7 +151,13 @@ func (a *Agent) batchExecTool(args map[string]string) (tools.Result, error) {
 			"ran":        ran,
 			"blocked":    blocked,
 		},
-	}, nil
+	}
+	if gateRefused > 0 {
+		// Sub-commands the shell gate refused in a scan with no authorization:
+		// the run loop counts them toward ending it (authorization_stop.go).
+		res.Metadata[batchExecGateRefusedKey] = gateRefused
+	}
+	return res, nil
 }
 
 // batchExecFirstLine returns the first line of s, trimmed to max runes with an

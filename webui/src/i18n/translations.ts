@@ -192,6 +192,14 @@ const en: Dict = {
   "newScan.section.authAccess": "Authenticated access (optional)",
   "newScan.label.authSession": "Authenticated session",
   "newScan.label.secondAccount": "Second account (for IDOR/BOLA proof)",
+  "newScan.subsection.credentialLogin": "Credential login",
+  "newScan.hint.credentialLogin":
+    "Optional. Give the scanner a username and password and it will sign in before testing. Fill both accounts to check for cross-account access (BOLA/IDOR).",
+  "newScan.label.credsAccountA": "Account A",
+  "newScan.label.credsAccountB": "Account B",
+  "newScan.label.loginUrl": "Login URL",
+  "newScan.label.loginUsername": "Username",
+  "newScan.label.loginPassword": "Password",
   "newScan.section.targetAccess": "Target access",
   "newScan.section.reportBranding": "Report branding",
   "newScan.label.brandName": "Target brand name",
@@ -205,7 +213,128 @@ const en: Dict = {
   "newScan.btn.saveForLater": "Save for later",
   "newScan.btn.startScan": "Start scan",
 
+  // Authorization section (New Scan, quick-scan dialog, specialist launcher).
+  // The server records it as the scan's engagement; see internal/web/scan_engagement.go.
+  "auth.title": "Authorization",
+  "auth.badge.required": "Required",
+  "auth.intro":
+    "Active, approval and attended modes act on the target, so no tool the scan's agent calls may reach it without a recorded authorization: not a typed capability, not a shell command, not an HTTP request, not the browser. Say who authorized this test and what that rests on. It is saved with the scan, and every call that reaches for the target, run or refused, is written to the audit log.",
+  "auth.label.by": "Authorized by",
+  "auth.hint.by": "The person or team who authorized testing these targets. Up to 200 characters.",
+  "auth.placeholder.by": "e.g. Dana Ops, Head of Security",
+  "auth.label.ref": "Authorization reference",
+  "auth.hint.ref":
+    "The ticket, rules-of-engagement document or written approval this rests on. Up to 1000 characters.",
+  "auth.placeholder.ref": "e.g. RoE-2026-17 / CHG-4412, or a link to the written approval",
+  "auth.scope.title": "What this authorizes",
+  "auth.scope.exact":
+    "The scope is exactly the targets entered above, nothing else, and it cannot be widened after the scan starts. Any other host, port or domain is refused.",
+  "auth.scope.port":
+    "A port in a target pins the scope to that port: juice-shop:3000 does not cover juice-shop:8080. Leave the port off to cover that host on every port.",
+  "auth.scope.wildcard":
+    "A Wildcard scan also covers the target's root domain and its subdomains.",
+  "auth.scope.domain":
+    "Outside Single target mode, a bare domain such as example.com also covers its subdomains.",
+  "auth.scope.browser":
+    "The scan's browser is held to the same scope: a page loads only from these hosts and from the page-dependency hosts listed above. Whatever it pulls from any other host (a CDN script or font, an analytics tag, a third-party sign-in page) is refused. List such a host as a page dependency to let pages load from it without making it a target. Add a host as a target only if you are authorized to test it: a target can be attacked, not just loaded.",
+  "auth.label.pageHosts": "Page-dependency hosts",
+  "auth.optional": "Optional",
+  "auth.placeholder.pageHosts": "cdn.example.net\nlogin.example.org:8443",
+  "auth.hint.pageHosts":
+    "Hosts that are not targets but that a target's pages need: the CDN a page loads its scripts or fonts from, a third-party sign-in page. One exact host name per line, at most 20. A bare name allows ports 80 and 443; name:port allows that port only. No wildcards, subdomains, addresses or URLs.",
+  "auth.pageHosts.allows":
+    "What listing a host allows: the scan's browser may connect to it when a page asks for it, and nothing limits what that page sends there. A script in a page can send any request to a listed host, and over HTTPS the scan sees the host name and nothing of the request. So can a script of the scan's own: the agent can run script in a target's page once you have approved it, and that approval request names the listed hosts. If a target's login page hands over to a listed host, the scan's sign-in types the login credentials you gave it into that host's page.",
+  "auth.pageHosts.denies":
+    "What it does not allow: a listed host is not a target. No tool may be aimed at it: not a typed capability, not a shell command, not an HTTP request, not a browser navigation. Browser tools do not act on its pages either (click, type, run script, read the page). A host on the scanner's own machine stays refused, and a host cannot be both a target and a page dependency.",
+  "auth.pageHosts.counter": "{used}/{max} hosts",
+  "auth.pageHosts.covers": "Browser may also load from",
+  "auth.pageHosts.webPorts": "ports 80 and 443",
+  "auth.pageHosts.notTargets": "(not targets)",
+  "auth.scope.covers": "Covers",
+  "auth.scope.portOnly": "port {port} only",
+  "auth.scope.more": "+{n} more",
+  "auth.passive":
+    "Passive scans need no authorization. In passive mode only local file work and lookups of public sources (certificate transparency, web archives, passive DNS, search engines) run; every other shell command and HTTP request, all Python code and the browser are refused.",
+  "auth.floor":
+    "Testing phases is set to Passive only, so this scan stays passive whatever the execution mode says. No authorization is needed and none is sent.",
+  "auth.saved":
+    "Save for later keeps no authorization. A saved scan that is started later runs without one, so in active, approval and attended modes none of its tools can reach the target. Start the scan from here with the authorization instead.",
+  "auth.counter": "{used}/{max}",
+
+  // Execution-mode honesty (what is enforced and what is not)
+  "modes.passive":
+    "Passive is a hard floor, enforced on every scan with or without a discipline. Only local file work, notes, web search and lookups of a fixed list of public sources (certificate transparency, web archives, passive DNS, search engines) run. Every other shell command and HTTP request, all Python code, the browser, the automatic re-test of a finding and typed capabilities that touch the target are refused and written to the audit log. No authorization is needed. The same floor holds while Recon phase is set to Passive only with testing left active: for the whole run of a discovery-only or recon-and-report scan, and in a full scan until its passive reconnaissance step is complete.",
+  "scanDetail.stop.authorizationRequired.title": "Stopped: this scan needs an authorization",
+  "scanDetail.stop.authorizationRequired.body":
+    "The scan ran specialist disciplines in a mode that is not passive, and no recorded authorization covered its target, so every call that would reach the target was refused and the engine ended the scan. The target was not tested: an empty result here is not a clean result. To test it, start the scan from New Scan with the execution mode set to active, approval or attended and the Authorization card filled in. Start, schedules and saved scans relaunch it without an authorization, so it would end the same way. A passive scan needs no authorization.",
+  "recon.passiveNote":
+    "Passive only is a floor while the scan does its passive reconnaissance: only local file work, web search and lookups of a fixed list of public sources run, and every other shell command and HTTP request, all Python code and the browser are refused. That is the whole run of a discovery-only or recon-and-report scan. A full scan moves on to active testing once that first step is complete.",
+  "modes.gated":
+    "Active, approval and attended are enforced on the tools a specialist scan's agent uses to reach the target: typed capabilities, shell commands, HTTP requests and the browser. Each needs a recorded authorization with the target in scope. What changes the target also waits for your approval, whichever of them sends it: a typed capability that changes the target, an HTTP request that is more than a plain read (POST, PUT or PATCH, a request with a body, a URL that names a destructive action such as delete or reset), a click, typed input, submitted form or script in the browser, and a shell command or Python code that reaches the target with anything but a tool known to only read. For a request, a browser action or a shell command, one approval covers one tool with one method and one destination for that scan, and a denial stands for the rest of it. What is intrusive (a typed exploitation capability, a DELETE or method-override request, an exploitation tool or a radio tool in the shell) also needs attended mode with you present, and never runs in a scan started with an API token. Plain reads and local work are not held. Where an administrator withholds the shell from specialist scans (XALGORIX_SPECIALIST_HIDE_SHELL), a discipline with typed capabilities gets no shell at all, whatever the authorization.",
+  "modes.limits":
+    "Limits: the shell and request checks read the text of the command or URL. They are not a sandbox, so in an authorized scan a script file, or a program the check does not recognize, can still reach a host outside the scope. The approval hold reads the call too, not what the target does with it: the method, body and URL of a request, the browser command, the program and its flags. So a GET that changes state under a harmless-looking URL, a request a page sends by itself once it has loaded, and a script file or unrecognized program that names no host are not held for approval. Every scan started from the dashboard or the API is assigned disciplines by the server, whether or not you chose any, so it is held to the authorization checks. A scan started from the terminal (the command line or the terminal UI) has no discipline and is outside them.",
+  "modes.default":
+    "Profile default sends no authorization, so a specialist scan's tools cannot reach the target: typed capabilities, shell commands, HTTP requests and the browser are refused, while passive lookups, notes and local file work still run. Choose active, approval or attended to authorize the scan.",
+  "modes.default.noauth":
+    "Profile default sends no authorization, so a specialist scan's tools cannot reach the target when it runs: typed capabilities, shell commands, HTTP requests and the browser are refused.",
+  "modes.badge.passive": "Hard floor: nothing that touches the target runs",
+  "modes.badge.other":
+    "Typed capabilities, shell commands, HTTP requests and the browser need a recorded authorization with the target in scope; whichever of them changes the target also waits for your approval",
+  "modes.option.passive": "hard floor",
+  "modes.option.other": "authorization and scope required",
+
+  // Approvals panel (pending operator approvals for held capabilities)
+  "approvals.title": "Waiting for your approval",
+  "approvals.count.one": "1 action is on hold",
+  "approvals.count.many": "{n} actions are on hold",
+  "approvals.hint":
+    "A scan asked to do something that can change the target. It stays on hold until you decide. An approval covers exactly what its row says, for this scan only: one capability on one target, or one tool with one method and one destination for an HTTP request, a browser action or a shell command. The scan's agent then has to repeat the call for it to run.",
+  "approvals.ended":
+    "This scan has ended, so nothing is waiting on this request any more. Deny it to clear it from the list.",
+  "approvals.show": "Show",
+  "approvals.hide": "Hide",
+  "approvals.approve": "Approve",
+  "approvals.deny": "Deny",
+  "approvals.field.target": "Target",
+  "approvals.field.why": "Why it is held",
+  "approvals.field.scan": "Scan",
+  "approvals.field.capability": "Capability",
+  "approvals.field.tool": "Tool",
+  "approvals.field.method": "Method",
+  "approvals.field.action": "Action",
+  "approvals.field.program": "Program",
+  "approvals.field.destination": "Destination",
+  "approvals.field.call": "Call",
+  "approvals.field.covers": "Approval covers",
+  "approvals.kind.request": "HTTP request",
+  "approvals.kind.browser": "Browser action",
+  "approvals.kind.shell": "Shell command",
+  "approvals.kind.capability": "Capability",
+  "approvals.dest.openPage": "the page the scan's browser has open",
+  "approvals.dest.none": "none named in the call",
+  "approvals.covers.action": "only URLs that name the action \"{action}\"",
+  "approvals.intrusive":
+    "Intrusive: it runs only in an attended scan started from this dashboard, with you present.",
+  "approvals.waiting": "waiting {age}",
+  "approvals.confirm.approve.title": "Approve {tool}?",
+  "approvals.confirm.approve.body":
+    "{tool} ({effect}) may act on {target}.\nThis covers exactly this capability on exactly this target for this scan. The scan's agent still has to repeat the call for it to run. A decision cannot be changed afterwards.",
+  "approvals.confirm.deny.title": "Deny {tool}?",
+  "approvals.confirm.deny.body":
+    "{tool} stays refused on {target} for this scan.\nA decision cannot be changed afterwards. If the agent asks again, a new request will appear here.",
+  "approvals.confirm.approve.held":
+    "{title} ({effect}) may run.\nThis covers this call and every later call of this scan with the same tool, method and destination ({covers}), whatever its path, body or arguments. Nothing else is released. The scan's agent still has to repeat the call for it to run. A decision cannot be changed afterwards.",
+  "approvals.confirm.approve.held.intrusive":
+    "{title} ({effect}) may run. It is intrusive: it can remove data on the target or take it over.\nThis covers this call and every later call of this scan with the same tool, method and destination ({covers}), whatever its path, body or arguments. Nothing else is released. The scan's agent still has to repeat the call for it to run. A decision cannot be changed afterwards.",
+  "approvals.confirm.deny.held":
+    "{title} stays refused for the rest of this scan.\nThe denial covers every call with the same tool, method and destination ({covers}). The agent is told not to repeat it and it will not be asked for again. A decision cannot be changed afterwards.",
+  "approvals.toast.approved": "Approved. The scan can repeat the call now.",
+  "approvals.toast.denied": "Denied. If the agent asks again, a new request will appear here.",
+  "approvals.toast.denied.held": "Denied. The call stays refused for the rest of this scan.",
+
   // Schedules page
+  "schedules.authorization.note":
+    "A schedule cannot hold an authorization yet, so each scheduled run starts without one. In active, approval and attended modes a specialist scan's tools then cannot reach the target: typed capabilities, shell commands, HTTP requests and the browser are refused. Passive work still runs from a schedule. To run active testing, start the scan from New Scan with the authorization filled in.",
   "schedules.title": "Schedules",
   "schedules.subtitle": "Manage automated recurring scans running on configured intervals.",
   "schedules.new": "New schedule",

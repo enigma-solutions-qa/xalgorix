@@ -15,8 +15,11 @@ import (
 // RequestGuard reports why an HTTP tool must not send a request to rawURL,
 // or nil when it may. The agent installs one per registry; the HTTP tools
 // consult it for every redirect hop, because the agent's own guards only see
-// the URL the tool was called with.
-type RequestGuard func(rawURL string) error
+// the URL the tool was called with. method is the method the hop is sent with
+// and resendsBody says it carries the original request's body again (a 307 or
+// 308 keeps both; any other redirect becomes a GET without a body), so a guard
+// can tell a hop that only reads from one that changes state somewhere else.
+type RequestGuard func(method, rawURL string, resendsBody bool) error
 
 // maxRedirects matches net/http's default redirect limit.
 const maxRedirects = 10
@@ -51,7 +54,7 @@ func GuardRedirects(client *http.Client, guard RequestGuard) (refused func() str
 		if len(via) >= maxRedirects {
 			return fmt.Errorf("stopped after %d redirects", maxRedirects)
 		}
-		if err := guard(next.URL.String()); err != nil {
+		if err := guard(next.Method, next.URL.String(), next.ContentLength != 0); err != nil {
 			note = fmt.Sprintf("⛔ REDIRECT NOT FOLLOWED — %s: %v. The redirect response is shown instead.",
 				next.URL.Redacted(), err)
 			return http.ErrUseLastResponse
@@ -81,6 +84,59 @@ func (r *Registry) DialGuard() DialGuard {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.dialGuard
+}
+
+// DestinationGuard reports why the scan's browser must not connect to
+// destination, the "host:port" a page asked for (a name or an address, exactly
+// as requested and before DNS resolution), or nil when it may. A DialGuard
+// sees addresses after resolution, so it cannot hold a policy on names; a
+// browser also chooses its own destinations (redirects, subresources, scripts,
+// links), so the URL a browser tool is called with says nothing about them.
+// The agent installs one to hold those connections to the engagement scope.
+type DestinationGuard func(destination string) error
+
+// SetDestinationGuard installs the guard the browser of this registry applies
+// to every destination a page asks for. A nil guard leaves them to the dial
+// guard alone.
+func (r *Registry) SetDestinationGuard(g DestinationGuard) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.destinationGuard = g
+}
+
+// DestinationGuard returns the guard installed with SetDestinationGuard, or nil.
+func (r *Registry) DestinationGuard() DestinationGuard {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.destinationGuard
+}
+
+// DocumentGuard reports why tool, a browser tool, must not work on the document
+// at rawURL, or nil when it may. rawURL is the address of the page the scan's
+// browser has open, or of a page the tool is about to open by itself; "" means
+// the address of the open page could not be read.
+//
+// A DestinationGuard cannot answer this. It is asked what a page may load, and a
+// scan may be allowed to load from hosts it must not test (an engagement's
+// page-dependency hosts). A page can take the browser to such a host with a
+// redirect, so a tool that opens a URL and then works on the page it finds asks
+// this guard before the second step.
+type DocumentGuard func(tool, rawURL string) error
+
+// SetDocumentGuard installs the guard the browser tools of this registry ask
+// before they work on a page they did not open by its address. A nil guard
+// leaves them unchecked.
+func (r *Registry) SetDocumentGuard(g DocumentGuard) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.documentGuard = g
+}
+
+// DocumentGuard returns the guard installed with SetDocumentGuard, or nil.
+func (r *Registry) DocumentGuard() DocumentGuard {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.documentGuard
 }
 
 // dialTimeout and dialKeepAlive match http.DefaultTransport's dialer.

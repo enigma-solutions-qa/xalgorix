@@ -28,11 +28,14 @@ import (
 // routes: a service token identifies an automation client, not the human
 // operating the dashboard. Settings routes manage provider API keys and other
 // environment secrets; auth profiles hold LLM-provider credentials; chat is an
-// interactive operator console. All of these stay session-auth-only.
+// interactive operator console; approvals are the human sign-off the capability
+// gate holds intrusive actions for, which an API caller must never give itself.
+// All of these stay session-auth-only.
 var machineTokenRouteDenylist = []string{
 	"/api/settings/",
 	"/api/auth/profiles",
 	"/api/chat",
+	"/api/approvals",
 }
 
 // machineTokenPathAllowed reports whether a machine token may authorize the
