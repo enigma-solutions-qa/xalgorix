@@ -2945,7 +2945,7 @@ func (a *Agent) Run(targets []string, instruction string) {
 				finishResult := a.hooks.Fire(OnFinishAttempt, a.state, nil)
 				if finishResult.Block {
 					noteFinishRejected(a.state)
-					rejectMsg := fmt.Sprintf("⚠️ FINISH REJECTED — %s\n\nDO NOT call finish again until you have done more testing.\nContinue with the NEXT PHASE of testing NOW.", finishResult.BlockReason)
+					rejectMsg := finishRejectionMessage(a.state, finishResult.BlockReason)
 					a.emit(Event{Type: "tool_result", ToolName: "finish", ToolResult: tools.Result{Output: rejectMsg}, TotalTokens: tokenCount()})
 					a.appendToolOutcome(tc, rejectMsg)
 					// Finish was rejected — switch to validator temperature (0.0)

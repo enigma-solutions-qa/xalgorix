@@ -142,6 +142,15 @@ func TestPassiveRunFinishContractAsksForPassiveWork(t *testing.T) {
 		t.Errorf("the rejection does not say what a passive run can do: %s", blocked.BlockReason)
 	}
 
+	// What the model is shown ends differently too: a passive run has no next
+	// phase of testing to be sent on to.
+	if msg := finishRejectionMessage(state, blocked.BlockReason); strings.Contains(msg, "NEXT PHASE of testing") || !strings.HasPrefix(msg, "⚠️ FINISH REJECTED — ") {
+		t.Errorf("rejection shown to a passive run: %s", msg)
+	}
+	if msg := finishRejectionMessage(NewScanState(), "x"); !strings.Contains(msg, "Continue with the NEXT PHASE of testing NOW.") {
+		t.Errorf("the standard rejection changed: %s", msg)
+	}
+
 	// Passive evidence is counted where calls that passed every guard are
 	// recorded. A note and a refused kind of tool do not count.
 	for _, tool := range []string{"web_search", "add_note", "http_request", "python_action", "terminal_execute"} {

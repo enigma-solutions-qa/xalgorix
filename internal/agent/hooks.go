@@ -3054,6 +3054,16 @@ func passiveFinishGate(state *ScanState) HookResult {
 	}
 }
 
+// finishRejectionMessage is what the model is shown when its finish is sent
+// back: the reason, and what to do next. A run held to passive work is not told
+// to go on to a next phase of testing, which it has not got.
+func finishRejectionMessage(state *ScanState, reason string) string {
+	if state != nil && state.PassiveScan {
+		return fmt.Sprintf("⚠️ FINISH REJECTED — %s\n\nDo not call finish again until that is done.", reason)
+	}
+	return fmt.Sprintf("⚠️ FINISH REJECTED — %s\n\nDO NOT call finish again until you have done more testing.\nContinue with the NEXT PHASE of testing NOW.", reason)
+}
+
 // finishGatekeeperChecks is the finish contract hookFinishGatekeeper enforces
 // below the rejection ceiling: it returns a blocking result naming the work
 // still owed, or an empty result when the finish may go through.
