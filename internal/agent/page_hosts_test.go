@@ -9,6 +9,7 @@ import (
 
 	"github.com/xalgord/xalgorix/v4/internal/enforce"
 	"github.com/xalgord/xalgorix/v4/internal/engagement"
+	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 	"github.com/xalgord/xalgorix/v4/internal/tools"
 	"github.com/xalgord/xalgorix/v4/internal/tools/httpclient"
 )
@@ -307,6 +308,50 @@ func TestPageHostListNeverOutranksExclusionsOwnMachineOrTheEngagement(t *testing
 	noScope.Scope = engagement.Scope{}
 	if err := shellGateAgent(t, "active", &enforce.Enforcement{Engagement: noScope, Audit: &enforce.MemorySink{}}).checkBrowserDestination("cdn.invalid:443"); err == nil {
 		t.Fatal("page hosts stood in for a scope")
+	}
+}
+
+// The self-hosted opt-in that lets a scan target an application on the scanner's
+// own machine (XALGORIX_ALLOW_LOCAL_TARGETS) does not make that machine a page
+// dependency: the local application is reached as the target it is, and the same
+// machine listed as a page-dependency host is refused on every port.
+func TestPageHostIsNeverTheScannersOwnMachineEvenWhereLocalTargetsAreAllowed(t *testing.T) {
+	sink := &enforce.MemorySink{}
+	eng := authzEngagement(t, "eng-self", "localhost:3000")
+	eng.PageHosts = []string{"localhost", "localhost:8080", "localhost:9137", "fonts.invalid"}
+	a := shellGateAgent(t, "active", &enforce.Enforcement{ScanID: "scan-self", Engagement: eng, Audit: sink})
+	a.localGuard = scopeguard.Config{BindAddr: "127.0.0.1", Port: 9137, AllowLocalTargets: true}
+
+	if err := a.checkBrowserDestination("localhost:3000"); err != nil {
+		t.Fatalf("the local target of an installation that allows local targets: %v", err)
+	}
+	for _, d := range []string{"localhost:80", "localhost:443", "localhost:8080", "localhost:9137"} {
+		if err := a.checkBrowserDestination(d); err == nil {
+			t.Errorf("%s is the scanner's own machine and was allowed as a page dependency", d)
+		}
+	}
+	if err := a.checkBrowserDestination("fonts.invalid:443"); err != nil {
+		t.Fatalf("a listed host elsewhere: %v", err)
+	}
+
+	var reasons []string
+	for _, r := range requestRecords(sink) {
+		if r.Action == "refuse" {
+			reasons = append(reasons, r.Target+" => "+r.Reason)
+		}
+	}
+	joined := strings.Join(reasons, "\n")
+	for _, want := range []string{
+		"localhost:80 => target localhost:80 is the operator's own machine. Engagement eng-self lists localhost as a page-dependency host, but a page dependency is never the scanner's own machine",
+		"localhost:8080 => target localhost:8080 is the operator's own machine. Engagement eng-self lists localhost:8080 as a page-dependency host",
+		"localhost:9137 => target localhost:9137 is the operator's own machine or the dashboard's listener",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the audit trail does not say %q:\n%s", want, joined)
+		}
+	}
+	if recs := pageDependencyRecords(sink); len(recs) != 1 || recs[0].Target != "fonts.invalid:443" {
+		t.Fatalf("page-dependency records: %+v", recs)
 	}
 }
 

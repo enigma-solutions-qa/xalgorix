@@ -1,6 +1,10 @@
 package enforce
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
+)
 
 // Page-dependency hosts at the browser's egress.
 //
@@ -42,10 +46,10 @@ type PageVerdict struct {
 // A destination inside the engagement's targets is allowed as before. One that
 // is not is allowed only when every other condition a target must meet holds
 // (the scan is not under the passive floor, the engagement is active,
-// authorized, not passive and has a scope), the destination is not the
-// operator's own machine or the dashboard, no exclusion covers it, and the
-// engagement lists its host as a page dependency. Everything else keeps the
-// refusal JudgeRequest gave.
+// authorized, not passive and has a scope), no exclusion covers it, the
+// engagement lists its host as a page dependency, and it is not the operator's
+// own machine or the dashboard (ownMachine: stricter than for a target).
+// Everything else keeps the refusal JudgeRequest gave.
 func (e *Enforcement) JudgePageDestination(c RequestCall) PageVerdict {
 	if e == nil {
 		e = &Enforcement{}
@@ -71,13 +75,22 @@ func (e *Enforcement) JudgePageDestination(c RequestCall) PageVerdict {
 	if !e.JudgeRequest(bare).Allowed {
 		return v
 	}
-	// The operator's own machine and the dashboard are never reachable, whatever
-	// a list says.
+	pd := e.Engagement.PageDependency(dest)
+	if !pd.In {
+		return v
+	}
+	// The operator's own machine and the dashboard are never reachable as a page
+	// dependency, whatever the list says. The scan's own guard refused it above
+	// in its own words if it is that. The strict reading is asked too: what an
+	// install lets a scan target on its own machine does not reach a host that
+	// is not a target.
 	if e.LocalGuard != nil && e.LocalGuard(dest) {
 		return v
 	}
-	pd := e.Engagement.PageDependency(dest)
-	if !pd.In {
+	if ownMachine(dest) {
+		v.Reason = "target " + dest + " is the operator's own machine. Engagement " + e.Engagement.ID + " lists " + pd.Matched +
+			" as a page-dependency host, but a page dependency is never the scanner's own machine, whatever this installation lets a scan target. " +
+			c.Tool + " (request that reaches " + dest + ") is refused"
 		return v
 	}
 	v.Allowed, v.Reason, v.Target = true, "", dest
@@ -86,4 +99,20 @@ func (e *Enforcement) JudgePageDestination(c RequestCall) PageVerdict {
 	v.detail = "allowed as a page dependency of engagement " + e.Engagement.ID + " (" + pd.Matched + "): " +
 		"a page asked the scan's browser for " + dest + ". It is not a target, and no tool may be aimed at it"
 	return v
+}
+
+// ownMachine reports whether destination is the scanner's own machine by the
+// strict reading of the own-machine guard: loopback, a "localhost" name, the
+// unspecified address, or a name that resolves to loopback or to one of this
+// machine's interfaces.
+//
+// The guard a scan carries (Enforcement.LocalGuard) can be relaxed for targets:
+// the self-hosted local-targets opt-in (XALGORIX_ALLOW_LOCAL_TARGETS) and a
+// scan's provisioned loopback port let a scan test an application that runs on
+// the scanner's own machine. Both are about what may be a target. A
+// page-dependency host is never a target, and a page must not be able to make
+// the scan's browser talk to the machine the scan runs on, so neither is
+// applied here.
+func ownMachine(destination string) bool {
+	return scopeguard.IsLocalOrListener(scopeguard.Config{}, destination)
 }

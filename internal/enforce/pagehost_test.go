@@ -1,16 +1,30 @@
 package enforce
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/xalgord/xalgorix/v4/internal/capability"
 	"github.com/xalgord/xalgorix/v4/internal/engagement"
+	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 	"github.com/xalgord/xalgorix/v4/internal/shellgate"
 )
 
 // Every destination is a non-resolvable ".invalid" name and nothing here sends a
 // request or runs a command.
+
+// The strict own-machine check of a page-dependency host resolves the name it
+// is given, so the tests of this package get a resolver that asks nobody. It
+// knows one name, which points at this machine.
+func init() {
+	scopeguard.SetLookupHost(func(host string) ([]string, error) {
+		if host == "loop.invalid" {
+			return []string{"127.0.0.1"}, nil
+		}
+		return nil, errors.New("no such host")
+	})
+}
 
 // pageEngagement is an active, authorized engagement whose one target is
 // lab.invalid and which lists pageHosts as page dependencies.
@@ -153,6 +167,53 @@ func TestPageDependencyNeedsAnAuthorizedActiveEngagement(t *testing.T) {
 	// reason, not because the list is not read.
 	if v := (&Enforcement{Engagement: pageEngagement(t, "eng-ok", hosts)}).JudgePageDestination(pageCall("cdn.invalid:443")); !v.Allowed || !v.PageDependency {
 		t.Fatalf("a valid engagement: %+v", v)
+	}
+}
+
+// What an installation lets a scan target on its own machine does not reach a
+// page dependency. The guard a scan carries can be relaxed for targets (the
+// self-hosted local-targets opt-in, a provisioned loopback port); a listed host
+// on the scanner's own machine is refused all the same, and the refusal says why.
+func TestAPageHostIsNeverTheScannersOwnMachine(t *testing.T) {
+	eng := pageEngagement(t, "eng-own", []string{"localhost", "localhost:8080", "app.localhost", "loop.invalid", "cdn.invalid"})
+	enf, sink := shellEnf(eng)
+	// The guard of an installation that allows local targets: to it, loopback is
+	// not "the operator's own machine".
+	enf.LocalGuard = func(string) bool { return false }
+
+	for _, dest := range []string{"localhost:80", "localhost:443", "localhost:8080", "app.localhost:443", "loop.invalid:443"} {
+		c := pageCall(dest)
+		v := enf.JudgePageDestination(c)
+		if v.Allowed || v.PageDependency || v.Mode == PageDependencyMode {
+			t.Fatalf("%s is the scanner's own machine and was allowed as a page dependency: %+v", dest, v)
+		}
+		for _, want := range []string{
+			"target " + dest + " is the operator's own machine",
+			"Engagement eng-own lists ",
+			"a page dependency is never the scanner's own machine, whatever this installation lets a scan target",
+			"browser (request that reaches " + dest + ") is refused",
+		} {
+			if !strings.Contains(v.Reason, want) {
+				t.Fatalf("%s: the refusal %q does not say %q", dest, v.Reason, want)
+			}
+		}
+		enf.AuditRequest(c, "browser connection to "+dest, "ctx-1", v.RequestVerdict)
+		recs := sink.Records()
+		if r := recs[len(recs)-1]; r.Action != "refuse" || r.Executed || r.Target != dest || !strings.Contains(r.Reason, "never the scanner's own machine") {
+			t.Fatalf("%s: audit record: %+v", dest, r)
+		}
+	}
+
+	// A listed host that is somewhere else is still let through.
+	if v := enf.JudgePageDestination(pageCall("cdn.invalid:443")); !v.Allowed || !v.PageDependency {
+		t.Fatalf("a listed host elsewhere: %+v", v)
+	}
+	// The relaxed guard still does what it is for: an application on the
+	// scanner's own machine that is a TARGET is reached, as a target.
+	local, _ := shellEnf(activeEngagement(t, "eng-local", []string{"localhost:3000"}))
+	local.LocalGuard = func(string) bool { return false }
+	if v := local.JudgePageDestination(pageCall("localhost:3000")); !v.Allowed || v.PageDependency {
+		t.Fatalf("a local target of an installation that allows them: %+v", v)
 	}
 }
 
