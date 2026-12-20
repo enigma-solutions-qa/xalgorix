@@ -299,6 +299,20 @@ export interface VersionInfo {
    * exploitLookupEnabled() in internal/web/exploit_candidates.go.
    */
   exploitLookup?: boolean;
+  /**
+   * Whether the "Export PoC" payload-export action (Phase 0) is enabled. Off
+   * by default; also false whenever the exploit kill switch is on. Mirrors
+   * Go's exploitPayloadsEnabled() in internal/web/exploit_payload.go.
+   */
+  exploitPayloads?: boolean;
+  /**
+   * Whether the "Run locally" local-blockchain-execution action (Phase 1) is
+   * enabled. Off by default; also false whenever the exploit kill switch is
+   * on. Live/remote execution (Phase 2) is a separate, not-yet-built facility
+   * and has no flag here. Mirrors Go's exploitExecuteEnabled() in
+   * internal/web/exploit_execute.go.
+   */
+  exploitExecute?: boolean;
 }
 
 /** One supported tool with its container availability (GET /api/tools). */

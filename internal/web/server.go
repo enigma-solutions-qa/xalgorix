@@ -1524,7 +1524,7 @@ func (s *Server) Start() error {
 	// Read-only exploit-candidate lookup: GET /api/findings/{id}/exploit-candidates
 	// (DESIGN_SPEC §7.8). The exact routes above win for their own paths; this
 	// subtree handler serves only the /exploit-candidates suffix.
-	mux.HandleFunc("/api/findings/", s.handleFindingExploitCandidates)
+	mux.HandleFunc("/api/findings/", s.handleFindingSubroutes)
 	mux.HandleFunc("/api/legacy-import/status", s.handleLegacyImportStatus)
 	mux.HandleFunc("/api/scans", readOnlyEndpoint(s.handleListScans))
 	mux.HandleFunc("/api/scans/", func(w http.ResponseWriter, r *http.Request) {
@@ -3890,6 +3890,11 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		// Feature flag the UI reads to decide whether to render the per-finding
 		// "Find Exploits" button. Off by default; opt in via Settings. Read live.
 		"exploitLookup": exploitLookupEnabled(),
+		// Phase 0 (payload export) and Phase 1 (local blockchain execution) feature
+		// flags — see internal/web/exploit_payload.go / exploit_execute.go. Both off
+		// by default and both refused server-side when off, same pattern as above.
+		"exploitPayloads": exploitPayloadsEnabled(),
+		"exploitExecute":  exploitExecuteEnabled(),
 	})
 }
 
