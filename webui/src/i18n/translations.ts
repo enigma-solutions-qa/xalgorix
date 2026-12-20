@@ -197,6 +197,20 @@ const en: Dict = {
   "exploit.payload.runError": "Run failed",
   "exploit.payload.runResultTitle": "Result",
 
+  // Live/remote replay (Phase 2, web findings only)
+  "exploit.payload.runLive": "Run live (replays the finding's own request)",
+  "exploit.payload.runLiveDisabledOff": "Live execution is off (Settings → Runtime).",
+  "exploit.payload.confirmLiveTitle": "Replay this PoC against the live target?",
+  "exploit.payload.confirmLiveBody":
+    "This sends one real HTTP request — the finding's own method and URL only, never free text — to the LIVE target this engagement authorized. It is held for operator approval (Approvals queue) unless already approved, and refused outright if it is classified destructive and the engagement has not recorded the client's sign-off for active testing.",
+  "exploit.payload.confirmLiveRun": "Replay it",
+  "exploit.payload.runningLive": "Replaying against the live target…",
+  "exploit.payload.signOffRequired":
+    "This PoC is classified destructive. It will not run until the engagement records that the client explicitly accepted active/destructive testing.",
+  "exploit.payload.signOffButton": "Record client sign-off and retry",
+  "exploit.payload.signOffSaving": "Recording sign-off…",
+  "exploit.payload.signOffFailed": "Could not record sign-off",
+
   // Scans page
   "scans.title": "Scans",
   "scans.subtitle": "All historical and in-flight scans.",

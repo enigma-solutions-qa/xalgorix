@@ -33,6 +33,14 @@ type Authorization struct {
 	AuthorizedBy string    `json:"authorized_by"`
 	Attestation  string    `json:"attestation"` // reference to the rules-of-engagement / written approval
 	GrantedAt    time.Time `json:"granted_at"`
+	// ActiveTestingOK records that the client explicitly accepted active,
+	// potentially destructive exploitation for this engagement — never
+	// inferred from scope, mode, or anything else. Default false. The
+	// capability gate's destructive-PoC check (web.replay_poc) refuses a PoC
+	// its own classification marks destructive unless this is true; a
+	// read-only/non-destructive PoC is unaffected and only needs the
+	// ordinary scope+approval path. See EXPLOIT_EXECUTION_DESIGN.md §2.5.
+	ActiveTestingOK bool `json:"active_testing_ok"`
 }
 
 // Valid reports whether the authorization is populated enough to rely on.

@@ -308,11 +308,19 @@ export interface VersionInfo {
   /**
    * Whether the "Run locally" local-blockchain-execution action (Phase 1) is
    * enabled. Off by default; also false whenever the exploit kill switch is
-   * on. Live/remote execution (Phase 2) is a separate, not-yet-built facility
-   * and has no flag here. Mirrors Go's exploitExecuteEnabled() in
-   * internal/web/exploit_execute.go.
+   * on. Mirrors Go's exploitExecuteEnabled() in internal/web/exploit_execute.go.
    */
   exploitExecute?: boolean;
+  /**
+   * Whether the "Run live" live/remote-replay action (Phase 2, web findings
+   * only) is enabled. Off by default; a SEPARATE switch from exploitExecute
+   * above, and also false whenever the exploit kill switch is on. A true
+   * value only means the UI may show the action — the server still gates
+   * every call on the finding's own engagement scope, approval queue, and
+   * (for a destructive PoC) the engagement's recorded client sign-off.
+   * Mirrors Go's exploitExecuteLiveEnabled() in internal/web/exploit_execute.go.
+   */
+  exploitExecuteLive?: boolean;
 }
 
 /** One supported tool with its container availability (GET /api/tools). */
