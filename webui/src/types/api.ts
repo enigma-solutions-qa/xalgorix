@@ -292,6 +292,13 @@ export interface VersionInfo {
     model?: string;
     gateway?: string;
   };
+  /**
+   * Whether the exploit-reference lookup feature ("Find Exploits" panel on
+   * findings) is enabled. Off by default; operators opt in via Settings. The UI
+   * hides the per-finding button when this is falsy. Mirrors Go's
+   * exploitLookupEnabled() in internal/web/exploit_candidates.go.
+   */
+  exploitLookup?: boolean;
 }
 
 /** One supported tool with its container availability (GET /api/tools). */

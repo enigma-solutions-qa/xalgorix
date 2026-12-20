@@ -3887,6 +3887,9 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 			"model":      s.cfg.LLM,
 			"gateway":    llmGatewayName(s.cfg.LLM, s.cfg.APIBase),
 		},
+		// Feature flag the UI reads to decide whether to render the per-finding
+		// "Find Exploits" button. Off by default; opt in via Settings. Read live.
+		"exploitLookup": exploitLookupEnabled(),
 	})
 }
 
