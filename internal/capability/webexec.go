@@ -4,6 +4,13 @@
 // Xalgorix/EXPLOIT_EXECUTION_DESIGN.md §2 for the full design and the owner
 // sign-off this was built against (2026-12-20).
 //
+// The id/name stayed "web.replay_poc" when the live-execution handler's
+// dispatch widened beyond the "web" discipline (2026-12-20) to cover every
+// discipline whose Phase 0 export is the generic http_request kind (network,
+// api, cloud, appsec, ...) — renaming an already-shipped capability id would
+// only churn the audit trail for no safety benefit. The capability itself
+// never inspects a finding's discipline; it only ever sees method+URL.
+//
 // Deliberately kept OUT of the scan-time catalog (WebCapabilities/catalog.go
 // register list): only reachable from the dashboard's own
 // POST /api/findings/{id}/execute, never offered to or selectable by the

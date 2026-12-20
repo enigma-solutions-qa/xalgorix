@@ -312,9 +312,11 @@ export interface VersionInfo {
    */
   exploitExecute?: boolean;
   /**
-   * Whether the "Run live" live/remote-replay action (Phase 2, web findings
-   * only) is enabled. Off by default; a SEPARATE switch from exploitExecute
-   * above, and also false whenever the exploit kill switch is on. A true
+   * Whether the "Run live" live/remote-replay action (Phase 2 — any finding
+   * with a routable host: web, network, api, cloud, ... — never blockchain
+   * or wifi/bluetooth) is enabled. Off by default; a SEPARATE switch from
+   * exploitExecute above, and also false whenever the exploit kill switch
+   * is on. A true
    * value only means the UI may show the action — the server still gates
    * every call on the finding's own engagement scope, approval queue, and
    * (for a destructive PoC) the engagement's recorded client sign-off.
