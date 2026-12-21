@@ -1524,7 +1524,7 @@ func (s *Server) Start() error {
 	// Read-only exploit-candidate lookup: GET /api/findings/{id}/exploit-candidates
 	// (DESIGN_SPEC §7.8). The exact routes above win for their own paths; this
 	// subtree handler serves only the /exploit-candidates suffix.
-	mux.HandleFunc("/api/findings/", s.handleFindingExploitCandidates)
+	mux.HandleFunc("/api/findings/", s.handleFindingSubroutes)
 	mux.HandleFunc("/api/legacy-import/status", s.handleLegacyImportStatus)
 	mux.HandleFunc("/api/scans", readOnlyEndpoint(s.handleListScans))
 	mux.HandleFunc("/api/scans/", func(w http.ResponseWriter, r *http.Request) {
@@ -1543,6 +1543,14 @@ func (s *Server) Start() error {
 		// generic detail handler.
 		if strings.HasSuffix(r.URL.Path, "/events") && r.Method == http.MethodGet {
 			s.handleScanEvents(w, r)
+			return
+		}
+		// POST /api/scans/{id}/active-testing — record (or withdraw) the
+		// client's sign-off for active/destructive exploitation on this
+		// scan's engagement (EXPLOIT_EXECUTION_DESIGN.md §2.5). Checked
+		// before the generic detail handler.
+		if strings.HasSuffix(r.URL.Path, "/active-testing") {
+			s.handleEngagementActiveTesting(w, r)
 			return
 		}
 		s.handleGetScan(w, r)
@@ -3887,6 +3895,16 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 			"model":      s.cfg.LLM,
 			"gateway":    llmGatewayName(s.cfg.LLM, s.cfg.APIBase),
 		},
+		// Feature flag the UI reads to decide whether to render the per-finding
+		// "Find Exploits" button. Off by default; opt in via Settings. Read live.
+		"exploitLookup": exploitLookupEnabled(),
+		// Phase 0 (payload export), Phase 1 (local blockchain execution) and
+		// Phase 2 (live/remote execution) feature flags — see
+		// internal/web/exploit_payload.go / exploit_execute.go. All off by
+		// default and all refused server-side when off, same pattern as above.
+		"exploitPayloads":    exploitPayloadsEnabled(),
+		"exploitExecute":     exploitExecuteEnabled(),
+		"exploitExecuteLive": exploitExecuteLiveEnabled(),
 	})
 }
 

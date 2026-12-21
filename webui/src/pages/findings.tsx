@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/select";
 import { SeverityBadge } from "@/components/severity-badge";
 import { VerificationBadge } from "@/components/verification-badge";
-import { FindExploitsButton } from "@/components/find-exploits";
+import { FindExploitsButton, PayloadExportButton } from "@/components/find-exploits";
 import { EmptyState } from "@/components/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -391,6 +391,7 @@ export default function FindingsPage() {
                       </div>
                     </Link>
                     <FindExploitsButton findingId={f.id} findingTitle={f.title} scanId={f.scan_id} compact />
+                    <PayloadExportButton findingId={f.id} findingTitle={f.title} scanId={f.scan_id} compact />
                     <RowActionMenu
                       finding={f}
                       deleting={del.isPending}

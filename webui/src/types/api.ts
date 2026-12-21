@@ -292,6 +292,37 @@ export interface VersionInfo {
     model?: string;
     gateway?: string;
   };
+  /**
+   * Whether the exploit-reference lookup feature ("Find Exploits" panel on
+   * findings) is enabled. Off by default; operators opt in via Settings. The UI
+   * hides the per-finding button when this is falsy. Mirrors Go's
+   * exploitLookupEnabled() in internal/web/exploit_candidates.go.
+   */
+  exploitLookup?: boolean;
+  /**
+   * Whether the "Export PoC" payload-export action (Phase 0) is enabled. Off
+   * by default; also false whenever the exploit kill switch is on. Mirrors
+   * Go's exploitPayloadsEnabled() in internal/web/exploit_payload.go.
+   */
+  exploitPayloads?: boolean;
+  /**
+   * Whether the "Run locally" local-blockchain-execution action (Phase 1) is
+   * enabled. Off by default; also false whenever the exploit kill switch is
+   * on. Mirrors Go's exploitExecuteEnabled() in internal/web/exploit_execute.go.
+   */
+  exploitExecute?: boolean;
+  /**
+   * Whether the "Run live" live/remote-replay action (Phase 2 — any finding
+   * with a routable host: web, network, api, cloud, ... — never blockchain
+   * or wifi/bluetooth) is enabled. Off by default; a SEPARATE switch from
+   * exploitExecute above, and also false whenever the exploit kill switch
+   * is on. A true
+   * value only means the UI may show the action — the server still gates
+   * every call on the finding's own engagement scope, approval queue, and
+   * (for a destructive PoC) the engagement's recorded client sign-off.
+   * Mirrors Go's exploitExecuteLiveEnabled() in internal/web/exploit_execute.go.
+   */
+  exploitExecuteLive?: boolean;
 }
 
 /** One supported tool with its container availability (GET /api/tools). */

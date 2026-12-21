@@ -172,6 +172,45 @@ const en: Dict = {
   "exploit.alternatives": "Alternatives",
   "exploit.manualReview": "Manual review — no single recommendation; choose from the candidates below.",
 
+  // Exploit payload export (Phase 0) + local blockchain execution (Phase 1)
+  "exploit.payload.button": "Export PoC",
+  "exploit.payload.panelTitle": "PoC export",
+  "exploit.payload.note":
+    "Turns this finding's stored poc_script into a ready-to-run artifact. Export only — nothing runs here.",
+  "exploit.payload.loading": "Building the export…",
+  "exploit.payload.error": "Export failed",
+  "exploit.payload.outOfScope": "Target not in engagement — export refused.",
+  "exploit.payload.runnable": "Runnable",
+  "exploit.payload.notRunnable": "Needs manual review",
+  "exploit.payload.filePath": "Written to",
+  "exploit.payload.copy": "Copy",
+  "exploit.payload.copied": "Copied",
+  "exploit.payload.runLocally": "Run locally (local anvil, no broadcast)",
+  "exploit.payload.runDisabledOff": "Local execution is off (Settings → Runtime).",
+  "exploit.payload.runDisabledNotRunnable": "Export is not runnable — see the note above.",
+  "exploit.payload.confirmTitle": "Run this PoC against a local anvil instance?",
+  "exploit.payload.confirmBody":
+    "This executes the exported test file against a fresh, ephemeral, local-only anvil chain (127.0.0.1, torn down afterward). It never connects to a live or test network and never broadcasts a transaction anywhere. This is a real execution, not a reference lookup.",
+  "exploit.payload.confirmRun": "Run it",
+  "exploit.payload.confirmCancel": "Cancel",
+  "exploit.payload.running": "Running against a local anvil instance…",
+  "exploit.payload.runError": "Run failed",
+  "exploit.payload.runResultTitle": "Result",
+
+  // Live/remote replay (Phase 2, web findings only)
+  "exploit.payload.runLive": "Run live (replays the finding's own request)",
+  "exploit.payload.runLiveDisabledOff": "Live execution is off (Settings → Runtime).",
+  "exploit.payload.confirmLiveTitle": "Replay this PoC against the live target?",
+  "exploit.payload.confirmLiveBody":
+    "This sends one real HTTP request — the finding's own method and URL only, never free text — to the LIVE target this engagement authorized. It is held for operator approval (Approvals queue) unless already approved, and refused outright if it is classified destructive and the engagement has not recorded the client's sign-off for active testing.",
+  "exploit.payload.confirmLiveRun": "Replay it",
+  "exploit.payload.runningLive": "Replaying against the live target…",
+  "exploit.payload.signOffRequired":
+    "This PoC is classified destructive. It will not run until the engagement records that the client explicitly accepted active/destructive testing.",
+  "exploit.payload.signOffButton": "Record client sign-off and retry",
+  "exploit.payload.signOffSaving": "Recording sign-off…",
+  "exploit.payload.signOffFailed": "Could not record sign-off",
+
   // Scans page
   "scans.title": "Scans",
   "scans.subtitle": "All historical and in-flight scans.",
