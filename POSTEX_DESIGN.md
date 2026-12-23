@@ -1,8 +1,11 @@
 # Post-Exploitation Session Model & Scoped Credential Store — Design
 
-Status: **slices 1–2 implemented.**
+Status: **slices 1–3 implemented.**
 Slice 1 — credential store + redaction + gating hooks. Slice 2 — live SSH
 `RunCommand` execution behind the gates (see [SSH transport](#51-ssh-transport)).
+Slice 3 — agent integration: real scope/approval adapters, `postex_run_command`
+as a gated, default-off agent tool, and cross-process store locking (see
+[Agent integration](#9-agent-integration-slice-3)).
 `EnumDatabase` / `SearchSensitiveData` / `HarvestCredentials` and non-SSH
 transports remain stubs — see [Next slice](#next-slice-remaining-post-ex-execution).
 
@@ -142,8 +145,14 @@ separate "masked copy" step is required (contrast `internal/web/masks.go`, which
 remember to mask) — redaction is a property of the type.
 
 Concurrency: an in-process `sync.RWMutex` guards the read-modify-write cycle; writes go
-through `WriteAtomic`. Cross-process flock (as in `internal/auth/store.go`) is deferred to
-the next slice — see below.
+through `WriteAtomic`. **Cross-process safety (slice 3):** every mutation runs under an
+exclusive `flock` on a stable sentinel file `<path>.lock` (the same sentinel pattern as
+`internal/auth/store.go`, since `WriteAtomic`'s rename detaches the data file's inode), and
+reloads the on-disk set *before* applying its change, so a concurrent writer in another
+process (dashboard, CLI, resumed scan) is never clobbered. `Reload()` lets a long-lived
+reader pick up a peer's writes; reads otherwise serve an in-process snapshot. The flock is
+POSIX-only (build-tagged `lock_unix.go` / `lock_other.go`); the scanner's deployment target
+is Linux.
 
 ## 4. Post-exploitation session abstraction
 
@@ -252,26 +261,22 @@ real network, no external process, no live host.
 
 ## 7. Next slice: remaining post-ex execution
 
-Done so far: the credential store (slice 1) and live SSH `RunCommand` (slice 2).
-What remains, building on these:
+Done so far: the credential store (slice 1), live SSH `RunCommand` (slice 2), and agent
+integration + cross-process locking (slice 3). What remains:
 
-1. **Wire the real gates** — an adapter from `internal/scopeguard` to `ScopeChecker`
-   (so `Session` scope agrees with the engagement), and an `ApprovalGate` backed by the
-   dashboard's approval flow / an `XALGORIX_*` policy. Until this is wired, nothing
-   constructs a live `Session`, so the SSH path cannot run in production.
-2. **Expose post-ex actions as gated agent tools** in `internal/agent` (new entries in the
-   `Gated_Tools` set in `agent_guard.go`) so `shouldBlockForOutOfScope` and the activity
-   policy also cover them, and register revealed secrets with `redactSecrets` so even a
-   secret that reaches a subprocess's output is scrubbed from telemetry. Gate live
-   execution behind an explicit config/env flag (default off).
+1. **Host-key pinning config** — a known-hosts store so the SSH transport can pin keys
+   instead of requiring the `XALGORIX_POSTEX_SSH_INSECURE_HOSTKEY` opt-in; `InsecureHostKeyRecorder`
+   already captures the key seen on first connect for trust-on-first-use.
+2. **Register revealed secrets with `redactSecrets`** (`internal/agent/agent.go`) so that
+   even a secret reaching some other subprocess's output is scrubbed from telemetry, not
+   only the post-ex session's own output (which `scrubSecret` already covers).
 3. **More transports** — WinRM and an implanted-agent transport, same `SessionExecutor`
    contract and the same mandatory host-identity verification.
 4. **Action modules** — `EnumDatabase`, `SearchSensitiveData`, `HarvestCredentials`
    (feeding captured material back into the store with `Source` set), each writing
-   findings through the normal reporting path with secrets sealed.
-5. **Cross-process locking** — promote the store to the sentinel-flock pattern from
-   `internal/auth/store.go` if more than one process may write it.
-6. **Key management hardening** — optional OS keyring; forbid a persisted raw key file
+   findings through the normal reporting path with secrets sealed, and each exposed as its
+   own gated agent tool alongside `postex_run_command`.
+5. **Key management hardening** — optional OS keyring; forbid a persisted raw key file
    sitting beside the ciphertext (passphrase mode is the recommended default).
 
 ## 8. Threat model summary
@@ -290,3 +295,35 @@ What remains, building on these:
 | SSH man-in-the-middle / wrong host | mandatory `HostKeyPolicy`; no `InsecureIgnoreHostKey` path; `PinnedHostKey` is secure, the insecure opt-in is loudly named |
 | Credential revoked after session built | credential-scope gate re-checked at action time, not just at `NewSession` |
 | Runaway remote output / hung command | per-stream output cap + per-command exec timeout + context cancel |
+| Live post-ex running unintended | feature off unless `XALGORIX_POSTEX_ENABLE`; store needs a passphrase; unknown SSH host keys refused unless explicitly accepted — all fail-closed |
+
+## 9. Agent integration (slice 3)
+
+`internal/agent/postex_tools.go` wires the store and session gates to the running
+agent, reusing the agent's *own* scope and activity-policy logic rather than a parallel
+notion of scope:
+
+- **`agentScopeChecker`** → `postex.ScopeChecker`. `postexHostInScope` is fail-closed: it
+  rejects the operator's machine / loopback / RFC1918 / dashboard listener via
+  `scopeguard.IsLocalOrListener` (the same guard `shouldBlockForOutOfScope` uses — this is
+  what keeps post-ex off `127.0.0.1:9137`), rejects everything when no targets are
+  configured, and otherwise admits a host only when it matches a target or is the same
+  registrable organization (`otherOrganizationHost`, `sameSiteHost`, `registrableDomain` —
+  all reused from `target_scope.go`). An operator who genuinely needs to post-ex an
+  internal host uses the existing `AllowLocalTargets` opt-in, which `IsLocalOrListener`
+  already honors.
+- **`agentApprovalGate`** → `postex.ApprovalGate`. `postexIntrusiveBlocked` mirrors the
+  passive-mode predicate of `shouldBlockForActivityPolicy`: a credentialed post-ex action
+  is intrusive, so it is denied in any passive scan or passive recon/report-only selection.
+- **`postex_run_command`** is registered as an agent tool **only** when
+  `XALGORIX_POSTEX_ENABLE` is truthy *and* the passphrase-encrypted store opens *and* an
+  SSH transport is available (unknown host keys require
+  `XALGORIX_POSTEX_SSH_INSECURE_HOSTKEY=1` until pinning is configurable). Any missing
+  precondition logs the reason and registers nothing — the capability is never silently
+  present. Its `Execute` builds a gated `Session` (`WithExecutor` an `*SSHTransport`) and
+  runs the command; all gating happens inside `Session.gate`, and the output is already
+  secret-scrubbed. The executor is injected, so the handler is unit-tested with a mock and
+  no live host.
+
+The only edit outside the `postex`/`postex_tools` files is a single registration call in
+`agent.go`.

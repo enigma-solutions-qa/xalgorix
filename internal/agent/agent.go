@@ -546,6 +546,12 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 	// per-iteration nudge + the finish gate all consult the same plan.
 	a.registerPlanTools(reg)
 
+	// Register the post-exploitation tools (postex_run_command). No-op unless the
+	// operator opted in (XALGORIX_POSTEX_ENABLE) and the encrypted credential
+	// store + an SSH transport are both available; fail-closed otherwise. Every
+	// post-ex action is scope- and approval-gated (see internal/postex).
+	a.registerPostExTools(reg)
+
 	// Register the durable hypothesis/evidence ledger tools (record_hypothesis,
 	// add_hypothesis_evidence, update_hypothesis, read_ledger). Unlike the plan
 	// (per-agent ScanState), the ledger lives on the shared ScanContext, so the

@@ -109,10 +109,40 @@ func OpenStoreWithPassphrase(path, passphrase string) (*Store, error) {
 	return s, nil
 }
 
-// load reads and decrypts the store file. A missing file is not an error (the
-// store starts empty). For passphrase mode the key is derived from the envelope
-// salt/params; for raw mode the caller-supplied key is used as-is.
-func (s *Store) load() error {
+// load reads the store at construction time. The atomic temp+rename write means
+// a reader always sees a whole file, never a torn one, so the initial load needs
+// no lock.
+func (s *Store) load() error { return s.reloadLocked() }
+
+// withLock runs fn while holding an exclusive flock on the sentinel file
+// "<path>.lock". The sentinel's inode is stable across the temp+rename the save
+// performs, so the lock actually excludes concurrent writers in other processes
+// (the in-process sync.Mutex only covers this process). Mirrors
+// internal/auth.Store.withLock.
+func (s *Store) withLock(fn func() error) error {
+	if err := storage.EnsureSecureDir(filepath.Dir(s.path)); err != nil {
+		return err
+	}
+	lockPath := s.path + ".lock"
+	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("postex: open lock %q: %w", lockPath, err)
+	}
+	defer f.Close()
+	if err := acquireExclusiveFlock(int(f.Fd()), flockDeadline); err != nil {
+		return err
+	}
+	defer releaseFlock(int(f.Fd()))
+	return fn()
+}
+
+// reloadLocked replaces the in-memory record set with the on-disk truth. It is
+// called at the start of every mutation (under the flock) so a concurrent
+// writer's records in another process are never lost, and at construction. For
+// passphrase mode the key is derived from the envelope salt/params; for raw mode
+// the caller-supplied key is used as-is. A missing file leaves the store empty.
+func (s *Store) reloadLocked() error {
+	s.recs = make(map[string]Credential)
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -155,9 +185,9 @@ func (s *Store) load() error {
 	return nil
 }
 
-// save re-seals the full record set and writes it atomically with mode 0600.
-// Caller must hold s.mu.
-func (s *Store) save() error {
+// saveLocked re-seals the full record set and writes it atomically with mode
+// 0600. Caller must hold s.mu and the sentinel flock (via withLock).
+func (s *Store) saveLocked() error {
 	persisted := make([]persistedCredential, 0, len(s.recs))
 	for _, c := range s.recs {
 		persisted = append(persisted, toPersisted(c))
@@ -220,28 +250,35 @@ func (s *Store) Put(ctx context.Context, c Credential) (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c.ID == "" {
-		id, err := newID()
-		if err != nil {
-			return "", err
+	var outID string
+	err := s.withLock(func() error {
+		// Pick up any records written by another process before mutating, so a
+		// concurrent writer's additions are never clobbered by our save.
+		if err := s.reloadLocked(); err != nil {
+			return err
 		}
-		c.ID = id
-	}
-	if c.CreatedAt.IsZero() {
-		c.CreatedAt = time.Now().UTC()
-	}
-	prev := s.recs[c.ID]
-	s.recs[c.ID] = c
-	if err := s.save(); err != nil {
-		// Roll back the in-memory change so memory and disk stay consistent.
-		if prev.ID == "" {
-			delete(s.recs, c.ID)
-		} else {
-			s.recs[c.ID] = prev
+		if c.ID == "" {
+			id, err := newID()
+			if err != nil {
+				return err
+			}
+			c.ID = id
 		}
+		if c.CreatedAt.IsZero() {
+			c.CreatedAt = time.Now().UTC()
+		}
+		s.recs[c.ID] = c
+		if err := s.saveLocked(); err != nil {
+			_ = s.reloadLocked() // resync memory with disk; drop the failed change
+			return err
+		}
+		outID = c.ID
+		return nil
+	})
+	if err != nil {
 		return "", err
 	}
-	return c.ID, nil
+	return outID, nil
 }
 
 // Get returns the credential with the given ID. The returned Secret stays
@@ -288,16 +325,20 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, ok := s.recs[id]
-	if !ok {
-		return ErrNotFound
-	}
-	delete(s.recs, id)
-	if err := s.save(); err != nil {
-		s.recs[id] = prev // roll back
-		return err
-	}
-	return nil
+	return s.withLock(func() error {
+		if err := s.reloadLocked(); err != nil {
+			return err
+		}
+		if _, ok := s.recs[id]; !ok {
+			return ErrNotFound
+		}
+		delete(s.recs, id)
+		if err := s.saveLocked(); err != nil {
+			_ = s.reloadLocked() // resync memory with disk; drop the failed change
+			return err
+		}
+		return nil
+	})
 }
 
 // Reveal returns the plaintext secret for a credential ID. This is the only
@@ -311,6 +352,16 @@ func (s *Store) Reveal(id string) (string, bool) {
 		return "", false
 	}
 	return c.Secret.Reveal(), true
+}
+
+// Reload refreshes the in-memory set from disk under the sentinel lock, so a
+// caller sees credentials written by another process. Reads (Get/List/Reveal)
+// otherwise serve an in-process snapshot last synced at construction or the most
+// recent mutation.
+func (s *Store) Reload() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.withLock(func() error { return s.reloadLocked() })
 }
 
 // Len returns the number of stored credentials.
