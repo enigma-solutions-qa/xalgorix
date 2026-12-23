@@ -2225,6 +2225,7 @@ var blockedPatterns = []struct {
 	{"xalgorix.env", "access to the scanner credential file is not permitted"},
 	{"llm_keys.json", "access to the scanner credential file is not permitted"},
 	{"auth-profiles.json", "access to the scanner credential file is not permitted"},
+	{"postex-credentials.enc", "access to the scanner credential file is not permitted"},
 }
 
 // isBlockedCommand checks if a command matches any blocked pattern.
