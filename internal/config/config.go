@@ -507,6 +507,16 @@ type Config struct {
 	// the operator's own machine.
 	AllowLocalTargets bool
 
+	// AllowPivot opts an install into LIVE pivoting: routing a follow-on action
+	// through an already-compromised node (e.g. over a SOCKS tunnel on that
+	// node's session). Modelling and reporting an attack chain is always on;
+	// this flag gates only the live transport. It is the approval gate for an
+	// intrusive capability, so it is OFF by default and fails closed — with it
+	// unset, pivot.Router refuses to route. Each pivot hop is STILL
+	// re-validated through the scope gate regardless of this flag; the flag
+	// never widens scope. XALGORIX_ALLOW_PIVOT (default false).
+	AllowPivot bool
+
 	// Auto-install gating — the LLM-driven terminal tool can call apt/cargo/npm
 	// for missing binaries. Letting that happen under sudo on a multi-user box
 	// is a privilege-escalation surface, so it's now opt-in.
@@ -738,6 +748,10 @@ func load() *Config {
 		// Self-hosted opt-in to scan locally-hosted apps (off by default; the
 		// dashboard's own listener stays protected regardless).
 		AllowLocalTargets: envOrBool("XALGORIX_ALLOW_LOCAL_TARGETS", false),
+
+		// Live-pivot opt-in (off by default; fails closed). Attack-chain
+		// modelling and reporting are unaffected by this flag.
+		AllowPivot: envOrBool("XALGORIX_ALLOW_PIVOT", false),
 
 		// Auto-install gates — default off for non-root; root sessions keep the
 		// historical behavior so existing systemd deployments keep working.

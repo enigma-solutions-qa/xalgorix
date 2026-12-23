@@ -1,10 +1,14 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/xalgord/xalgorix/v4/internal/attackchain"
+	"github.com/xalgord/xalgorix/v4/internal/config"
+	"github.com/xalgord/xalgorix/v4/internal/pivot"
 	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 )
 
@@ -70,5 +74,49 @@ func TestPivotScopeGateWiredIntoChain(t *testing.T) {
 	}
 	if len(chain.Nodes) != 2 || len(chain.Edges) != 1 {
 		t.Fatalf("allowed pivot did not extend the chain: %d nodes, %d edges", len(chain.Nodes), len(chain.Edges))
+	}
+}
+
+func TestPivotRouterWiring(t *testing.T) {
+	// No chain → nil router.
+	if (&Agent{state: &ScanState{}}).PivotRouter() != nil {
+		t.Fatalf("router should be nil without an attack chain")
+	}
+
+	mk := func(allow bool) *Agent {
+		return &Agent{
+			cfg:        &config.Config{AllowPivot: allow},
+			localGuard: scopeguard.Config{},
+			targets:    []string{"https://target.example.com"},
+			state: &ScanState{
+				ScanTargets: []string{"https://target.example.com"},
+				AttackChain: attackchain.NewChain(),
+			},
+		}
+	}
+
+	// Disabled: Allowed is false and the router fails closed.
+	a := mk(false)
+	r := a.PivotRouter()
+	if r == nil || r.Allowed {
+		t.Fatalf("expected a non-nil, not-allowed router, got %+v", r)
+	}
+	root := a.state.AttackChain.AddTarget("target.example.com", "")
+	a.state.AttackChain.Compromise(root.ID, attackchain.AccessUser, "F-1")
+	if _, err := r.DialVia(context.Background(), root.ID, "tcp", "in-scope.example.org:80"); !errors.Is(err, pivot.ErrPivotDisabled) {
+		t.Fatalf("disabled router should refuse, got %v", err)
+	}
+
+	// Enabled: the scope gate from PivotScopeGate() is wired in — a loopback
+	// destination is refused as out of scope, no transport needed.
+	a2 := mk(true)
+	r2 := a2.PivotRouter()
+	if !r2.Allowed {
+		t.Fatalf("expected an allowed router")
+	}
+	root2 := a2.state.AttackChain.AddTarget("target.example.com", "")
+	a2.state.AttackChain.Compromise(root2.ID, attackchain.AccessUser, "F-1")
+	if _, err := r2.DialVia(context.Background(), root2.ID, "tcp", "127.0.0.1:22"); !errors.Is(err, pivot.ErrOutOfScope) {
+		t.Fatalf("enabled router should refuse a loopback destination via the scope gate, got %v", err)
 	}
 }

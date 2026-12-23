@@ -1,8 +1,15 @@
 # Attack Chain / Network Map — Design
 
-Status: **first slice implemented** (data model + scope-gating + persistence +
-report rendering). Live pivot execution and SOCKS tunneling are **out of scope**
-for this slice (see "Next slice" at the end).
+Status: **slices 1 and 2 implemented.**
+- Slice 1: data model + scope-gating + persistence + report rendering.
+- Slice 2: live routing through a compromised node + SOCKS tunnel transport,
+  behind an opt-in approval gate, every hop re-validated through the scope gate
+  (fail closed) — see "Slice 2" below.
+
+What is still out of scope: populating the chain and the live transports from a
+real post-exploitation session (that is the sibling post-ex/credential-store
+session's work), agent hooks that record footholds during a scan, and the
+interactive Network Map View in the web UI (see "Remaining").
 
 ## Motivation
 
@@ -157,24 +164,56 @@ ready graph string for a future interactive Network Map View in the web UI.
 > scan state is deferred to the next slice (it requires the agent to record
 > footholds/hops during execution, which is the live-pivot work).
 
-## Next slice (live pivot execution)
+## Slice 2 (live pivot execution) — implemented
 
-What live pivoting would need on top of this model:
+Package `internal/pivot` adds the live transport and routing, built on the
+slice-1 model:
 
-1. **Session store on compromised nodes** — a handle (SSH session, web shell,
-   agent implant, SOCKS proxy) attached to each `Compromised` node so a follow-on
-   command can be routed through it. A sibling session is building a
-   post-exploitation session + credential store; the node's `Via`/session handle
-   should reference that store rather than duplicating it.
-2. **Pivot-aware command routing** — `internal/tools/terminal` / `exec.go` and
-   the HTTP tools gain a "route through node N" option that proxies the
-   connection via the `From` host's session/SOCKS tunnel, instead of dialing the
-   target directly from the scanner.
-3. **SOCKS tunneling** — stand up a SOCKS proxy over a compromised node's session
-   and have the request/dial guards (`checkDialAddr`) run on the *tunnel's*
-   egress so the per-hop scope gate is enforced at the socket layer too.
-4. **Agent recording** — hooks that call `Chain.Pivot` whenever a foothold or
-   lateral move is confirmed, and that populate `ScanRecord.AttackChain` from
-   `ScanState.AttackChain` at the same safe points as `publishAssessmentSnapshot`.
-5. **Interactive Network Map View** — render `Chain.Mermaid()` (or the node/edge
+- **Transport abstraction** — `pivot.Transport` opens a connection to a
+  destination AS IF it originated from a compromised node. It is a live handle,
+  deliberately NOT part of the serialized chain, kept in a `pivot.Registry`
+  keyed by node ID (a post-exploitation executor registers a node's transport
+  once it has a session there).
+- **SOCKS tunneling** — `pivot.SOCKS5Transport` carries connections through a
+  SOCKS5 proxy endpoint (the scanner-side end of a tunnel over a node's
+  session), built on `golang.org/x/net/proxy`. `Describe()` is secret-free.
+- **Router** — `pivot.Router.DialVia` / `DialerFor` / `HTTPClient` route a
+  follow-on action through a node. It **fails closed**, refusing unless, in
+  order: live pivoting is opted in; a scope gate is present (nil denies all);
+  the source node exists and is `Compromised`; the destination parses; the
+  **scope gate passes for the destination host on this dial**; and a transport
+  is registered. `HTTPClient` sets no proxy and no fallback dialer, so a refused
+  route errors rather than silently taking a direct connection.
+- **Per-hop re-validation** — the scope gate runs inside `DialVia` on every
+  connection, after the address is known, so DNS-rebinding and per-connection
+  changes cannot slip a destination past the gate. The gate is
+  `(*Agent).PivotScopeGate()` — the same local-machine + target-boundary
+  authorities a direct tool call clears.
+- **Approval gate** — live routing is gated behind the opt-in
+  `config.AllowPivot` (`XALGORIX_ALLOW_PIVOT`, default false), mirroring
+  `AllowLocalTargets`: an intrusive capability, off by default, fails closed.
+  The flag gates only the live transport — attack-chain modelling/reporting and
+  the scope gate are unaffected, and the flag never widens scope.
+- **Agent wiring** — `(*Agent).PivotRouter()` composes the chain, the live
+  registry (`PivotRegistry()`), the scope gate, and `cfg.AllowPivot`.
+
+Tested without a live target: the Router's fail-closed matrix uses a mock
+transport; the SOCKS transport is exercised against a minimal in-process
+loopback SOCKS5 server; `HTTPClient` is driven end to end through the mock.
+
+## Remaining (following slice)
+
+1. **Session store on compromised nodes** — the sibling post-exploitation /
+   credential-store session owns the real session/credential handles. When a
+   foothold is established it should build the matching `pivot.Transport` (SOCKS
+   tunnel over that session) and `PivotRegistry().Set(nodeID, transport)`; the
+   node's `Via` should reference that store rather than duplicating it.
+2. **Agent recording** — hooks that call `Chain.Compromise` / `Chain.Pivot`
+   whenever a foothold or lateral move is confirmed, and that populate
+   `ScanRecord.AttackChain` from `ScanState.AttackChain` at the same safe points
+   as `publishAssessmentSnapshot`.
+3. **Pivoted command routing beyond HTTP** — route `internal/tools/terminal`
+   command traffic (not just HTTP) through a node's transport where a tool
+   supports a proxy/dial override.
+4. **Interactive Network Map View** — render `Chain.Mermaid()` (or the node/edge
    JSON) in the web dashboard, matching Core Impact's map.

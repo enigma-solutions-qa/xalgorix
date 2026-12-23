@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/xalgord/xalgorix/v4/internal/attackchain"
+	"github.com/xalgord/xalgorix/v4/internal/pivot"
 	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
 )
 
@@ -41,5 +42,41 @@ func (a *Agent) PivotScopeGate() attackchain.ScopeFunc {
 			return fmt.Errorf("%q is outside the scan's target boundary", host)
 		}
 		return nil
+	}
+}
+
+// PivotRegistry returns the per-agent registry of live pivot transports (SOCKS
+// tunnels keyed by attack-chain node ID), creating it on first use. A
+// post-exploitation executor registers a node's transport here once it has a
+// session/tunnel to that host.
+func (a *Agent) PivotRegistry() *pivot.Registry {
+	if a.pivotReg == nil {
+		a.pivotReg = pivot.NewRegistry()
+	}
+	return a.pivotReg
+}
+
+// PivotRouter returns a router that routes a follow-on action through a
+// compromised attack-chain node. It is wired to FAIL CLOSED:
+//
+//   - Allowed is a.cfg.AllowPivot (XALGORIX_ALLOW_PIVOT): live routing is
+//     refused unless the operator opted in — the approval gate for this
+//     intrusive capability. The flag never widens scope.
+//   - Scope is PivotScopeGate(), so every destination is re-validated through
+//     the same local-machine + target-boundary authorities a direct tool call
+//     clears, on every dial.
+//   - Chain is this scan's attack chain; Reg holds the live transports.
+//
+// It returns nil when the scan has no attack chain to route through.
+func (a *Agent) PivotRouter() *pivot.Router {
+	if a == nil || a.state == nil || a.state.AttackChain == nil {
+		return nil
+	}
+	allowed := a.cfg != nil && a.cfg.AllowPivot
+	return &pivot.Router{
+		Chain:   a.state.AttackChain,
+		Reg:     a.PivotRegistry(),
+		Scope:   a.PivotScopeGate(),
+		Allowed: allowed,
 	}
 }
