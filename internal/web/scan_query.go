@@ -187,6 +187,7 @@ func toReportingScan(scan *ScanRecord) *pdfreport.Scan {
 		TotalTokens:  scan.TotalTokens,
 		Vulns:        vulns,
 		Events:       events,
+		AttackChain:  scan.AttackChain,
 	}
 }
 

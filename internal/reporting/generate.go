@@ -179,6 +179,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	accent := palette.Accent
 	white := palette.FG
 	gray := palette.Subtle
+	softWhite := [3]int{214, 214, 214} // list items and code inside prose
 	red := palette.Critical
 	orange := palette.High
 	amber := palette.Medium
@@ -596,6 +597,9 @@ func Generate(scan *Scan, opts Options) (string, error) {
 				pdf.SetFont("Helvetica", "", 7.3)
 				for ci, c := range cols {
 					text, color := cellFn(idx, ci)
+					if c.align == "L" { // free text; centered columns hold short fixed values
+						text = FitText(pdf.GetStringWidth, text, c.w-2-2*pdf.GetCellMargin())
+					}
 					setColor(color)
 					pdf.SetXY(cx, rowY+1.7)
 					pdf.CellFormat(c.w-2, rowH-3, text, "", 0, c.align, false, 0, "")
@@ -672,7 +676,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 					ix := marginX + 30 + float64(c)*colW
 					iy := y + topPad + float64(r)*lineH
 					drawRect(ix, iy+1.8, 1.3, 1.3, accentColor)
-					setColor([3]int{214, 214, 214})
+					setColor(softWhite)
 					pdf.SetXY(ix+4, iy)
 					pdf.CellFormat(colW-6, lineH, items[i], "", 0, "L", false, 0, "")
 				}
@@ -1099,8 +1103,15 @@ func Generate(scan *Scan, opts Options) (string, error) {
 
 	// ─── FINDINGS SUMMARY TABLE ──────────────────────────
 	if len(scan.Vulns) > 0 {
-		newPage()
-		pageHeader("Findings Summary", "Findings Summary", accent)
+		// The timestamps above often fill only part of their page. Continue
+		// there when the heading and the first rows fit.
+		summaryH := 38 + 8*float64(min(len(scan.Vulns), 5))
+		if footY-pdf.GetY() < summaryH {
+			newPage()
+			pageHeader("Findings Summary", "Findings Summary", accent)
+		} else {
+			headingWithIcon("target", "Findings Summary", accent, 15)
+		}
 
 		pdf.SetFont("Helvetica", "", 8)
 		setColor(white)
@@ -1199,6 +1210,7 @@ func Generate(scan *Scan, opts Options) (string, error) {
 
 			secH := make([]float64, len(sections))
 			codeBlocks := make([]string, len(sections))
+			prose := make([]Prose, len(sections))
 			for i, sec := range sections {
 				if sec.code {
 					content := PrepareCodeBlock(sec.content, 34, 96)
@@ -1213,13 +1225,8 @@ func Generate(scan *Scan, opts Options) (string, error) {
 					}
 					secH[i] = 7 + h + 4 // kicker row + code block
 				} else {
-					pdf.SetFont("Helvetica", "", 9)
-					wrapped := pdf.SplitLines([]byte(sec.content), textW-4)
-					n := len(wrapped)
-					if n < 1 {
-						n = 1
-					}
-					secH[i] = 7 + float64(n)*5 + 4 // kicker row + prose
+					prose[i] = LayoutProse(pdf, sec.content, cardW-16, 9)
+					secH[i] = 7 + prose[i].Height(5) + 4 // kicker row + prose
 				}
 			}
 
@@ -1397,10 +1404,8 @@ func Generate(scan *Scan, opts Options) (string, error) {
 						pdf.MultiCell(cardW-22, 4, content, "", "L", false)
 						cy = sy + cbH + 4
 					} else {
-						pdf.SetXY(marginX+8, sy)
-						setColor(white)
-						pdf.SetFont("Helvetica", "", 9)
-						pdf.MultiCell(cardW-16, 5, sec.content, "", "L", false)
+						pdf.SetY(sy)
+						prose[i-1].Draw(pdf, marginX+8, 5, white, softWhite)
 						cy = pdf.GetY() + 4
 					}
 				}
@@ -1484,6 +1489,79 @@ https://github.com/xalgorix/xalgorix`
 	setColor(white)
 	pdf.SetX(marginX)
 	pdf.MultiCell(cardW, 5, disclaimer, "", "L", false)
+
+	// ─── ATTACK CHAIN / NETWORK MAP ────────────────────────
+	// Rendered only when the scan recorded a pivot chain (hosts reached
+	// through a compromised intermediate host). The row/summary builders are
+	// pure and unit tested in attackchain_test.go; here they are laid out with
+	// the same card/table chrome as the coverage tables below.
+	if !scan.AttackChain.Empty() {
+		newPage()
+		pageHeader("Attack Chain / Network Map", "Attack Chain", accent)
+
+		pdf.SetFont("Helvetica", "", 8)
+		setColor(white)
+		pdf.SetX(marginX)
+		pdf.MultiCell(cardW, 4.5, AttackChainSummaryLine(scan.AttackChain), "", "L", false)
+		pdf.Ln(4)
+
+		headingWithIcon("target", "Hosts", accent, 12)
+		nodeRows := AttackChainNodeRows(scan.AttackChain)
+		nodeCols := []tableCol{
+			{"Ref", 14, "L"},
+			{"Host", 86, "L"},
+			{"Role", 20, "L"},
+			{"Access", 22, "C"},
+			{"Via", 36, "L"},
+		}
+		paginatedTable(accent, nodeCols, len(nodeRows), func(row, col int) (string, [3]int) {
+			r := nodeRows[row]
+			switch col {
+			case 0:
+				return r.Ref, gray
+			case 1:
+				return DisplayText(r.Host, naText, 52), white
+			case 2:
+				return r.Kind, accent
+			case 3:
+				switch r.Access {
+				case "Admin":
+					return r.Access, red
+				case "None":
+					return r.Access, gray
+				default:
+					return r.Access, accent
+				}
+			default:
+				return DisplayText(r.Via, naText, 22), gray
+			}
+		})
+
+		hopRows := AttackChainHopRows(scan.AttackChain)
+		if len(hopRows) > 0 {
+			breakIfNeeded(210)
+			headingWithIcon("link", "Lateral Movement", accent, 12)
+			hopCols := []tableCol{
+				{"From", 54, "L"},
+				{"To", 54, "L"},
+				{"Method", 44, "L"},
+				{"Finding", 26, "L"},
+			}
+			paginatedTable(accent, hopCols, len(hopRows), func(row, col int) (string, [3]int) {
+				r := hopRows[row]
+				switch col {
+				case 0:
+					return DisplayText(r.From, naText, 34), white
+				case 1:
+					return DisplayText(r.To, naText, 34), white
+				case 2:
+					return DisplayText(r.Method, naText, 28), accent
+				default:
+					return DisplayText(r.Finding, naText, 16), gray
+				}
+			})
+		}
+	}
 
 	// ─── REFERENCE INDEX APPENDIX ──────────────────────────
 	if len(scan.Vulns) > 0 {

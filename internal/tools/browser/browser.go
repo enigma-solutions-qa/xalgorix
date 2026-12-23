@@ -2,6 +2,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -85,6 +87,14 @@ type browserStore struct {
 	currentTab    string
 	savedSessions map[string][]*proto.NetworkCookie // keyed by session name
 	sessionDir    string                            // base directory for session files
+	// extChannel is the extension bridge channel of the running browser
+	// ("" when it runs without the extension) and extDir the launch's copy
+	// of the extension, which carries the channel token. Written with both
+	// mu and extMu held; read under extMu alone so page_agent can find its
+	// channel without waiting on a browser launch.
+	extMu      sync.Mutex
+	extChannel string
+	extDir     string
 }
 
 // getBrowserStoreByID returns the browser store for a specific context ID.
@@ -349,12 +359,19 @@ func getChromiumPath(ctxID string) (string, error) {
 	// This is the most reliable method — avoids Rod's auto-download which
 	// frequently breaks when Chromium snapshot URLs change or are unreachable.
 	if sysPath, found := launcher.LookPath(); found {
-		log.Printf("[browser] Using system-installed browser: %s", sysPath)
-		return sysPath, nil
+		if !isGoogleChrome(sysPath) {
+			log.Printf("[browser] Using system-installed browser: %s", sysPath)
+			return sysPath, nil
+		}
+		log.Printf("[browser] System browser %s is Google Chrome, which can no longer load the automation extension (--load-extension was removed around Chrome 137); preferring Chromium", sysPath)
 	}
 
-	// 3. Well-known browser paths (fallback for systems where LookPath misses)
+	// 3. Well-known browser paths (fallback for systems where LookPath misses).
+	// Google Chrome entries are skipped for the same reason as above.
 	for _, p := range wellKnownBrowserPaths() {
+		if isGoogleChrome(p) {
+			continue
+		}
 		if _, err := os.Stat(p); err == nil {
 			log.Printf("[browser] Using browser found at well-known path: %s", p)
 			return p, nil
@@ -383,56 +400,89 @@ func getChromiumPath(ctxID string) (string, error) {
 	return path, nil
 }
 
+// isGoogleChrome reports whether the browser at path is branded Google Chrome
+// rather than Chromium. Branded Chrome removed the --load-extension command
+// line flag around version 137, so it silently ignores the automation
+// extension the browser tool depends on; Chromium (and Rod's download) still
+// honor it. The authoritative check is the --version banner; when that cannot
+// be read the binary name is used as a fallback.
+func isGoogleChrome(path string) bool {
+	if out, err := exec.Command(path, "--version").Output(); err == nil {
+		return strings.Contains(string(out), "Google Chrome")
+	}
+	base := strings.ToLower(filepath.Base(path))
+	if strings.Contains(base, "chromium") {
+		return false
+	}
+	return strings.Contains(strings.ToLower(path), "google") ||
+		base == "chrome" || strings.HasPrefix(base, "google-chrome")
+}
+
 // extractExtension writes the embedded extension files to disk so Chrome
-// can load them via --load-extension. Returns the extension directory path.
-// Files are only re-written if the directory doesn't exist or manifest changed.
+// can load them via --load-extension, as a private copy for one browser
+// launch, and returns the copy's directory. The copy's background.js dials
+// bridgeURL, the launch's own bridge channel (see WSBridge.NewChannel), so
+// commands for this browser reach only this browser's extension.
 //
 // Per Task 8.5 the extension lives under the browser cache root
-// (~/.xalgorix/browser/extension) and every write is canonicalized through
-// sandbox.Default().CheckResolve with the "browser" tool name so the
-// Path_Policy Allow_List always admits it.
-func extractExtension(ctxID string) (string, error) {
-	rawExtDir := filepath.Join(browserCacheDir(), "extension")
-	extDir, err := resolveBrowserPath(ctxID, rawExtDir)
+// (~/.xalgorix/browser/extension, one launch-* directory per launch) and
+// every write is canonicalized through sandbox.Default().CheckResolve with
+// the "browser" tool name so the Path_Policy Allow_List always admits it.
+// removeExtensionCopy deletes the copy when the browser closes.
+func extractExtension(ctxID, bridgeURL string) (string, error) {
+	return writeExtensionCopy(ctxID, filepath.Join(browserCacheDir(), "extension"), extensionFS, bridgeURL)
+}
+
+func writeExtensionCopy(ctxID, rawRoot string, src fs.FS, bridgeURL string) (string, error) {
+	if _, err := fs.ReadFile(src, "extension/manifest.json"); err != nil {
+		return "", fmt.Errorf("embedded manifest not found: %w", err)
+	}
+	// The URL lands inside a JavaScript string literal.
+	if bridgeURL == "" || strings.ContainsAny(bridgeURL, "\"'\\`\r\n<>") {
+		return "", fmt.Errorf("unusable extension bridge URL")
+	}
+	root, err := resolveBrowserPath(ctxID, rawRoot)
 	if err != nil {
 		return "", fmt.Errorf("extension dir rejected by path policy: %w", err)
 	}
-	rawManifestPath := filepath.Join(extDir, "manifest.json")
-	manifestPath, err := resolveBrowserPath(ctxID, rawManifestPath)
-	if err != nil {
-		return "", fmt.Errorf("extension manifest rejected by path policy: %w", err)
-	}
-
-	// Check if already extracted and up-to-date
-	embeddedManifest, err := fs.ReadFile(extensionFS, "extension/manifest.json")
-	if err != nil {
-		return "", fmt.Errorf("embedded manifest not found: %w", err)
-	}
-
-	if existing, err := os.ReadFile(manifestPath); err == nil {
-		if string(existing) == string(embeddedManifest) {
-			log.Printf("[browser] Extension already extracted at %s", extDir)
-			return extDir, nil
-		}
-	}
-
-	// Extract all files
-	if err := os.MkdirAll(extDir, 0o700); err != nil {
+	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", fmt.Errorf("mkdir extension dir: %w", err)
 	}
+	created, err := os.MkdirTemp(root, extensionCopyPrefix)
+	if err != nil {
+		return "", fmt.Errorf("mkdir extension copy: %w", err)
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = os.RemoveAll(created)
+		}
+	}()
+	extDir, err := resolveBrowserPath(ctxID, created)
+	if err != nil {
+		return "", fmt.Errorf("extension dir rejected by path policy: %w", err)
+	}
 
-	entries, err := fs.ReadDir(extensionFS, "extension")
+	entries, err := fs.ReadDir(src, "extension")
 	if err != nil {
 		return "", fmt.Errorf("read embedded extension: %w", err)
 	}
 
+	wired := false
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		data, err := fs.ReadFile(extensionFS, "extension/"+entry.Name())
+		data, err := fs.ReadFile(src, "extension/"+entry.Name())
 		if err != nil {
 			return "", fmt.Errorf("read %s: %w", entry.Name(), err)
+		}
+		if entry.Name() == "background.js" {
+			if n := bytes.Count(data, []byte(extensionBridgeURLPlaceholder)); n != 1 {
+				return "", fmt.Errorf("background.js: want one bridge URL placeholder, found %d", n)
+			}
+			data = bytes.Replace(data, []byte(extensionBridgeURLPlaceholder), []byte(bridgeURL), 1)
+			wired = true
 		}
 		rawDst := filepath.Join(extDir, entry.Name())
 		dst, err := resolveBrowserPath(ctxID, rawDst)
@@ -443,7 +493,11 @@ func extractExtension(ctxID string) (string, error) {
 			return "", fmt.Errorf("write %s: %w", entry.Name(), err)
 		}
 	}
+	if !wired {
+		return "", fmt.Errorf("embedded extension has no background.js")
+	}
 
+	done = true
 	log.Printf("[browser] Extension extracted to %s (%d files)", extDir, len(entries))
 	return extDir, nil
 }
@@ -481,21 +535,31 @@ func ensureBrowser(ctxID, proxy string) error {
 		return fmt.Errorf("chromium: %w", err)
 	}
 
-	// 2. Extract embedded extension
-	extDir, err := extractExtension(ctxID)
-	if err != nil {
-		log.Printf("[browser] WARNING: Extension extraction failed: %v (launching without extension)", err)
-		extDir = ""
-	}
-
-	// 3. Start WebSocket bridge for extension communication
+	// 2. Start the WebSocket bridge, open this browser's own channel on it
+	// and 3. write the copy of the extension that dials that channel. Any
+	// failure launches the browser without the extension (page_agent then
+	// falls back to DevTools).
 	bridge := GetBridge()
 	bridgeAddr := ""
+	extDir, extChannel := "", ""
 	if err := bridge.Start(); err != nil {
-		log.Printf("[browser] WARNING: WebSocket bridge start failed: %v", err)
-	} else if extDir != "" {
+		log.Printf("[browser] WARNING: WebSocket bridge start failed: %v (launching without extension)", err)
+	} else if token, err := bridge.NewChannel(); err != nil {
+		log.Printf("[browser] WARNING: %v (launching without extension)", err)
+	} else if dir, err := extractExtension(ctxID, bridge.ChannelURL(token)); err != nil {
+		bridge.CloseChannel(token)
+		log.Printf("[browser] WARNING: Extension extraction failed: %v (launching without extension)", err)
+	} else {
+		extDir, extChannel = dir, token
 		bridgeAddr = bridge.Addr()
 	}
+	extAttached := false
+	defer func() {
+		if extChannel != "" && !extAttached {
+			bridge.CloseChannel(extChannel)
+			removeExtensionCopy(extDir)
+		}
+	}()
 
 	// 4. Configure launcher
 	ln := launcher.New().
@@ -507,6 +571,19 @@ func ensureBrowser(ctxID, proxy string) error {
 		Set("disable-web-security").           // Allow cross-origin for testing
 		Set("allow-running-insecure-content"). // Allow mixed content
 		Set("window-size", "1920,1080")
+
+	// Pages Chromium opens on its own (window.open, target=_blank links,
+	// service workers) get no per-tab override, so give the process the
+	// scan's User-Agent too; otherwise their requests carry the headless
+	// browser's default. Chromium drops a non-ASCII switch value and then
+	// sends an empty User-Agent, which is worse than its default, and ignores
+	// one with control characters, so only printable ASCII is passed here;
+	// anything else is left to the per-tab override.
+	if ua := config.Get().EffectiveScanUserAgent(); printableASCII(ua) {
+		ln = ln.Set("user-agent", ua)
+	} else {
+		log.Printf("[browser] scan User-Agent has characters outside printable ASCII; pages the target opens itself keep Chromium's default User-Agent")
+	}
 
 	// Load extension if extracted successfully
 	if extDir != "" {
@@ -551,7 +628,19 @@ func ensureBrowser(ctxID, proxy string) error {
 		}
 		if requiredProxy || egress != nil {
 			// Chromium otherwise bypasses proxies for loopback destinations.
-			ln = ln.Set("proxy-bypass-list", "<-loopback>")
+			bypass := "<-loopback>"
+			if bridgeAddr != "" {
+				// <-loopback> also forces the embedded extension's own
+				// service-worker WebSocket to the wsbridge through the
+				// egress proxy, which does not forward it, so the
+				// extension never connects and every browser_action
+				// silently degrades to HTTP-only. Keep the bridge's
+				// loopback address direct so the worker reaches it; the
+				// egress guard still governs every other connection the
+				// browser makes.
+				bypass += ";" + bridgeAddr
+			}
+			ln = ln.Set("proxy-bypass-list", bypass)
 		}
 	}
 	if egress != nil {
@@ -641,6 +730,10 @@ func ensureBrowser(ctxID, proxy string) error {
 	s.egress = egress
 	s.controlGuard = controlGuard
 	egressAttached = true
+	s.extMu.Lock()
+	s.extChannel, s.extDir = extChannel, extDir
+	s.extMu.Unlock()
+	extAttached = true
 	if leaseAcquired {
 		// Cache for cleanupBrowserLocked's per-store fallback release
 		// (covers CleanupContext and timeout paths that don't call
@@ -846,23 +939,10 @@ func launchBrowser(ctxID, rawURL, proxy string) (tools.Result, error) {
 		return tools.Result{}, err
 	}
 
-	p := s.browser.MustPage()
-	tabID := fmt.Sprintf("tab_%d", s.nextTab)
-	s.nextTab++
-	s.pages[tabID] = p
-	s.currentTab = tabID
-	s.page = p
-
-	// Auto-dismiss JavaScript dialogs (alert/confirm/prompt) to prevent
-	// page.Eval() from blocking forever in headless mode during XSS testing,
-	// and record them as execution proof for verify_xss.
-	setupDialogHandler(ctxID, p)
-	setupConsoleHandler(ctxID, p)
-
-	// Set a realistic user agent for login flows
-	s.page.MustSetUserAgent(&proto.NetworkSetUserAgentOverride{
-		UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-	})
+	p, tabID, err := openTab(ctxID, s)
+	if err != nil {
+		return tools.Result{}, err
+	}
 
 	if rawURL != "" {
 		err := p.Timeout(20 * time.Second).Navigate(rawURL)
@@ -872,6 +952,54 @@ func launchBrowser(ctxID, rawURL, proxy string) (tools.Result, error) {
 	}
 
 	return pageState(ctxID, "Browser launched", tabID)
+}
+
+// openTab opens a page in the context's browser, applies the setup every tab
+// needs, and makes it the current tab. launch and new_tab both open tabs
+// through here so a new tab behaves like the first one.
+func openTab(ctxID string, s *browserStore) (*rod.Page, string, error) {
+	p := s.browser.MustPage()
+
+	// Present the same User-Agent as the agent's HTTP client, so headless and
+	// direct traffic share one identity: anonymous by default, or the
+	// operator's configured UA. rod emulates a default device, with its own
+	// fixed User-Agent, on every page it attaches (MustPage, Pages,
+	// PageFromTarget), replacing the launch flag's value, so every page
+	// attached through rod needs this override. Pages Chromium opens itself
+	// are not attached and keep the launch flag's User-Agent.
+	if err := p.SetUserAgent(&proto.NetworkSetUserAgentOverride{
+		UserAgent: config.Get().EffectiveScanUserAgent(),
+	}); err != nil {
+		_ = p.Timeout(2 * time.Second).Close()
+		return nil, "", fmt.Errorf("set tab User-Agent: %w", err)
+	}
+
+	tabID := fmt.Sprintf("tab_%d", s.nextTab)
+	s.nextTab++
+	s.pages[tabID] = p
+	s.currentTab = tabID
+	s.page = p
+
+	// Auto-dismiss JavaScript dialogs (alert/confirm/prompt) to prevent
+	// page.Eval() from blocking forever in headless mode during XSS testing,
+	// record them as execution proof for verify_xss, and capture console output.
+	setupDialogHandler(ctxID, p)
+	setupConsoleHandler(ctxID, p)
+
+	return p, tabID, nil
+}
+
+// printableASCII reports whether s is non-empty and only uses 0x20-0x7E.
+func printableASCII(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 func navigateTo(ctxID, rawURL string) (tools.Result, error) {
@@ -893,7 +1021,7 @@ func navigateTo(ctxID, rawURL string) (tools.Result, error) {
 
 func parseSelector(selector string) string {
 	if strings.HasPrefix(selector, "@e") {
-		return fmt.Sprintf(`[data-xalgo-id="%s"]`, strings.TrimPrefix(selector, "@"))
+		return fmt.Sprintf(`[%s="%s"]`, snapshotRefAttr, strings.TrimPrefix(selector, "@"))
 	}
 	return selector
 }
@@ -1610,7 +1738,7 @@ func takeSnapshot(ctxID string) (tools.Result, error) {
 			if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return;
 			
 			let id = 'e' + counter++;
-			el.setAttribute('data-xalgo-id', id);
+			el.setAttribute('__SNAPSHOT_REF_ATTR__', id);
 			
 			let tag = el.tagName.toLowerCase();
 			let type = el.type ? '(' + el.type + ')' : '';
@@ -1629,7 +1757,7 @@ func takeSnapshot(ctxID string) (tools.Result, error) {
 				// Link label to its input
 				const forEl = el.htmlFor ? document.getElementById(el.htmlFor) : el.querySelector('input,select,textarea');
 				if (forEl) {
-					const forId = forEl.getAttribute('data-xalgo-id');
+					const forId = forEl.getAttribute('__SNAPSHOT_REF_ATTR__');
 					if (forId) text += ' → @' + forId;
 				}
 			} else {
@@ -1658,6 +1786,7 @@ func takeSnapshot(ctxID string) (tools.Result, error) {
 		
 		return output.join('\n');
 	}`
+	script = strings.ReplaceAll(script, snapshotRefAttrPlaceholder, snapshotRefAttr)
 
 	result, err := s.page.Eval(script)
 	if err != nil {
@@ -1782,16 +1911,10 @@ func newTab(ctxID, rawURL string) (tools.Result, error) {
 	}
 	rawURL = strings.TrimSpace(rawURL)
 
-	p := s.browser.MustPage()
-	tabID := fmt.Sprintf("tab_%d", s.nextTab)
-	s.nextTab++
-	s.pages[tabID] = p
-	s.currentTab = tabID
-	s.page = p
-
-	// Auto-dismiss JavaScript dialogs on new tabs too, and capture console output
-	setupDialogHandler(ctxID, p)
-	setupConsoleHandler(ctxID, p)
+	p, tabID, err := openTab(ctxID, s)
+	if err != nil {
+		return tools.Result{}, err
+	}
 
 	if rawURL != "" {
 		err := p.Timeout(20 * time.Second).Navigate(rawURL)
@@ -1850,6 +1973,14 @@ func resetBrowserConnectionLocked(ctxID string, s *browserStore) {
 	}
 	s.browserLauncher = nil
 	s.requiredProxy = false
+	// The browser is gone: retire its extension channel and its copy of the
+	// extension.
+	s.extMu.Lock()
+	extChannel, extDir := s.extChannel, s.extDir
+	s.extChannel, s.extDir = "", ""
+	s.extMu.Unlock()
+	GetBridge().CloseChannel(extChannel)
+	removeExtensionCopy(extDir)
 	if s.egress != nil {
 		_ = s.egress.Close()
 		s.egress = nil

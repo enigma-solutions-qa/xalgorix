@@ -21,6 +21,7 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/attacksurface"
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
+	"github.com/xalgord/xalgorix/v4/internal/pivot"
 	"github.com/xalgord/xalgorix/v4/internal/safe"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
@@ -251,6 +252,7 @@ type Agent struct {
 	state                      *ScanState        // shared mutable scan state for hooks
 	localGuard                 scopeguard.Config // operator's listener identity, consulted by shouldBlockForOutOfScope to detect Local_Or_Listener_Host references in Gated_Tool args
 	oobPollFn                  oobPollFunc       // optional per-agent poller; nil uses the live OOB backend
+	pivotReg                   *pivot.Registry   // live transports (SOCKS tunnels) per compromised attack-chain node; lazily created by PivotRouter
 
 	// Per-scan whitebox/auth config. Default to the global cfg values but can
 	// be overridden PER SCAN via SetTargetAuth/SetSourceRepo before Run() so a
@@ -1775,6 +1777,14 @@ func (a *Agent) Run(targets []string, instruction string) {
 		return
 	}
 	if _, err := a.RestoreExecutionCheckpoint(); err != nil {
+		scanID := ""
+		if a.scanCtx != nil {
+			scanID = a.scanCtx.ID
+		}
+		// Which of the five restore steps rejected the resume is otherwise
+		// swallowed into a generic message; log it so a recurring
+		// checkpoint_restore_failed can be traced to a component.
+		log.Printf("[checkpoint] execution checkpoint restore failed (scan %s): %v", scanID, err)
 		a.stopForHook(HookResult{StopReason: "checkpoint_restore_failed", EmitMessage: "Scan stopped: execution checkpoint could not be restored safely; saved findings are preserved."})
 		return
 	}

@@ -24,7 +24,6 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 	"github.com/xalgord/xalgorix/v4/internal/tools/notes"
 	"github.com/xalgord/xalgorix/v4/internal/tools/reporting"
-	"github.com/xalgord/xalgorix/v4/internal/tools/terminal"
 )
 
 // ────────────────────────────────────────────────────────
@@ -846,15 +845,24 @@ func scanTargetDirPath(target string) string {
 	return strings.Join(kept, string(os.PathSeparator))
 }
 
-func (s *Server) findLatestScanDirForTarget(target string) string {
+// findLatestScanDirForTarget returns the newest scan folder on disk for target
+// that belongs to the queue instanceID. A resume adopts only a folder of its
+// own queue: on a server that runs scans for several operators or API tokens,
+// another queue's folder for the same target belongs to someone else, and
+// adopting it would show this scan that scan's events, findings and agent
+// state and let it write into them. With no instance ID there is nothing to
+// match, so no folder is adopted and the caller starts a new one. A wildcard
+// child record shares its parent's instance ID and can share its target too,
+// so only top-level records count.
+func (s *Server) findLatestScanDirForTarget(instanceID, target string) string {
 	cleanTarget := normalizeScanTarget(target)
-	if cleanTarget == "" {
+	if cleanTarget == "" || instanceID == "" {
 		return ""
 	}
 	var latestDir string
 	var latestTime time.Time
 	for _, entry := range s.findAllScans() {
-		if normalizeScanTarget(entry.rec.Target) == cleanTarget {
+		if entry.rec.InstanceID == instanceID && entry.rec.ParentTarget == "" && normalizeScanTarget(entry.rec.Target) == cleanTarget {
 			t, err := time.Parse(time.RFC3339Nano, entry.rec.StartedAt)
 			if err != nil {
 				t, _ = time.Parse(time.RFC3339, entry.rec.StartedAt)
@@ -879,7 +887,7 @@ func (s *Server) scanDirForResume(req ScanRequest, target string) (string, bool)
 			}
 		}
 	}
-	if latestDir := s.findLatestScanDirForTarget(target); latestDir != "" {
+	if latestDir := s.findLatestScanDirForTarget(req.InstanceID, target); latestDir != "" {
 		log.Printf("[AUTO-RESUME] Resuming latest existing scan dir on disk: %s", latestDir)
 		return latestDir, true
 	}
@@ -1792,18 +1800,15 @@ func (s *Server) runWildcardTarget(ctx context.Context, scanCfg *config.Config, 
 	log.Printf("[INFO] Wildcard scan complete for %s: scanned %d subdomains", target, len(subdomains))
 	logMemStats(fmt.Sprintf("Wildcard scan complete for %s", target))
 	debug.FreeOSMemory()
-	// Clean up processes before next target — use instance's terminal if available
+	// Clean up this instance's processes before the next target. Only its
+	// own: terminal.KillAllProcesses would stop every other scan's processes.
 	s.instancesMu.RLock()
 	if inst, ok := s.instances[req.InstanceID]; ok {
 		inst.mu.RLock()
 		if inst.sctx != nil && inst.sctx.Terminal != nil {
 			inst.sctx.Terminal.KillAll()
-		} else {
-			terminal.KillAllProcesses() // fallback
 		}
 		inst.mu.RUnlock()
-	} else {
-		terminal.KillAllProcesses() // fallback
 	}
 	s.instancesMu.RUnlock()
 }
@@ -1953,15 +1958,14 @@ DO NOT resolve hosts. DO NOT verify liveness. DO NOT scan for vulnerabilities. C
 	return instruction
 }
 
-// collectSubdomains reads discovered subdomains from all known file locations and agent notes.
-// contextID is used for context-aware notes lookup; if empty, falls back to global notes.
 // collectSubdomains reads discovered subdomains from all known file locations
 // and agent notes, AGGREGATING every source instead of letting one preferred
 // file mask the others: a dnsx "live" list can be a strict subset of the
 // passive lists when resolution flakes, so stopping at the first non-empty
 // file silently dropped candidates. root is the registrable discovery domain
 // (public-suffix aware, from parseWildcardTarget); contextID is used for
-// context-aware notes lookup, falling back to global notes when empty.
+// context-aware notes lookup, falling back to the notes saved in scanDir
+// when empty (resume).
 func (s *Server) collectSubdomains(scanDir, root, contextID string) []string {
 	seen := make(map[string]bool)
 	var subdomains []string
@@ -2125,24 +2129,19 @@ func (s *Server) collectSubdomains(scanDir, root, contextID string) []string {
 		}
 	}
 
-	// Layer 1.25: workspace and terminal workdir — agents run commands here,
-	// so ./passive_subfinder.txt etc. land in these directories, NOT scanDir.
-	// Aggregated in addition to Layer 1 (never masked by it).
-	{
-		checkDirs := []string{}
-		if wd := terminal.GetWorkDir(); wd != "" && wd != scanDir {
-			checkDirs = append(checkDirs, wd)
-		}
-		if s.cfg.Workspace != "" && s.cfg.Workspace != scanDir {
-			checkDirs = append(checkDirs, s.cfg.Workspace)
-		}
-		for _, dir := range checkDirs {
-			for _, name := range subdomainFileNames {
-				path := filepath.Join(dir, name)
-				if found := extractFromFile(path); len(found) > 0 {
-					log.Printf("[INFO] Found %d subdomains from %s/%s (agent workdir)", len(found), dir, name)
-					subdomains = append(subdomains, found...)
-				}
+	// Layer 1.25: the legacy shared workspace root, aggregated in addition to
+	// Layer 1 (never masked by it). The discovery session's own commands run
+	// in scanDir (scan_session.go sets its terminal work dir to scanDir), so
+	// Layers 1 and 2 already cover them. Do not read terminal.GetWorkDir()
+	// here: it resolves scanctx.Default(), and by the time this runs the
+	// discovery context has been deactivated, so that is another running
+	// scan's context or a freshly created cli-default one.
+	if dir := s.cfg.Workspace; dir != "" && dir != scanDir {
+		for _, name := range subdomainFileNames {
+			path := filepath.Join(dir, name)
+			if found := extractFromFile(path); len(found) > 0 {
+				log.Printf("[INFO] Found %d subdomains from %s/%s (shared workspace)", len(found), dir, name)
+				subdomains = append(subdomains, found...)
 			}
 		}
 	}
@@ -2198,7 +2197,11 @@ func (s *Server) collectSubdomains(scanDir, root, contextID string) []string {
 		if contextID != "" {
 			allNotes = notes.GetAllNotesForContext(contextID)
 		} else {
-			allNotes = notes.GetAllNotes()
+			// Resume: no discovery session runs in this process, so read the
+			// notes it saved in its scan folder (scan_session.go persists
+			// them to scanDir/notes.json). notes.GetAllNotes() would resolve
+			// scanctx.Default(): another scan's notes, or a new cli-default.
+			allNotes = readNotesSnapshot(filepath.Join(scanDir, "notes.json"))
 		}
 		for key, value := range allNotes {
 			lowerKey := strings.ToLower(key)
@@ -2227,6 +2230,22 @@ func (s *Server) collectSubdomains(scanDir, root, contextID string) []string {
 	})
 
 	return subdomains
+}
+
+// readNotesSnapshot reads a notes.json written by the notes tool's disk
+// persistence (a JSON object of note key to text). A missing or unreadable
+// file yields no notes.
+func readNotesSnapshot(path string) map[string]string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var snapshot map[string]string
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		log.Printf("[wildcard] ignoring unreadable notes snapshot %s: %v", path, err)
+		return nil
+	}
+	return snapshot
 }
 
 // cleanTmpSubdomainFiles removes stale subdomain-related files from /tmp

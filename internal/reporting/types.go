@@ -1,5 +1,7 @@
 package reporting
 
+import "github.com/xalgord/xalgorix/v4/internal/attackchain"
+
 // Vuln is the reporting-side projection of a vulnerability finding. Field
 // shapes are kept in lock-step with internal/web.VulnSummary so that the
 // web layer can convert by direct copy, but this package owns the
@@ -70,4 +72,8 @@ type Scan struct {
 	TotalTokens  int
 	Vulns        []Vuln
 	Events       []Event
+	// AttackChain is the pivot / attack-chain graph (hosts reached through
+	// compromised intermediate hosts). nil or empty means no chain section is
+	// rendered. See internal/attackchain and ATTACK_CHAIN_DESIGN.md.
+	AttackChain *attackchain.Chain
 }

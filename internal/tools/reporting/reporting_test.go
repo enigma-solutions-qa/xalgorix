@@ -1405,6 +1405,139 @@ func TestCheckFalsePositive_OpenAPISpecExposure(t *testing.T) {
 			"200 OK",
 			false,
 		},
+		// Regression: a proven RCE whose description merely MENTIONS the OpenAPI
+		// spec must not be dropped. The spec keyword lives only in the body, and
+		// the title is an exploitation class — the gate must not fire.
+		{
+			"rce with incidental openapi mention in description",
+			"Unauthenticated Python eval() RCE via /eval?s= parameter",
+			"Remote code execution through unsanitised eval(); the parameter is advertised by the OpenAPI spec but that is incidental — the payload returns uid=0(root).",
+			"critical",
+			"curl '/eval?s=__import__(\"os\").popen(\"id\").read()' returned uid=0(root) gid=0(root)",
+			false,
+		},
+		// Regression: header-based SQLi whose write-up references the API spec.
+		// Title is an injection class → exploitation guard keeps it.
+		{
+			"sqli referencing api spec in description",
+			"SQL Injection in X-Auth-Token header on /user/{user}",
+			"Boolean/UNION SQLi via the X-Auth-Token header, which the API specification documents as a string — full users table dumped.",
+			"critical",
+			"UNION SELECT dumped users table: admin:5f4dcc3b..., current_user() confirmed",
+			false,
+		},
+		// Guard belt-and-suspenders: even if the TITLE names the spec, an
+		// exploitation class (injection reachable through the Swagger endpoint)
+		// is not a by-design exposure.
+		{
+			"exploitation whose title also names the spec",
+			"SQL Injection reachable via the Swagger try-it-out console",
+			"The Swagger UI proxies parameters straight into a query.",
+			"high",
+			"' UNION SELECT version() -- dumped database version via swagger console",
+			false,
+		},
+		// Regression (follow-up to #988): the exploitation guard matches the short
+		// class acronyms as whole words only. "rce" inside "resources"/"source"/
+		// "force" and "sqli" inside "SQLite" do not make a plain spec exposure an
+		// exploitation finding, so the by-design gate still rejects these.
+		{
+			"spec exposure title containing resources",
+			"Swagger UI exposes internal API resources",
+			"swagger api documentation reachable",
+			"high",
+			"GET /swagger returns the full API spec with all endpoints documented",
+			true,
+		},
+		{
+			"spec exposure title containing source",
+			"OpenAPI specification discloses source paths of internal services",
+			"The OpenAPI spec lists internal service routes.",
+			"high",
+			"GET /openapi.json returns 200 with 40 endpoints",
+			true,
+		},
+		{
+			"spec exposure title containing force",
+			"Swagger documentation lists the force-logout endpoint",
+			"The swagger file documents an admin force-logout route.",
+			"medium",
+			"GET /swagger.json returns 200; /admin/force-logout is listed",
+			true,
+		},
+		{
+			"spec exposure title containing sqlite",
+			"OpenAPI spec reveals the SQLite storage schema",
+			"The OpenAPI spec documents model fields backed by SQLite.",
+			"high",
+			"GET /openapi.json returns 200; schema objects mirror the database tables",
+			true,
+		},
+		{
+			"spec exposure title containing surfing",
+			"Swagger UI enables endpoint surfing across internal APIs",
+			"swagger api documentation reachable",
+			"high",
+			"GET /swagger returns the full API spec with all endpoints documented",
+			true,
+		},
+		// The acronyms still count as whole words, in any punctuation or plural.
+		{
+			"exploitation acronym rce in a spec title",
+			"Swagger try-it-out console allows RCE via /exec",
+			"The Swagger UI forwards the cmd parameter to a shell.",
+			"critical",
+			"POST /exec cmd=id returned uid=0(root) gid=0(root)",
+			false,
+		},
+		{
+			"exploitation acronym sqli in a spec title",
+			"Blind SQLi in a parameter documented by the OpenAPI spec",
+			"Time-based SQLi in the sort parameter listed in openapi.json.",
+			"high",
+			"sort=id AND SLEEP(5) took 5.1s, sort=id AND SLEEP(10) took 10.1s, sort=id took 0.2s",
+			false,
+		},
+		{
+			"exploitation acronym plural in a spec title",
+			"Multiple SSRFs reachable from the Swagger UI proxy",
+			"The Swagger UI proxy fetches attacker URLs server-side.",
+			"high",
+			"interactsh callback received from the target server IP",
+			false,
+		},
+		{
+			"digit-joined acronyms in a spec title",
+			"LFI2RCE via a Swagger-documented upload endpoint",
+			"The upload path documented in the swagger file allows log poisoning, then inclusion.",
+			"critical",
+			"GET /view?file=../../../../var/log/app.log&c=id returned uid=33(www-data) gid=33(www-data)",
+			false,
+		},
+		{
+			"hyphen-less class names in a spec title",
+			"Server Side Request Forgery through the OpenAPI importer",
+			"The OpenAPI importer fetches the spec URL server-side.",
+			"high",
+			"interactsh callback received from the target server IP after importing http://<oast>/spec.json",
+			false,
+		},
+		{
+			"command execution phrase in a spec title",
+			"Remote command execution via the Swagger try-it-out console",
+			"The Swagger UI forwards the host parameter to ping.",
+			"critical",
+			"host=127.0.0.1;id returned uid=0(root) gid=0(root)",
+			false,
+		},
+		{
+			"exploitation acronym xssi in a spec title",
+			"XSSI leaks the session token through the Swagger UI's JSONP endpoint",
+			"The swagger JSONP endpoint returns the caller's token to any origin.",
+			"high",
+			"<script src=https://target/swagger/jsonp?callback=leak> delivered token eyJhbGciOi... to the attacker page",
+			false,
+		},
 	}
 
 	for _, tt := range tests {

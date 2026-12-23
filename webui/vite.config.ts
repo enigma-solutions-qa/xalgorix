@@ -87,11 +87,17 @@ export default defineConfig({
     outDir: path.resolve(__dirname, "../internal/web/static"),
     emptyOutDir: true,
     target: "es2020",
+    // The oldest browsers the styles work in. Without this the CSS is rewritten
+    // for browsers that could not show the dashboard anyway.
+    cssTarget: ["chrome111", "safari16.4", "firefox128"],
     sourcemap: false,
     rollupOptions: {
       output: {
         entryFileNames: "assets/app-[hash].js",
-        chunkFileNames: "assets/[name]-[hash].js",
+        chunkFileNames: (chunkInfo) => {
+          const safeName = chunkInfo.name.replace(/^[_.-]+/, "") || "chunk";
+          return `assets/${safeName}-[hash].js`;
+        },
         assetFileNames: "assets/[name]-[hash][extname]",
       },
     },
