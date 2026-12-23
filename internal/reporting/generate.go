@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -1078,6 +1079,10 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	allMappings := make([]Mappings, len(scan.Vulns))
 	owaspCounts := make(map[string]int)
 	ptesCounts := make(map[string]int)
+	attackCounts := make(map[string]int)   // technique id → finding count
+	attackNames := make(map[string]string) // technique id → "name (tactic)"
+	nistCounts := make(map[string]int)      // control id → finding count
+	nistNames := make(map[string]string)    // control id → name
 	for i, v := range scan.Vulns {
 		allMappings[i] = InferMappings(v)
 		if allMappings[i].OWASP != "" {
@@ -1085,6 +1090,14 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		}
 		if allMappings[i].PTES != "" {
 			ptesCounts[allMappings[i].PTES]++
+		}
+		if m := allMappings[i]; m.ATTACKID != "" {
+			attackCounts[m.ATTACKID]++
+			attackNames[m.ATTACKID] = m.ATTACKName + " (" + m.ATTACKTactic + ")"
+		}
+		if m := allMappings[i]; m.NISTID != "" {
+			nistCounts[m.NISTID]++
+			nistNames[m.NISTID] = m.NISTName
 		}
 	}
 
@@ -1477,6 +1490,79 @@ https://github.com/xalgorix/xalgorix`
 	pdf.SetX(marginX)
 	pdf.MultiCell(cardW, 5, disclaimer, "", "L", false)
 
+	// ─── ATTACK CHAIN / NETWORK MAP ────────────────────────
+	// Rendered only when the scan recorded a pivot chain (hosts reached
+	// through a compromised intermediate host). The row/summary builders are
+	// pure and unit tested in attackchain_test.go; here they are laid out with
+	// the same card/table chrome as the coverage tables below.
+	if !scan.AttackChain.Empty() {
+		newPage()
+		pageHeader("Attack Chain / Network Map", "Attack Chain", accent)
+
+		pdf.SetFont("Helvetica", "", 8)
+		setColor(white)
+		pdf.SetX(marginX)
+		pdf.MultiCell(cardW, 4.5, AttackChainSummaryLine(scan.AttackChain), "", "L", false)
+		pdf.Ln(4)
+
+		headingWithIcon("target", "Hosts", accent, 12)
+		nodeRows := AttackChainNodeRows(scan.AttackChain)
+		nodeCols := []tableCol{
+			{"Ref", 14, "L"},
+			{"Host", 86, "L"},
+			{"Role", 20, "L"},
+			{"Access", 22, "C"},
+			{"Via", 36, "L"},
+		}
+		paginatedTable(accent, nodeCols, len(nodeRows), func(row, col int) (string, [3]int) {
+			r := nodeRows[row]
+			switch col {
+			case 0:
+				return r.Ref, gray
+			case 1:
+				return DisplayText(r.Host, naText, 52), white
+			case 2:
+				return r.Kind, accent
+			case 3:
+				switch r.Access {
+				case "Admin":
+					return r.Access, red
+				case "None":
+					return r.Access, gray
+				default:
+					return r.Access, accent
+				}
+			default:
+				return DisplayText(r.Via, naText, 22), gray
+			}
+		})
+
+		hopRows := AttackChainHopRows(scan.AttackChain)
+		if len(hopRows) > 0 {
+			breakIfNeeded(210)
+			headingWithIcon("link", "Lateral Movement", accent, 12)
+			hopCols := []tableCol{
+				{"From", 54, "L"},
+				{"To", 54, "L"},
+				{"Method", 44, "L"},
+				{"Finding", 26, "L"},
+			}
+			paginatedTable(accent, hopCols, len(hopRows), func(row, col int) (string, [3]int) {
+				r := hopRows[row]
+				switch col {
+				case 0:
+					return DisplayText(r.From, naText, 34), white
+				case 1:
+					return DisplayText(r.To, naText, 34), white
+				case 2:
+					return DisplayText(r.Method, naText, 28), accent
+				default:
+					return DisplayText(r.Finding, naText, 16), gray
+				}
+			})
+		}
+	}
+
 	// ─── REFERENCE INDEX APPENDIX ──────────────────────────
 	if len(scan.Vulns) > 0 {
 		newPage()
@@ -1587,6 +1673,64 @@ https://github.com/xalgorix/xalgorix`
 						return "TESTED", accent
 					}
 					return naText, gray
+				}
+			})
+		}
+
+		if len(attackCounts) > 0 {
+			breakIfNeeded(220)
+			headingWithIcon("target", "MITRE ATT&CK Technique Coverage", accent, 12)
+			ids := make([]string, 0, len(attackCounts))
+			for id := range attackCounts {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			attackCols := []tableCol{
+				{"Technique", 26, "L"},
+				{"Name (Tactic)", 98, "L"},
+				{"Findings", 24, "C"},
+				{"Status", 30, "C"},
+			}
+			paginatedTable(accent, attackCols, len(ids), func(row, col int) (string, [3]int) {
+				id := ids[row]
+				switch col {
+				case 0:
+					return id, accent
+				case 1:
+					return DisplayText(attackNames[id], naText, 60), white
+				case 2:
+					return fmt.Sprintf("%d", attackCounts[id]), red
+				default:
+					return "MAPPED", red
+				}
+			})
+		}
+
+		if len(nistCounts) > 0 {
+			breakIfNeeded(220)
+			headingWithIcon("shield", "NIST SP 800-53 Rev. 5 Control Mapping", accent, 12)
+			ids := make([]string, 0, len(nistCounts))
+			for id := range nistCounts {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			nistCols := []tableCol{
+				{"Control", 26, "L"},
+				{"Control Name", 98, "L"},
+				{"Findings", 24, "C"},
+				{"Status", 30, "C"},
+			}
+			paginatedTable(accent, nistCols, len(ids), func(row, col int) (string, [3]int) {
+				id := ids[row]
+				switch col {
+				case 0:
+					return id, accent
+				case 1:
+					return DisplayText(nistNames[id], naText, 60), white
+				case 2:
+					return fmt.Sprintf("%d", nistCounts[id]), red
+				default:
+					return "GAP", red
 				}
 			})
 		}

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/xalgord/xalgorix/v4/internal/agent"
+	"github.com/xalgord/xalgorix/v4/internal/attackchain"
 	"github.com/xalgord/xalgorix/v4/internal/auth"
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
@@ -645,9 +646,14 @@ type ScanRecord struct {
 	EventsTotal     int           `json:"events_total,omitempty"`
 	EventsTruncated bool          `json:"events_truncated,omitempty"`
 	Vulns           []VulnSummary `json:"vulns"`
-	TotalTokens     int           `json:"total_tokens"`
-	Iterations      int           `json:"iterations"`
-	ToolCalls       int           `json:"tool_calls"`
+	// AttackChain is the pivot / attack-chain graph for this scan (hosts
+	// reached through compromised intermediate hosts). Persisted with the
+	// record; rendered as the report's "Attack Chain / Network Map" section
+	// when present. See internal/attackchain and ATTACK_CHAIN_DESIGN.md.
+	AttackChain *attackchain.Chain `json:"attack_chain,omitempty"`
+	TotalTokens int                `json:"total_tokens"`
+	Iterations  int                `json:"iterations"`
+	ToolCalls   int                `json:"tool_calls"`
 	// DelegationDeferNoted records that the full-detail specialist-wave
 	// defer diagnostic already displayed once; a scan resumed after a
 	// server restart keeps emitting only the compact note instead of

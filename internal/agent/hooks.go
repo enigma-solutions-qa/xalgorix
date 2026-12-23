@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xalgord/xalgorix/v4/internal/attackchain"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 )
 
@@ -503,6 +504,15 @@ type ScanState struct {
 	// Endpoints discovered mid-epoch are folded into a later baseline and
 	// tested before finish — never dropped.
 	CoverageBaseline []string
+
+	// AttackChain is the pivot / attack-chain graph for this scan: hosts
+	// (nodes) and the lateral moves that reached them (edges). It closes the
+	// Core Impact "Network Map View + pivot-from-compromised-host" gap at the
+	// model layer. It persists for free with the rest of ScanState through the
+	// execution checkpoint (execution_checkpoint.go). Pivot hosts are added
+	// only through Chain.Pivot, which re-validates each hop against
+	// (*Agent).PivotScopeGate (pivot_scope.go). See ATTACK_CHAIN_DESIGN.md.
+	AttackChain *attackchain.Chain
 }
 
 // NewScanState creates a zero-value ScanState with initialized maps.
@@ -539,6 +549,7 @@ func NewScanState() *ScanState {
 		ReconHostDispositions:      make(map[string]string),
 		AuthCoverage:               make(map[string]string),
 		ExternalReferences:         make(map[string]bool),
+		AttackChain:                attackchain.NewChain(),
 	}
 }
 

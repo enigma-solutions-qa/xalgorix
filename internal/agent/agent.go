@@ -21,6 +21,7 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/attacksurface"
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
+	"github.com/xalgord/xalgorix/v4/internal/pivot"
 	"github.com/xalgord/xalgorix/v4/internal/safe"
 	"github.com/xalgord/xalgorix/v4/internal/scanctx"
 	"github.com/xalgord/xalgorix/v4/internal/scopeguard"
@@ -251,6 +252,7 @@ type Agent struct {
 	state                      *ScanState        // shared mutable scan state for hooks
 	localGuard                 scopeguard.Config // operator's listener identity, consulted by shouldBlockForOutOfScope to detect Local_Or_Listener_Host references in Gated_Tool args
 	oobPollFn                  oobPollFunc       // optional per-agent poller; nil uses the live OOB backend
+	pivotReg                   *pivot.Registry   // live transports (SOCKS tunnels) per compromised attack-chain node; lazily created by PivotRouter
 
 	// Per-scan whitebox/auth config. Default to the global cfg values but can
 	// be overridden PER SCAN via SetTargetAuth/SetSourceRepo before Run() so a
@@ -545,6 +547,12 @@ func NewAgent(cfg *config.Config, name string, events chan Event, localGuard sco
 	// (live recon output the engine can't fully parse); the auto-plan + the
 	// per-iteration nudge + the finish gate all consult the same plan.
 	a.registerPlanTools(reg)
+
+	// Register the post-exploitation tools (postex_run_command). No-op unless the
+	// operator opted in (XALGORIX_POSTEX_ENABLE) and the encrypted credential
+	// store + an SSH transport are both available; fail-closed otherwise. Every
+	// post-ex action is scope- and approval-gated (see internal/postex).
+	a.registerPostExTools(reg)
 
 	// Register the durable hypothesis/evidence ledger tools (record_hypothesis,
 	// add_hypothesis_evidence, update_hypothesis, read_ledger). Unlike the plan
