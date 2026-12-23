@@ -169,6 +169,7 @@ func (s *Server) registerMultiScan(req ScanRequest, instanceIDs ...string) (*mul
 		Instruction:          req.Instruction,
 		SeverityFilter:       req.SeverityFilter,
 		Phases:               req.Phases,
+		LightPass:            req.LightPass,
 		ReconMode:            req.ReconMode,
 		ScanIntensity:        req.ScanIntensity,
 		Specialists:          req.Specialists,

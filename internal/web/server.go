@@ -36,6 +36,7 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/auth"
 	"github.com/xalgord/xalgorix/v4/internal/config"
 	"github.com/xalgord/xalgorix/v4/internal/llm"
+	"github.com/xalgord/xalgorix/v4/internal/methodology"
 	"github.com/xalgord/xalgorix/v4/internal/providers"
 	"github.com/xalgord/xalgorix/v4/internal/proxy"
 	"github.com/xalgord/xalgorix/v4/internal/resources"
@@ -401,6 +402,7 @@ func rerunRequestFromInstance(inst *ScanInstance, machineCaller bool) ScanReques
 		DiscordWebhook:       inst.DiscordWebhook,
 		Name:                 inst.Name,
 		Phases:               inst.Phases,
+		LightPass:            inst.LightPass,
 		ReconMode:            inst.ReconMode,
 		ScanIntensity:        inst.ScanIntensity,
 		Specialists:          inst.Specialists,
@@ -473,6 +475,14 @@ type ScanRequest struct {
 	Name           string   `json:"name"`            // user-defined scan name
 	SaveOnly       bool     `json:"save_only"`       // if true, save scan config without starting
 	Phases         []int    `json:"phases"`          // selected methodology phases (empty = all)
+	// LightPass requests a light first pass: when Phases is left empty, the
+	// server substitutes each selected discipline's light-pass selection
+	// (its entry/recon phase + final report, see methodology.LightPhaseIDsFor)
+	// instead of its full methodology. An explicit Phases selection always
+	// wins — LightPass only fills in a default. The resulting instance/record
+	// carry LightPass so the UI can offer a "go deeper" follow-up scan once
+	// it finishes.
+	LightPass bool `json:"light_pass,omitempty"`
 	// ExcludeSubdomains are operator patterns for subdomains to skip in a
 	// wildcard scan (same syntax as XALGORIX_WILDCARD_EXCLUDE), e.g.
 	// ["staging","dev-*","*.internal.example.com"]. Discovered hosts matching
@@ -811,6 +821,10 @@ type ScanRecord struct {
 	CompanyName          string `json:"company_name,omitempty"` // report branding: company name
 	LogoPath             string `json:"logo_path,omitempty"`    // report branding: logo path
 	Phases               []int  `json:"phases,omitempty"`       // selected methodology phases
+	// LightPass records that this scan ran (or was asked to run) a light
+	// pass — its discipline(s)' entry/recon + final-report phases only — so
+	// the UI can offer a "go deeper" follow-up scan once it finishes.
+	LightPass bool `json:"light_pass,omitempty"`
 	// PhasesWorked is the set of phases the engine observed concrete evidence
 	// for (tool activity classified into a phase, or a phase the model worked
 	// in). A forward jump - e.g. a "phase 20" mention while the timeline is on
@@ -856,6 +870,7 @@ type QueueState struct {
 	Name                  string   `json:"name,omitempty"`
 	SeverityFilter        []string `json:"severity_filter,omitempty"`
 	Phases                []int    `json:"phases,omitempty"`
+	LightPass             bool     `json:"light_pass,omitempty"`
 	ReconMode             string   `json:"recon_mode,omitempty"`
 	ScanIntensity         string   `json:"scan_intensity,omitempty"`
 	Specialists           []string `json:"specialists,omitempty"`
@@ -908,6 +923,7 @@ type ScanInstance struct {
 	Instruction         string                  `json:"instruction,omitempty"`     // custom scan instructions for restart
 	SeverityFilter      []string                `json:"severity_filter,omitempty"` // severity filter for restart
 	Phases              []int                   `json:"phases,omitempty"`          // selected methodology phases (empty = all)
+	LightPass           bool                    `json:"light_pass,omitempty"`      // see ScanRecord.LightPass
 	ReconMode           string                  `json:"recon_mode,omitempty"`      // active or passive reconnaissance
 	ScanIntensity       string                  `json:"scan_intensity,omitempty"`  // active or passive testing/scanning
 	Specialists         []string                `json:"specialists,omitempty"`
@@ -2164,6 +2180,14 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		req.Phases = phases
 	}
 
+	// Light pass: when requested and the operator left Phases unset, run only
+	// each selected discipline's entry/recon + final-report phases instead of
+	// its full methodology. An explicit Phases selection (including the one
+	// disciplineMethodologyPhases just adopted above) is left alone.
+	if req.LightPass && len(req.Phases) == 0 {
+		req.Phases = methodology.LightPhaseIDsFor(req.Specialists)
+	}
+
 	// Apply LLM provider settings from web UI securely using a copy
 	scanCfg := *s.cfg // shallow copy
 	applyScanLLMOverrides(&scanCfg, req)
@@ -2191,6 +2215,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 			Instruction:         req.Instruction,
 			SeverityFilter:      req.SeverityFilter,
 			Phases:              req.Phases,
+			LightPass:           req.LightPass,
 			ReconMode:           req.ReconMode,
 			ScanIntensity:       req.ScanIntensity,
 			Specialists:         req.Specialists,
@@ -2232,6 +2257,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 				Instruction:              req.Instruction,
 				SeverityFilter:           req.SeverityFilter,
 				Phases:                   req.Phases,
+				LightPass:                req.LightPass,
 				ReconMode:                req.ReconMode,
 				ScanIntensity:            req.ScanIntensity,
 				Specialists:              req.Specialists,
@@ -2819,6 +2845,7 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 			Instruction:          inst.Instruction,
 			SeverityFilter:       append([]string(nil), inst.SeverityFilter...),
 			Phases:               inst.Phases,
+			LightPass:            inst.LightPass,
 			ReconMode:            inst.ReconMode,
 			ScanIntensity:        inst.ScanIntensity,
 			Specialists:          inst.Specialists,

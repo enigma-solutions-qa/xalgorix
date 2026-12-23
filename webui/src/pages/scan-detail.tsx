@@ -301,6 +301,24 @@ export default function ScanDetailPage() {
               <Play className="mr-1 h-4 w-4" /> Start
             </Button>
           )}
+          {canStart && scan.light_pass && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const params = new URLSearchParams();
+                params.set("target", scan.target);
+                if (scan.instruction) params.set("instruction", scan.instruction);
+                if (scan.specialists?.length)
+                  params.set("specialists", scan.specialists.join(","));
+                if (scan.specialist_mode)
+                  params.set("specialist_mode", scan.specialist_mode);
+                navigate(`/scans/new?${params.toString()}`);
+              }}
+            >
+              <ArrowRight className="mr-1 h-4 w-4" /> Go deeper (full scan)
+            </Button>
+          )}
           {canPause && (
             <Button
               variant="outline"
