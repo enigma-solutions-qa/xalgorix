@@ -4,13 +4,25 @@ import "strings"
 
 // Mappings holds inferred security framework references for a single
 // vulnerability — CWE id and name, OWASP Top 10 (2021) category id and
-// name, and PTES phase. Empty strings indicate "unknown / no mapping".
+// name, PTES phase, the most representative MITRE ATT&CK (Enterprise)
+// technique and tactic, and the primary NIST SP 800-53 Rev. 5 control.
+// Empty strings indicate "unknown / no mapping".
+//
+// The ATT&CK and NIST associations are indicative: a web/API vulnerability
+// class does not map one-to-one onto an adversary technique or a control,
+// so each vuln type is tied to the single most defensible reference for
+// reporting and SIEM/GRC correlation, not an exhaustive list.
 type Mappings struct {
-	CWEID     string // e.g. "CWE-79"
-	CWEName   string // e.g. "Cross-site Scripting"
-	OWASP     string // e.g. "A03"
-	OWASPName string // e.g. "Injection"
-	PTES      string // e.g. "Exploitation"
+	CWEID        string // e.g. "CWE-79"
+	CWEName      string // e.g. "Cross-site Scripting"
+	OWASP        string // e.g. "A03"
+	OWASPName    string // e.g. "Injection"
+	PTES         string // e.g. "Exploitation"
+	ATTACKID     string // e.g. "T1190"
+	ATTACKName   string // e.g. "Exploit Public-Facing Application"
+	ATTACKTactic string // e.g. "Initial Access"
+	NISTID       string // e.g. "SI-10"
+	NISTName     string // e.g. "Information Input Validation"
 }
 
 // cweEntry maps a vulnerability type to its CWE identifier and short name.
@@ -141,6 +153,77 @@ var vulnTypeToPTES = map[string]string{
 	"file_upload":        "Exploitation",
 }
 
+// attackEntry holds a MITRE ATT&CK (Enterprise) technique reference.
+type attackEntry struct {
+	ID     string // technique id, e.g. "T1190" or sub-technique "T1059.007"
+	Name   string // technique name
+	Tactic string // the governing tactic, e.g. "Initial Access"
+}
+
+// vulnTypeToATTACK maps a vulnerability type → its most representative
+// MITRE ATT&CK Enterprise technique. Externally exploitable web/API flaws
+// land under T1190 (Exploit Public-Facing Application, Initial Access);
+// classes that abuse an authenticated victim's browser land under user
+// execution; information leaks land under reconnaissance. Types with no
+// clean technique (pure hardening gaps) are intentionally absent.
+var vulnTypeToATTACK = map[string]attackEntry{
+	"sqli":            {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"rce":             {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"ssrf":            {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"lfi":             {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"rfi":             {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"xxe":             {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"ssti":            {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"deserialization": {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"file_upload":     {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"idor":            {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"auth_bypass":     {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"cors":            {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"crlf":            {"T1190", "Exploit Public-Facing Application", "Initial Access"},
+	"xss":             {"T1059.007", "Command and Scripting Interpreter: JavaScript", "Execution"},
+	"csrf":            {"T1204", "User Execution", "Execution"},
+	"clickjacking":    {"T1204", "User Execution", "Execution"},
+	"open_redirect":   {"T1204", "User Execution", "Execution"},
+	"info_disclosure":    {"T1592", "Gather Victim Host Information", "Reconnaissance"},
+	"version_disclosure": {"T1592", "Gather Victim Host Information", "Reconnaissance"},
+	"subdomain_takeover": {"T1584.001", "Compromise Infrastructure: Domains", "Resource Development"},
+	// missing_header has no representative ATT&CK technique (hardening gap).
+}
+
+// nistEntry holds a NIST SP 800-53 Rev. 5 control reference.
+type nistEntry struct {
+	ID   string // control id, e.g. "SI-10"
+	Name string // control name
+}
+
+// vulnTypeToNIST maps a vulnerability type → the primary NIST SP 800-53
+// Rev. 5 control whose failure the finding represents. Input-handling
+// flaws map to SI-10; access-control flaws to AC-3; session/CSRF to
+// SC-23; configuration/hardening gaps to CM-6; error/leakage to SI-11.
+var vulnTypeToNIST = map[string]nistEntry{
+	"sqli":            {"SI-10", "Information Input Validation"},
+	"rce":             {"SI-10", "Information Input Validation"},
+	"ssrf":            {"SI-10", "Information Input Validation"},
+	"lfi":             {"SI-10", "Information Input Validation"},
+	"rfi":             {"SI-10", "Information Input Validation"},
+	"xxe":             {"SI-10", "Information Input Validation"},
+	"ssti":            {"SI-10", "Information Input Validation"},
+	"deserialization": {"SI-10", "Information Input Validation"},
+	"file_upload":     {"SI-10", "Information Input Validation"},
+	"xss":             {"SI-10", "Information Input Validation"},
+	"crlf":            {"SI-10", "Information Input Validation"},
+	"open_redirect":   {"SI-10", "Information Input Validation"},
+	"idor":            {"AC-3", "Access Enforcement"},
+	"auth_bypass":     {"AC-3", "Access Enforcement"},
+	"cors":            {"AC-4", "Information Flow Enforcement"},
+	"csrf":            {"SC-23", "Session Authenticity"},
+	"clickjacking":    {"SC-18", "Mobile Code"},
+	"missing_header":  {"CM-6", "Configuration Settings"},
+	"version_disclosure": {"CM-6", "Configuration Settings"},
+	"info_disclosure":    {"SI-11", "Error Handling"},
+	"subdomain_takeover": {"CM-8", "System Component Inventory"},
+}
+
 // vulnTypeKeywords mirrors the legacy report-pipeline classifier so the
 // reporting package can infer mappings from a free-form title and
 // description without reaching back into the web layer.
@@ -219,6 +302,15 @@ func InferMappings(v Vuln) Mappings {
 		}
 		if ptes, ok := vulnTypeToPTES[vulnType]; ok {
 			m.PTES = ptes
+		}
+		if atk, ok := vulnTypeToATTACK[vulnType]; ok {
+			m.ATTACKID = atk.ID
+			m.ATTACKName = atk.Name
+			m.ATTACKTactic = atk.Tactic
+		}
+		if nist, ok := vulnTypeToNIST[vulnType]; ok {
+			m.NISTID = nist.ID
+			m.NISTName = nist.Name
 		}
 	}
 

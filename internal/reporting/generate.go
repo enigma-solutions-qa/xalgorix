@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -1074,6 +1075,10 @@ func Generate(scan *Scan, opts Options) (string, error) {
 	allMappings := make([]Mappings, len(scan.Vulns))
 	owaspCounts := make(map[string]int)
 	ptesCounts := make(map[string]int)
+	attackCounts := make(map[string]int)   // technique id → finding count
+	attackNames := make(map[string]string) // technique id → "name (tactic)"
+	nistCounts := make(map[string]int)      // control id → finding count
+	nistNames := make(map[string]string)    // control id → name
 	for i, v := range scan.Vulns {
 		allMappings[i] = InferMappings(v)
 		if allMappings[i].OWASP != "" {
@@ -1081,6 +1086,14 @@ func Generate(scan *Scan, opts Options) (string, error) {
 		}
 		if allMappings[i].PTES != "" {
 			ptesCounts[allMappings[i].PTES]++
+		}
+		if m := allMappings[i]; m.ATTACKID != "" {
+			attackCounts[m.ATTACKID]++
+			attackNames[m.ATTACKID] = m.ATTACKName + " (" + m.ATTACKTactic + ")"
+		}
+		if m := allMappings[i]; m.NISTID != "" {
+			nistCounts[m.NISTID]++
+			nistNames[m.NISTID] = m.NISTName
 		}
 	}
 
@@ -1582,6 +1595,64 @@ https://github.com/xalgorix/xalgorix`
 						return "TESTED", accent
 					}
 					return naText, gray
+				}
+			})
+		}
+
+		if len(attackCounts) > 0 {
+			breakIfNeeded(220)
+			headingWithIcon("target", "MITRE ATT&CK Technique Coverage", accent, 12)
+			ids := make([]string, 0, len(attackCounts))
+			for id := range attackCounts {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			attackCols := []tableCol{
+				{"Technique", 26, "L"},
+				{"Name (Tactic)", 98, "L"},
+				{"Findings", 24, "C"},
+				{"Status", 30, "C"},
+			}
+			paginatedTable(accent, attackCols, len(ids), func(row, col int) (string, [3]int) {
+				id := ids[row]
+				switch col {
+				case 0:
+					return id, accent
+				case 1:
+					return DisplayText(attackNames[id], naText, 60), white
+				case 2:
+					return fmt.Sprintf("%d", attackCounts[id]), red
+				default:
+					return "MAPPED", red
+				}
+			})
+		}
+
+		if len(nistCounts) > 0 {
+			breakIfNeeded(220)
+			headingWithIcon("shield", "NIST SP 800-53 Rev. 5 Control Mapping", accent, 12)
+			ids := make([]string, 0, len(nistCounts))
+			for id := range nistCounts {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			nistCols := []tableCol{
+				{"Control", 26, "L"},
+				{"Control Name", 98, "L"},
+				{"Findings", 24, "C"},
+				{"Status", 30, "C"},
+			}
+			paginatedTable(accent, nistCols, len(ids), func(row, col int) (string, [3]int) {
+				id := ids[row]
+				switch col {
+				case 0:
+					return id, accent
+				case 1:
+					return DisplayText(nistNames[id], naText, 60), white
+				case 2:
+					return fmt.Sprintf("%d", nistCounts[id]), red
+				default:
+					return "GAP", red
 				}
 			})
 		}
