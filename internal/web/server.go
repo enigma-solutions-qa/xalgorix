@@ -3410,6 +3410,13 @@ func (s *Server) handleDownloadReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Framework-mapped exports (CEF / JSON) carry the same finding set as the
+	// PDF report and sit behind the same auth as this route. ?format=cef|json
+	// selects them; any other value falls through to the default PDF below.
+	if writeReportExport(w, r.URL.Query().Get("format"), scanID, rec) {
+		return
+	}
+
 	reportPath, err := s.generateReportAt(rec, scanDir)
 	if err != nil {
 		log.Printf("Report generation error: %v", err)
