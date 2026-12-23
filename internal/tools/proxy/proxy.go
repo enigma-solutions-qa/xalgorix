@@ -4,14 +4,17 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +26,7 @@ import (
 	"github.com/xalgord/xalgorix/v4/internal/ratelimit"
 	"github.com/xalgord/xalgorix/v4/internal/tools"
 	"github.com/xalgord/xalgorix/v4/internal/tools/httpclient"
+	"github.com/xalgord/xalgorix/v4/internal/tools/terminal"
 )
 
 // globalLimiter is initialized once from config when the package is loaded.
@@ -50,7 +54,7 @@ func initLimiter() {
 func Register(r *tools.Registry) {
 	r.Register(&tools.Tool{
 		Name:        "send_request",
-		Description: "Send an HTTP request using the configured outbound proxy when enabled. Proxy-required mode never falls back to a direct request. Large responses (>10KB) are saved to a temporary file; use terminal_execute to inspect it.",
+		Description: fmt.Sprintf("Send an HTTP request using the configured outbound proxy when enabled. Proxy-required mode never falls back to a direct request. A response over 10,000 bytes shows only its first 10,000 bytes; the full body (up to %d MiB, after which reading stops) is saved to a file in the scan's tmp/ directory (path in the output); use terminal_execute to inspect it.", defaultMaxResponseBodyBytes>>20),
 		Parameters: []tools.Parameter{
 			{Name: "method", Description: "HTTP method (GET, POST, PUT, DELETE, etc.)", Required: true},
 			{Name: "url", Description: "Target URL", Required: true},
@@ -58,7 +62,7 @@ func Register(r *tools.Registry) {
 			{Name: "body", Description: "Request body", Required: false},
 		},
 		Execute: func(args map[string]string) (tools.Result, error) {
-			return sendRequestGuarded(r.RequestGuard(), r.DialGuard(), args)
+			return sendRequestGuarded(r.RequestGuard(), r.DialGuard(), terminal.CommandWorkDirForContext(r.GetScanContextID()), args)
 		},
 	})
 
@@ -145,14 +149,84 @@ func clampRequestCount(raw string) int {
 	return count
 }
 
+// sendRequest runs send_request without guards and without a work directory,
+// so it never saves a file: a large body is returned inline.
 func sendRequest(args map[string]string) (tools.Result, error) {
-	return sendRequestGuarded(nil, nil, args)
+	return sendRequestGuarded(nil, nil, "", args)
+}
+
+// saveResponseBody writes body to tmp/ under workDir, the work directory of
+// the scan's terminal commands (tmp/ is their TMPDIR), and returns the path.
+// The file is named after its content. Each distinct body gets its own file,
+// so a later request to the same URL (with another session, method or
+// payload) never replaces a body the agent still means to read, and fetching
+// the same bytes again reuses the file. The body is written to a temporary
+// file and renamed into place, so the named file is always complete. All of
+// it goes through an os.Root on workDir, so a tmp/ that a command replaced
+// with a symlink out of the work directory is refused, not followed.
+func saveResponseBody(workDir string, body []byte) (string, error) {
+	const scratch = "tmp"
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.MkdirAll(scratch, 0o700); err != nil {
+		return "", fmt.Errorf("%s/ in the work directory must be a directory inside it (a symlink out of it is not followed): %w", scratch, err)
+	}
+	sum := sha256.Sum256(body)
+	name := filepath.Join(scratch, "send_request_"+hex.EncodeToString(sum[:16])+".txt")
+	part := filepath.Join(scratch, ".send_request_"+rand.Text()+".part")
+	f, err := root.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, werr := f.Write(body)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		_ = root.Remove(part)
+		return "", err
+	}
+	if err := root.Rename(part, name); err != nil {
+		_ = root.Remove(part)
+		return "", err
+	}
+	return filepath.Join(workDir, name), nil
+}
+
+// shellQuote quotes s as one POSIX shell word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// defaultMaxResponseBodyBytes bounds how much of one response send_request
+// reads. A target can send an endless body, or a small compressed one that
+// inflates without limit (the transport decompresses gzip), and within the
+// client's timeout either could fill memory. A body cut here is still saved,
+// and the output says it was cut.
+const defaultMaxResponseBodyBytes = 32 << 20
+
+// maxResponseBodyBytes is the limit in use, a variable so tests can lower it.
+var maxResponseBodyBytes = defaultMaxResponseBodyBytes
+
+// readResponseBody reads at most limit bytes of r. truncated reports that r
+// had more than limit bytes.
+func readResponseBody(r io.Reader, limit int) (body []byte, truncated bool, err error) {
+	body, err = io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if len(body) > limit {
+		return body[:limit], true, err
+	}
+	return body, false, err
 }
 
 // sendRequestGuarded runs one send_request call. guard, when non-nil, is
 // applied to every redirect hop before it is followed; dialGuard, when
-// non-nil, to every direct connection.
-func sendRequestGuarded(guard tools.RequestGuard, dialGuard tools.DialGuard, args map[string]string) (tools.Result, error) {
+// non-nil, to every direct connection. The body of a response larger than
+// the inline preview is saved under workDir (see saveResponseBody), up to
+// maxResponseBodyBytes.
+func sendRequestGuarded(guard tools.RequestGuard, dialGuard tools.DialGuard, workDir string, args map[string]string) (tools.Result, error) {
 	targetURL := args["url"]
 	method := strings.ToUpper(args["method"])
 
@@ -197,7 +271,7 @@ func sendRequestGuarded(guard tools.RequestGuard, dialGuard tools.DialGuard, arg
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, truncated, err := readResponseBody(resp.Body, maxResponseBodyBytes)
 	if err != nil {
 		return tools.Result{}, fmt.Errorf("failed to read response body: %w", err)
 	}
@@ -220,29 +294,36 @@ func sendRequestGuarded(guard tools.RequestGuard, dialGuard tools.DialGuard, arg
 	}
 	b.WriteString("\n")
 
-	// For large responses, save the full body to a temp file so the agent
-	// can grep/search it with terminal_execute instead of losing data.
+	// For large responses, save the full body to a file so the agent can
+	// grep/search it with terminal_execute instead of losing data.
 	const previewLimit = 10000
-	bodyStr := string(respBody)
 	var savedPath string
-	if len(bodyStr) > previewLimit {
-		// Generate a deterministic filename from URL + method for caching.
-		h := sha256.Sum256([]byte(method + " " + targetURL))
-		hash := hex.EncodeToString(h[:8])
-		savedPath = "/tmp/send_request_" + hash + ".txt"
-		if err := os.WriteFile(savedPath, respBody, 0600); err != nil {
-			// If file write fails, fall back to truncation.
-			savedPath = ""
-		}
+	var saveErr error
+	if len(respBody) > previewLimit {
+		savedPath, saveErr = saveResponseBody(workDir, respBody)
 	}
 
 	if savedPath != "" {
-		b.WriteString(bodyStr[:previewLimit])
-		b.WriteString(fmt.Sprintf("\n\n... [RESPONSE TOO LARGE: %d bytes total]\n", len(bodyStr)))
-		b.WriteString(fmt.Sprintf("💾 Full response saved to: %s\n", savedPath))
-		b.WriteString("Use terminal_execute to search it: grep -oE 'pattern' " + savedPath + "\n")
+		b.Write(respBody[:previewLimit])
+		if truncated {
+			b.WriteString(fmt.Sprintf("\n\n... [RESPONSE TOO LARGE: cut at %d bytes; the target sent more, and send_request reads no further]\n", len(respBody)))
+			b.WriteString(fmt.Sprintf("💾 First %d bytes saved to: %s\n", len(respBody), savedPath))
+		} else {
+			b.WriteString(fmt.Sprintf("\n\n... [RESPONSE TOO LARGE: %d bytes total]\n", len(respBody)))
+			b.WriteString(fmt.Sprintf("💾 Full response saved to: %s\n", savedPath))
+		}
+		b.WriteString("Use terminal_execute to search it: grep -oE 'pattern' " + shellQuote(savedPath) + "\n")
 	} else {
-		b.WriteString(bodyStr)
+		// Said before the body: the agent's output cap keeps the start.
+		switch {
+		case saveErr != nil && truncated:
+			b.WriteString(fmt.Sprintf("[body cut at %d bytes: the target sent more, and send_request reads no further. It could not be saved to a file (%v); it follows inline, so there is no file to grep]\n", len(respBody), saveErr))
+		case saveErr != nil:
+			b.WriteString(fmt.Sprintf("[the %d-byte body could not be saved to a file (%v); it follows inline, so there is no file to grep]\n", len(respBody), saveErr))
+		case truncated:
+			b.WriteString(fmt.Sprintf("[body cut at %d bytes: the target sent more, and send_request reads no further]\n", len(respBody)))
+		}
+		b.Write(respBody)
 	}
 
 	meta := map[string]any{
@@ -252,7 +333,16 @@ func sendRequestGuarded(guard tools.RequestGuard, dialGuard tools.DialGuard, arg
 	}
 	if savedPath != "" {
 		meta["saved_to"] = savedPath
-		meta["full_size"] = len(respBody)
+		if !truncated {
+			meta["full_size"] = len(respBody)
+		}
+	}
+	if truncated {
+		meta["truncated"] = true
+		meta["read_size"] = len(respBody)
+	}
+	if saveErr != nil {
+		meta["save_error"] = saveErr.Error()
 	}
 
 	return tools.Result{

@@ -49,7 +49,7 @@ func (a *Agent) registerVerifySSTITool(reg *tools.Registry) {
 			{Name: "hypothesis_id", Description: "Optional ledger hypothesis id carrying an HTTP path (e.g. H-7). Its endpoint is used as the URL when 'url' is not given.", Required: false},
 			{Name: "url", Description: "Optional absolute URL (scheme://host/path) or path to test. Overrides the hypothesis endpoint. One of url or hypothesis_id is required.", Required: false},
 			{Name: "method", Description: "HTTP method. Default GET for inject_in=query, POST for inject_in=body.", Required: false},
-			{Name: "base_value", Description: "Benign base value for the baseline request (default 'xalg'). The template payloads are independent of it.", Required: false},
+			{Name: "base_value", Description: "Benign base value for the baseline request (default: a fresh random token). The template payloads are independent of it.", Required: false},
 			{Name: "inject_in", Description: "Where to place the payload: 'query' (default) or 'body'. Use 'body' for POST/PUT/PATCH JSON or form parameters (e.g. fields discovered by probe_body_contract).", Required: false},
 			{Name: "body_type", Description: "For inject_in=body: 'json' (default) or 'form'. Sets the Content-Type and how the parameter is encoded.", Required: false},
 			{Name: "base_body", Description: "For inject_in=body: an optional JSON object (or form-encoded string) of sibling fields to send alongside the injected parameter, e.g. the REQUIRED fields from probe_body_contract so the request validates.", Required: false},
@@ -110,7 +110,9 @@ func (a *Agent) verifySSTITool(args map[string]string) (tools.Result, error) {
 	method := ip.defaultMethod(args["method"])
 	baseVal := strings.TrimSpace(args["base_value"])
 	if baseVal == "" {
-		baseVal = "xalg"
+		// A neutral random marker, not a fixed "xalg", so the reflected probe
+		// value in the target's logs does not fingerprint the scanner.
+		baseVal = randMarker()
 	}
 
 	headers := a.probeAuthHeaders()

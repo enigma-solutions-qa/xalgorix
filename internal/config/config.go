@@ -31,6 +31,11 @@ type Config struct {
 	Checklist           string   // XALGORIX_CHECKLIST - full or professional
 	LLMProfile          string   // XALGORIX_LLM_PROFILE — active credential pointer "<provider>:<profileId>" (v4.4.22+)
 	ReasoningEffort     string   // XALGORIX_REASONING_EFFORT — "none", "low", "medium", "high", or "xhigh"
+	// SendChatReasoningEffort also forwards ReasoningEffort on the
+	// OpenAI-compatible chat/completions path. Off by default; enable only for
+	// providers that accept the reasoning_effort field (Ollama endpoints always
+	// receive it regardless). XALGORIX_SEND_REASONING_EFFORT.
+	SendChatReasoningEffort bool
 
 	// Language is the output language for human-readable AI content — agent
 	// reasoning, notes, vulnerability findings, and post-scan chat. It does
@@ -175,6 +180,18 @@ type Config struct {
 	// obligations and prevents a scan from ever converging. It only drops
 	// non-endpoints, never a real route. XALGORIX_ENDPOINT_HYGIENE, default false.
 	EndpointHygiene bool
+
+	// ReportHardeningFindings surfaces non-exploitable security-hardening gaps
+	// (missing/weak security headers, insecure cookie flags, version/stack
+	// disclosure, verbose errors, directory listing, weak TLS, autocomplete on
+	// sensitive inputs) as separate Informational findings instead of leaving
+	// them in notes, so a clean target still returns an actionable hardening
+	// checklist. The agent records only what it already observes during normal
+	// testing — it must not run extra probes or shorten exploitable-vulnerability
+	// testing — and severity is always 'info', never inflated.
+	// XALGORIX_REPORT_HARDENING, default true (on). Behavior-changing (prompt):
+	// A/B on findings and quality before trusting a change here.
+	ReportHardeningFindings bool
 
 	// ConvergeFinish resolves the deepest non-convergence cause: the engine
 	// demands every discovered route be tested for every applicable injection
@@ -378,6 +395,16 @@ type Config struct {
 	// XALGORIX_SCAN_HEADERS_FILE (one per line); repeatable -H on the CLI.
 	ScanHeaders []string
 
+	// ScanUserAgent is the User-Agent used for all TARGET-facing scan traffic:
+	// the agent's own HTTP client and browser, and the httpx/nuclei/curl/wget/
+	// ffuf/katana/feroxbuster commands it runs (whose native User-Agents would
+	// otherwise announce the tool). It defaults to a realistic browser string
+	// (DefaultScanUserAgent) so a scan is anonymous out of the box. Set it to
+	// identify the scan instead (e.g. a bug-bounty handle). A "User-Agent"
+	// entry in ScanHeaders, or a User-Agent the agent sets on a request or
+	// command itself, still wins over this default. XALGORIX_SCAN_USER_AGENT.
+	ScanUserAgent string
+
 	// Per-scan resource budgets with graceful early-stopping (MAPTA §2.7/§3.3).
 	// A scan halts cleanly (keeping findings already reported) once any cap is
 	// hit. 0 = unlimited (default), so behavior is unchanged unless configured.
@@ -463,6 +490,13 @@ type Config struct {
 	// but in that case Username + (Password|PasswordHash) MUST be configured or
 	// the server will refuse to start.
 	BindAddr string // XALGORIX_BIND - listen address (default 127.0.0.1)
+
+	// AllowedHosts lists extra hostnames the dashboard answers to while no
+	// login is configured. Without a login it only serves requests addressed
+	// to localhost or an IP address, which blocks DNS rebinding; a local
+	// alias or a same-host proxy that keeps its own Host header needs its
+	// name listed here (or a dashboard password set).
+	AllowedHosts []string // XALGORIX_ALLOWED_HOSTS - comma-separated hostnames
 
 	// AllowLocalTargets opts a self-hosted install into scanning locally-hosted
 	// apps — loopback, localhost, or one of this machine's own interface IPs
@@ -586,6 +620,7 @@ func load() *Config {
 		Checklist:                NormalizeChecklist(envOr("XALGORIX_CHECKLIST", "full")),
 		LLMProfile:               envOr("XALGORIX_LLM_PROFILE", ""),
 		ReasoningEffort:          envOr("XALGORIX_REASONING_EFFORT", "high"),
+		SendChatReasoningEffort:  envOrBool("XALGORIX_SEND_REASONING_EFFORT", false),
 		Language:                 NormalizeLanguage(envOr("XALGORIX_LANGUAGE", DefaultLanguage)),
 		OllamaCompatible:         envOrBool("XALGORIX_OLLAMA_COMPATIBLE", false),
 		Temperature:              envOrFloatPtr("XALGORIX_TEMPERATURE", 0.2),
@@ -599,6 +634,7 @@ func load() *Config {
 		SystemPromptCoreOnly:     envOrBool("XALGORIX_SYSTEM_PROMPT_CORE_ONLY", false),
 		BatchProbe:               envOrBool("XALGORIX_BATCH_PROBE", false),
 		BatchExec:                envOrBool("XALGORIX_BATCH_EXEC", false),
+		ReportHardeningFindings:  envOrBool("XALGORIX_REPORT_HARDENING", true),
 		AdvancePastStuckTasks:    envOrBool("XALGORIX_ADVANCE_PAST_STUCK", false),
 		MaxStuckAdvances:         envOrInt("XALGORIX_MAX_STUCK_ADVANCES", 3),
 		BoundedContext:           envOrBool("XALGORIX_BOUNDED_CONTEXT", true),
@@ -647,6 +683,7 @@ func load() *Config {
 		SourceRepo:              envOr("XALGORIX_SOURCE_REPO", ""),
 		ScanContext:             envOr("XALGORIX_SCAN_CONTEXT", ""),
 		ScanHeaders:             loadScanHeaders(),
+		ScanUserAgent:           strings.TrimSpace(envOr("XALGORIX_SCAN_USER_AGENT", "")),
 		MaxToolCalls:            envOrInt("XALGORIX_MAX_TOOL_CALLS", 0),
 		MaxDurationSec:          envOrInt("XALGORIX_MAX_DURATION", 0),
 		MaxTokens:               envOrInt("XALGORIX_MAX_TOKENS", 0),
@@ -695,7 +732,8 @@ func load() *Config {
 		APITokens:    appendAPITokens(envOr("XALGORIX_API_TOKEN", ""), envOr("XALGORIX_API_TOKENS", "")),
 
 		// Network binding — loopback-only by default.
-		BindAddr: envOr("XALGORIX_BIND", "127.0.0.1"),
+		BindAddr:     envOr("XALGORIX_BIND", "127.0.0.1"),
+		AllowedHosts: envOrStringSlice("XALGORIX_ALLOWED_HOSTS"),
 
 		// Self-hosted opt-in to scan locally-hosted apps (off by default; the
 		// dashboard's own listener stays protected regardless).
@@ -762,6 +800,37 @@ func (c *Config) ResolveModel() string {
 		return ""
 	}
 	return model
+}
+
+// DefaultScanUserAgent is the User-Agent used for target-facing scan traffic
+// when the operator has not configured one. It is a current, realistic desktop
+// Chrome string so the scan blends in with ordinary browser traffic rather
+// than announcing a security tool. Kept in one place so the HTTP client, the
+// raw sender, the headless browser, and the external-tool command rewriter all
+// present the same identity.
+const DefaultScanUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+// EffectiveScanUserAgent returns the User-Agent for target-facing scan traffic:
+// a "User-Agent" entry in ScanHeaders when the operator configured one (the
+// HTTP client and the command rewriter already let it win), then
+// XALGORIX_SCAN_USER_AGENT, otherwise DefaultScanUserAgent. Paths that do not
+// apply ScanHeaders themselves, such as the headless browser, rely on this
+// order to present the same identity. It never returns empty.
+func (c *Config) EffectiveScanUserAgent() string {
+	if c != nil {
+		for _, h := range c.ScanHeaders {
+			name, value, ok := strings.Cut(h, ":")
+			if ok && strings.EqualFold(strings.TrimSpace(name), "User-Agent") {
+				if ua := strings.TrimSpace(value); ua != "" {
+					return ua
+				}
+			}
+		}
+		if ua := strings.TrimSpace(c.ScanUserAgent); ua != "" {
+			return ua
+		}
+	}
+	return DefaultScanUserAgent
 }
 
 // WorkspacePath resolves a path relative to the workspace root.

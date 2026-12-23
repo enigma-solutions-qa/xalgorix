@@ -31,6 +31,14 @@ var standaloneSQLiRe = regexp.MustCompile(`(?:^|[^a-z0-9])sqli(?:$|[^a-z0-9])`)
 // "commerce", "force", etc. — misclassifying e.g. "Cross-Origin Resource
 // Sharing" as RCE, which breaks class-based dedup and the rce-boundary rule.
 var standaloneRCERe = regexp.MustCompile(`(?:^|[^a-z0-9])rce(?:$|[^a-z0-9])`)
+
+// exploitationAcronymRe matches the short exploitation-class acronyms that also
+// occur inside ordinary English words, in lowercased text: "rce" in "resources"/
+// "source"/"force", "sqli" in "sqlite", "lfi" in "golfing", "rfi" in "surfing",
+// "ssti" in "classtime". Only letters count as part of a word, so digit-joined
+// pentest shorthand still matches ("lfi2rce", "ssti2rce", "rce1"), and an
+// optional plural "s" is allowed ("rces").
+var exploitationAcronymRe = regexp.MustCompile(`(?:^|[^a-z])(?:rce|sqli|lfi|rfi|ssti)s?(?:$|[^a-z])`)
 var sourceMapSecretValueRe = regexp.MustCompile(`(?i)(?:AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|(?:ghp|github_pat|xox[baprs]|sk_live)_[A-Za-z0-9_-]{12,}|(?:password|passwd|client_secret|api[_-]?key|secret[_-]?key|database_url)\s*[:=]\s*["'][^"'\r\n]{12,}["'])`)
 var unixIdentityOutputRe = regexp.MustCompile(`(?i)\buid=\d+\([^)]+\)(?:\s+gid=\d+\([^)]+\))?`)
 var unixPasswdRootLineRe = regexp.MustCompile(`(?m)^root:[^:\r\n]*:0:0:`)
@@ -3184,16 +3192,43 @@ func checkFalsePositive(title, description, severity, proof string) string {
 	// served on production and linked from public docs. Exposed FIELD/PARAMETER
 	// NAMES (api_key, webhook_secret) are schema labels, NOT secret values. Reject
 	// unless an actual secret VALUE is exposed.
-	isAPIDocs := strings.Contains(lower, "openapi") ||
-		strings.Contains(lower, "swagger") ||
-		strings.Contains(lower, "/openapi.json") ||
-		strings.Contains(lower, "api documentation") ||
-		strings.Contains(lower, "api specification") ||
-		strings.Contains(lower, "api spec") ||
-		strings.Contains(lower, "redoc") ||
-		strings.Contains(lower, "api-docs") ||
-		strings.Contains(lower, "wadl")
-	if isAPIDocs && isHighSev {
+	//
+	// The finding's CLASS lives in its TITLE, so match the spec keywords on the
+	// title only. A passing mention of the spec inside the DESCRIPTION of an
+	// exploitation finding — e.g. an RCE or SQLi whose write-up notes "the
+	// parameter is documented in the OpenAPI spec" — must not be reclassified as a
+	// by-design spec exposure and silently dropped. As a second guard, never fire
+	// on an active-exploitation class even when the title itself names the spec.
+	titleLower := strings.ToLower(title)
+	isAPIDocs := strings.Contains(titleLower, "openapi") ||
+		strings.Contains(titleLower, "swagger") ||
+		strings.Contains(titleLower, "/openapi.json") ||
+		strings.Contains(titleLower, "api documentation") ||
+		strings.Contains(titleLower, "api specification") ||
+		strings.Contains(titleLower, "api spec") ||
+		strings.Contains(titleLower, "redoc") ||
+		strings.Contains(titleLower, "api-docs") ||
+		strings.Contains(titleLower, "wadl")
+	// Acronyms that also occur inside ordinary words (rce, sqli, lfi, rfi, ssti)
+	// are matched as whole words by exploitationAcronymRe: as plain substrings
+	// they fire inside "resources", "source", "force", "SQLite", "surfing" and
+	// would exempt a plain spec exposure from this gate. "xss", "xxe" and "ssrf"
+	// never occur inside English words, so they stay substrings here and keep
+	// matching "storedxss", "xssi", "xsses".
+	exploitationClass := []string{
+		"xss", "xxe", "ssrf",
+		"remote code execution", "code execution", "command execution",
+		"command injection", "os command", "sql injection", "xml external entity",
+		"server-side request forgery", "server side request forgery",
+		"template injection", "deserial", "path traversal", "directory traversal",
+		"file inclusion", "cross-site scripting", "cross site scripting",
+		"injection", "authentication bypass", "auth bypass",
+	}
+	isExploitation := exploitationAcronymRe.MatchString(titleLower)
+	for i := 0; !isExploitation && i < len(exploitationClass); i++ {
+		isExploitation = strings.Contains(titleLower, exploitationClass[i])
+	}
+	if isAPIDocs && isHighSev && !isExploitation {
 		lp := strings.ToLower(proof)
 		// A real leak = actual secret VALUES embedded in the spec, not field names.
 		valueLeak := []string{"sk_live", "sk_test", "bearer ey", "aws_secret", "akia",

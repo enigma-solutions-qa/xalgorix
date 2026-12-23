@@ -351,7 +351,9 @@ func (a *Agent) batchProbeSSTIOne(l *scanctx.LedgerStore, t batchProbeTarget) ba
 	}
 	baseVal := strings.TrimSpace(t.BaseValue)
 	if baseVal == "" {
-		baseVal = "xalg"
+		// A neutral random marker, not a fixed "xalg", so the probe value in
+		// the target's logs does not fingerprint the scanner.
+		baseVal = randMarker()
 	}
 	headers := a.probeAuthHeaders()
 	authed := len(headers) > 0
@@ -447,7 +449,9 @@ func (a *Agent) batchProbePathTraversalOne(l *scanctx.LedgerStore, t batchProbeT
 	if stop := a.injectionRateGate(); stop != "" {
 		return batchProbeOutcome{state: batchProbeError, endpoint: endpoint, note: stop}
 	}
-	baselineURL := baseURL + "xalgorix-missing-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	// A random, brand-free path segment that is certain to 404, so the baseline
+	// request in the target's logs does not announce the scanner.
+	baselineURL := baseURL + randMarker() + strconv.FormatInt(time.Now().UnixNano(), 36)
 	baseline, err := a.sendRaw(httpclient.RawRequest{Method: "GET", URL: baselineURL, Headers: headers, FollowRedirects: false, TimeoutSec: 30})
 	if err != nil {
 		return batchProbeOutcome{state: batchProbeError, endpoint: endpoint, note: fmt.Sprintf("baseline request failed: %v", err)}
@@ -506,9 +510,7 @@ func (a *Agent) batchProbeXSSScreenOne(l *scanctx.LedgerStore, t batchProbeTarge
 	}
 	headers := a.probeAuthHeaders()
 
-	nonce := strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(randRange(1000, 9999))
-	rawMarker := "<xalg" + nonce + ">"
-	encodedMarker := "&lt;xalg" + nonce + "&gt;"
+	rawMarker, encodedMarker := xssScreenMarkers()
 
 	if stop := a.injectionRateGate(); stop != "" {
 		return batchProbeOutcome{state: batchProbeError, parameter: parameter, endpoint: endpoint, note: stop}
@@ -534,6 +536,15 @@ func (a *Agent) batchProbeXSSScreenOne(l *scanctx.LedgerStore, t batchProbeTarge
 		note = "marker reflected but HTML-ENCODED — output encoding present, not a candidate."
 	}
 	return batchProbeOutcome{state: batchProbeClean, endpoint: endpoint, parameter: parameter, note: note}
+}
+
+// xssScreenMarkers returns a fresh tag-shaped reflection marker and its
+// HTML-encoded form. The tag name is a random brand-free token (letter first,
+// so it parses as a tag), so the probe value in the target's logs does not
+// fingerprint the scanner.
+func xssScreenMarkers() (raw, encoded string) {
+	name := randMarker()
+	return "<" + name + ">", "&lt;" + name + "&gt;"
 }
 
 // writeBatchSection appends a titled block of lines when the block is non-empty.

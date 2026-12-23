@@ -980,16 +980,42 @@ func streamCallbackForContext(contextID string) func(string) {
 	return s.streamCallback
 }
 
-// KillAllProcesses kills all running processes for the active scan context.
+// KillAllProcesses kills the tracked processes of every scan context. It is
+// for process-wide stops (shutdown, restart, Stop All). To stop one scan's
+// processes, use KillAllProcessesForContext or CleanupContext. It never
+// creates the CLI default context, so calling it from an idle web server logs
+// no fallback-context warning.
 func KillAllProcesses() {
-	KillAllProcessesForContext(scanctx.Default().ID)
+	termStoresMu.RLock()
+	stores := make([]*termStore, 0, len(termStores))
+	for _, s := range termStores {
+		stores = append(stores, s)
+	}
+	termStoresMu.RUnlock()
+	for _, s := range stores {
+		s.killAll()
+	}
+	for _, sc := range scanctx.All() {
+		if sc.Terminal != nil {
+			sc.Terminal.KillAll()
+		}
+	}
 }
 
 // KillAllProcessesForContext kills all processes for one scan context.
 func KillAllProcessesForContext(contextID string) {
 	contextID = normalizeContextID(contextID)
-	s := getTermStoreByID(contextID)
+	getTermStoreByID(contextID).killAll()
+
+	if sc := scanctx.Get(contextID); sc != nil && sc.Terminal != nil {
+		sc.Terminal.KillAll()
+	}
+}
+
+// killAll kills every process tracked in s.
+func (s *termStore) killAll() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for cmd, cancel := range s.processGroup {
 		killTrackedProcess(cmd)
 		if cancel != nil {
@@ -998,11 +1024,6 @@ func KillAllProcessesForContext(contextID string) {
 	}
 	s.processGroup = make(map[*exec.Cmd]context.CancelFunc)
 	s.activeCommand = ""
-	s.mu.Unlock()
-
-	if sc := scanctx.Get(contextID); sc != nil && sc.Terminal != nil {
-		sc.Terminal.KillAll()
-	}
 }
 
 func killTrackedProcess(cmd *exec.Cmd) {
@@ -1062,6 +1083,13 @@ func GetWorkDirForContext(contextID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.workDir
+}
+
+// CommandWorkDirForContext returns the directory a scan's terminal commands
+// run in; their TMPDIR is its tmp/ subdirectory. Tools that leave files for
+// those commands to read resolve it here so the paths agree.
+func CommandWorkDirForContext(contextID string) string {
+	return effectiveWorkDirForContext(normalizeContextID(contextID), config.Get())
 }
 
 // CleanupContext removes the terminal store for a deactivated context and ends
