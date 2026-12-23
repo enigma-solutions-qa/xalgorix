@@ -106,12 +106,20 @@ export default function NewScanPage() {
   const llmQuery = useLLMSettings();
 
   const [searchParams] = useSearchParams();
-  const [targetsText, setTargetsText] = useState("");
+  // Deep-link prefill for a "go deeper" follow-up after a light pass (see
+  // scan-detail.tsx): /scans/new?target=...&instruction=...&specialists=...
+  // Pure prefill — the operator still reviews and submits normally, and
+  // credential logins are never carried in the URL (never persisted at rest).
+  const [targetsText, setTargetsText] = useState(
+    () => searchParams.get("target") ?? "",
+  );
   const [name, setName] = useState("");
   const [scanMode, setScanMode] = useState("single");
   const [reconMode, setReconMode] = useState<ActivityMode>("active");
   const [scanIntensity, setScanIntensity] = useState<ActivityMode>("active");
-  const [instruction, setInstruction] = useState("");
+  const [instruction, setInstruction] = useState(
+    () => searchParams.get("instruction") ?? "",
+  );
   // Optional deep-link preselect from the Specialist Assessments page, e.g.
   // /scans/new?specialists=A,N&specialist_mode=active. Ids are validated to A–S
   // and the mode to the known postures; absent/invalid params fall back to the
@@ -148,6 +156,12 @@ export default function NewScanPage() {
     return "";
   }, [scopedProfiles]);
   const [selectedPhases, setSelectedPhases] = useState<number[]>([]);
+  // Light pass: run only the selected discipline(s)' entry/recon + final
+  // report phases first. Resolved server-side per discipline (methodology.
+  // LightPhaseIDsFor) so it works the same for every specialist, not just the
+  // web methodology's [1, 22]. Mutually exclusive with an explicit phase
+  // selection — picking specific phases clears it, and vice versa.
+  const [lightPass, setLightPass] = useState(false);
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [model, setModel] = useState("");
   // Optional "<provider>:<profileId>" key naming a stored AuthProfile
@@ -215,6 +229,7 @@ export default function NewScanPage() {
   }, [profilesQuery.data, catalogQuery.data]);
 
   function togglePhase(id: number) {
+    setLightPass(false);
     setSelectedPhases((cur) =>
       cur.includes(id)
         ? cur.filter((p) => p !== id)
@@ -324,6 +339,7 @@ export default function NewScanPage() {
           : undefined,
         specialist_mode: specialistSel.specialist_mode || undefined,
         phases: selectedPhases.length ? selectedPhases : undefined,
+        light_pass: lightPass || undefined,
         recon_mode: reconMode,
         scan_intensity: scanIntensity,
         severity_filter: severityFilter.length ? severityFilter : undefined,
@@ -953,20 +969,45 @@ export default function NewScanPage() {
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
-                onClick={() => setSelectedPhases([])}
+                variant={!lightPass && selectedPhases.length === 0 ? "default" : "ghost"}
+                onClick={() => {
+                  setLightPass(false);
+                  setSelectedPhases([]);
+                }}
               >
                 All phases
               </Button>
               <Button
                 type="button"
                 size="sm"
+                variant={lightPass ? "default" : "ghost"}
+                onClick={() => {
+                  setLightPass(true);
+                  setSelectedPhases([]);
+                }}
+              >
+                Light pass first
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 variant="ghost"
-                onClick={() => setSelectedPhases([1, 22])}
+                onClick={() => {
+                  setLightPass(false);
+                  setSelectedPhases([1, 22]);
+                }}
               >
                 Recon + report only
               </Button>
             </div>
+            {lightPass && (
+              <p className="text-[11px] text-muted-foreground">
+                Runs only the selected discipline's entry/recon and final
+                report phases, skipping the deeper testing phases. Resolved
+                per specialist at scan start. Once it finishes, you can start
+                a full follow-up scan from its results.
+              </p>
+            )}
           </CardContent>
         </Card>
 

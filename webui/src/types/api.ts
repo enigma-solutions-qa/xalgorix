@@ -79,6 +79,10 @@ export interface ScanInstance extends AssessmentOutcome {
   instruction?: string;
   severity_filter?: string[];
   phases?: number[];
+  // light_pass: this scan ran (or was asked to run) only its discipline(s)'
+  // entry/recon + final-report phases. The UI offers a "go deeper" follow-up
+  // scan once a light-pass scan reaches a terminal status.
+  light_pass?: boolean;
   recon_mode?: "active" | "passive";
   scan_intensity?: "active" | "passive";
   specialists?: string[];
@@ -174,6 +178,9 @@ export interface ScanRecord extends AssessmentOutcome {
   company_name?: string;
   logo_path?: string;
   phases?: number[];
+  // light_pass: this scan ran (or was asked to run) only its discipline(s)'
+  // entry/recon + final-report phases, not the full methodology.
+  light_pass?: boolean;
   current_phase?: number;
   // phase_status is the authoritative per-phase disposition derived by the
   // backend from engine evidence (plan tasks, hypothesis ledger, recon
@@ -374,6 +381,10 @@ export interface ScanRequest {
   name?: string;
   save_only?: boolean;
   phases?: number[];
+  // light_pass requests a light first pass: when phases is left unset, the
+  // server substitutes each selected discipline's entry/recon + final-report
+  // phases instead of its full methodology.
+  light_pass?: boolean;
   recon_mode?: "active" | "passive";
   scan_intensity?: "active" | "passive";
   company_name?: string;

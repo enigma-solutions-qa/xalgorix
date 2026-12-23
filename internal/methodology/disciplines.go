@@ -291,6 +291,51 @@ func MethodologyFor(disciplineID string) Methodology {
 	return Methodologies["A"]
 }
 
+// LightPhaseIDs returns this methodology's "light pass" phase subset: its
+// first phase (entry reconnaissance/discovery) and its last phase (final
+// report), skipping every deeper testing phase in between. A single-phase
+// methodology returns just that one phase. This is the same shape as the
+// web methodology's existing "Recon + report only" selection ([1, 22]),
+// generalized so every discipline has an equivalent light-first option.
+func (m Methodology) LightPhaseIDs() []int {
+	if len(m.Phases) == 0 {
+		return nil
+	}
+	first := m.Phases[0].ID
+	last := m.Phases[len(m.Phases)-1].ID
+	if first == last {
+		return []int{first}
+	}
+	return []int{first, last}
+}
+
+// LightPhaseIDsFor returns the ordered light-pass phase id selection for the
+// given disciplines, composed in canonical order like PhaseIDsFor. An empty
+// selection defaults to discipline A's light pass (phases 1 and 22) —
+// preserving today's default-scan behaviour.
+func LightPhaseIDsFor(disciplineIDs []string) []int {
+	if len(disciplineIDs) == 0 {
+		return Methodologies["A"].LightPhaseIDs()
+	}
+	want := make(map[string]bool, len(disciplineIDs))
+	for _, id := range disciplineIDs {
+		want[strings.ToUpper(strings.TrimSpace(id))] = true
+	}
+	var out []int
+	for _, r := range canonicalOrder {
+		id := string(r)
+		if want[id] {
+			if md, ok := Methodologies[id]; ok {
+				out = append(out, md.LightPhaseIDs()...)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return Methodologies["A"].LightPhaseIDs()
+	}
+	return out
+}
+
 // PhasesFor returns the ordered phases for the selected disciplines, composed in
 // canonical A–R order and de-duplicated by discipline. An empty selection (or one
 // that resolves to nothing) returns the web methodology (A), preserving current
