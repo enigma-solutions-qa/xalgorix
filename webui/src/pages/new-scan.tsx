@@ -31,6 +31,10 @@ import { PHASES } from "@/components/phase-progress";
 import { api } from "@/api/client";
 import { useAuthProfiles, useLLMSettings, useProviders, useStartScan } from "@/api/queries";
 import { cn } from "@/lib/utils";
+import {
+  INSTRUCTION_TEMPLATE_OPTIONS,
+  PHASE_INSTRUCTION_TEMPLATES,
+} from "@/lib/phase-templates";
 import type { LoginConfig } from "@/types/api";
 
 // loginConfig builds a credential-login payload from the form fields, or
@@ -165,6 +169,17 @@ export default function NewScanPage() {
   function updateScanIntensity(value: ActivityMode) {
     setScanIntensity(value);
     if (value === "passive") setReconMode("passive");
+  }
+  // Pre-fill the (editable) custom instruction with a per-test-type starting
+  // prompt. Never clobbers: appends after a blank line when the operator has
+  // already typed something, and fills the box when it is empty.
+  function insertInstructionTemplate(idStr: string) {
+    const tpl = PHASE_INSTRUCTION_TEMPLATES[Number(idStr)];
+    if (!tpl) return;
+    setInstruction((cur) => {
+      const base = cur.trimEnd();
+      return base ? `${base}\n\n${tpl}` : tpl;
+    });
   }
 
   async function uploadReportLogo(file?: File) {
@@ -817,13 +832,31 @@ export default function NewScanPage() {
             <Separator />
             <div className="space-y-2">
               <Label htmlFor="instr">{t("newScan.label.customInstruction")}</Label>
+              <Select value="" onValueChange={insertInstructionTemplate}>
+                <SelectTrigger className="h-8 text-xs sm:w-[340px]">
+                  <SelectValue placeholder="Start from a per-test-type template…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {INSTRUCTION_TEMPLATE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.id} value={String(opt.id)}>
+                      {String(opt.id).padStart(2, "0")} · {opt.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Textarea
                 id="instr"
                 placeholder="e.g. Focus on the payment flow at /checkout and skip /static/."
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
-                rows={3}
+                rows={6}
               />
+              <p className="text-[11px] text-muted-foreground text-pretty">
+                Optional free-text guidance for the agent. Pick a test type above to
+                pre-fill a solid starting prompt — what to test, how to confirm a hit,
+                and what to skip. It appends to anything you&apos;ve already written,
+                and you can edit it freely before launching.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="model">{t("newScan.label.modelOverride")}</Label>
