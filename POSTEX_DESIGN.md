@@ -1,8 +1,10 @@
 # Post-Exploitation Session Model & Scoped Credential Store — Design
 
-Status: **first slice implemented** (credential store + redaction + gating hooks).
-Live post-ex execution is intentionally **not** in this slice — see
-[Next slice](#next-slice-live-post-ex-session-execution).
+Status: **slices 1–2 implemented.**
+Slice 1 — credential store + redaction + gating hooks. Slice 2 — live SSH
+`RunCommand` execution behind the gates (see [SSH transport](#51-ssh-transport)).
+`EnumDatabase` / `SearchSensitiveData` / `HarvestCredentials` and non-SSH
+transports remain stubs — see [Next slice](#next-slice-remaining-post-ex-execution).
 
 ## 1. Motivation & gap
 
@@ -168,8 +170,13 @@ slices — the catalogue the gap analysis calls for:
 - `HarvestCredentials` — collect further credentials (feeding them back into the store,
   `Source` set to this session) for pivoting.
 
-In this slice each action method exists but runs **only the gates** and then returns
-`ErrNotImplemented`. Nothing opens a socket.
+`RunCommand` is now live over SSH (slice 2). The other action methods still run **only
+the gates** and then return `ErrNotImplemented`.
+
+Execution is injected, not built into the `Session`: `NewSession(..., WithExecutor(e))`
+supplies a `SessionExecutor` (`*SSHTransport` today). With no executor, `RunCommand`
+runs the gates and returns `ErrNotImplemented` — so a session is never accidentally
+live, and the store/session stay transport-free and unit-testable.
 
 ## 5. Scope + approval gating — applied to every post-ex action
 
@@ -203,9 +210,33 @@ human-readable summary. Every session action runs, in order:
    *intrusive* and never run without operator approval, mirroring how the dashboard gates
    state-changing operations. The approval summary carries only redacted identifiers.
 
-The gate helpers (`GateAction`) are implemented and unit-tested in this slice even though
-the actions they guard are not yet executable — so the security envelope is in place
-before the capability is.
+The gate helpers are implemented and unit-tested, and `RunCommand` passes through all
+three before it reveals a credential or opens a socket. The credential-scope gate is
+re-checked at action time (not just at `NewSession`), so a credential deleted or
+re-homed after the handle was built fails the gate — proven by
+`TestSession_CredentialRevokedAfterOpen`.
+
+### 5.1 SSH transport
+
+`*SSHTransport` (`ssh.go`) implements `SessionExecutor` over `golang.org/x/crypto/ssh`:
+
+- **Auth by kind** — `KindPassword` → `ssh.Password`; `KindSSHPrivateKey` → a parsed
+  signer via `ssh.PublicKeys`. Other kinds return `ErrUnsupportedCredential`.
+- **Mandatory host-key verification** — `NewSSHTransport` *requires* a `HostKeyPolicy`;
+  there is no path to `ssh.InsecureIgnoreHostKey`. `PinnedHostKey(pub)` is the secure
+  policy. `InsecureAcceptAnyHostKey()` is the deliberately verbose opt-in for an
+  opportunistic pentest against an unknown host; it records the key it accepted so the
+  caller can pin it next time.
+- **Secret handling** — the credential is revealed only *after* the gates pass, held only
+  for the one `Run` call, never logged. The `Session` then scrubs the connecting secret
+  out of stdout/stderr (`scrubSecret`) so a remote that echoes it cannot leak it onward —
+  proven by `TestSSH_SecretScrubbedFromOutput`.
+- **Bounded** — context-aware dial, per-command exec timeout, and a per-stream output cap
+  (`capBuffer`) so a flood of output cannot exhaust memory or stall the session. A
+  non-zero remote exit is a normal `CommandResult{ExitCode:…}`, not a transport error.
+
+All of this is tested hermetically against an in-process SSH server (`ssh_test.go`) — no
+real network, no external process, no live host.
 
 ## 6. Telemetry / logging integration
 
@@ -219,21 +250,25 @@ before the capability is.
   `postex-credentials.enc` so the agent's own shell can never `cat` the store, exactly as
   it already blocks `llm_keys.json` and `auth-profiles.json`.
 
-## 7. Next slice: live post-ex session execution
+## 7. Next slice: remaining post-ex execution
 
-What the executor slice needs, building on this one:
+Done so far: the credential store (slice 1) and live SSH `RunCommand` (slice 2).
+What remains, building on these:
 
-1. **Transport implementations** — SSH (`golang.org/x/crypto/ssh`) first; WinRM later. A
-   `Dial(ctx, Session, Store)` that reveals the credential *once*, authenticates, and
-   never holds the plaintext beyond the handshake.
-2. **Wire the real gates** — an adapter from `internal/scopeguard` to `ScopeChecker`, and
-   an `ApprovalGate` backed by the dashboard's approval flow / `XALGORIX_*` policy.
-3. **Expose post-ex actions as gated agent tools** in `internal/agent` (new entries in the
+1. **Wire the real gates** — an adapter from `internal/scopeguard` to `ScopeChecker`
+   (so `Session` scope agrees with the engagement), and an `ApprovalGate` backed by the
+   dashboard's approval flow / an `XALGORIX_*` policy. Until this is wired, nothing
+   constructs a live `Session`, so the SSH path cannot run in production.
+2. **Expose post-ex actions as gated agent tools** in `internal/agent` (new entries in the
    `Gated_Tools` set in `agent_guard.go`) so `shouldBlockForOutOfScope` and the activity
-   policy cover them, and register revealed secrets with `redactSecrets`.
-4. **Action modules** — `RunCommand`, then `EnumDatabase`, `SearchSensitiveData`,
-   `HarvestCredentials`, each writing findings through the normal reporting path with
-   secrets sealed.
+   policy also cover them, and register revealed secrets with `redactSecrets` so even a
+   secret that reaches a subprocess's output is scrubbed from telemetry. Gate live
+   execution behind an explicit config/env flag (default off).
+3. **More transports** — WinRM and an implanted-agent transport, same `SessionExecutor`
+   contract and the same mandatory host-identity verification.
+4. **Action modules** — `EnumDatabase`, `SearchSensitiveData`, `HarvestCredentials`
+   (feeding captured material back into the store with `Source` set), each writing
+   findings through the normal reporting path with secrets sealed.
 5. **Cross-process locking** — promote the store to the sentinel-flock pattern from
    `internal/auth/store.go` if more than one process may write it.
 6. **Key management hardening** — optional OS keyring; forbid a persisted raw key file
@@ -250,3 +285,8 @@ What the executor slice needs, building on this one:
 | Credential reused off-target | credential `Host` scope anchor + scope gate |
 | Intrusive action without authorization | scope gate + approval gate on every action |
 | Pivot into operator's own machine | agent's existing `shouldBlockForOutOfScope` still applies |
+| Secret revealed too early / held too long | revealed only after gates pass, held only for one `Run` call, never logged |
+| Secret echoed back by a compromised host | `scrubSecret` strips it from stdout/stderr before return |
+| SSH man-in-the-middle / wrong host | mandatory `HostKeyPolicy`; no `InsecureIgnoreHostKey` path; `PinnedHostKey` is secure, the insecure opt-in is loudly named |
+| Credential revoked after session built | credential-scope gate re-checked at action time, not just at `NewSession` |
+| Runaway remote output / hung command | per-stream output cap + per-command exec timeout + context cancel |

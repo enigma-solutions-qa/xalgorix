@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrNotImplemented is returned by every Session action in this slice. The
@@ -51,6 +52,46 @@ type ActionRequest struct {
 	Summary      string
 }
 
+// ConnSpec is the fully-resolved connection detail handed to a SessionExecutor
+// for a single action. Secret is the revealed credential material — it is held
+// only for the duration of the call and must never be logged. Building a
+// ConnSpec is the second sanctioned unseal point (after the store's encrypt
+// path); it happens only after every gate in gate() has passed.
+type ConnSpec struct {
+	Host     string
+	Port     int
+	Username string
+	Domain   string
+	Kind     CredentialKind
+	Secret   string
+}
+
+// CommandResult is the outcome of a remote command. Stdout/Stderr have already
+// been scrubbed of the connecting secret by the Session before return.
+type CommandResult struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
+}
+
+// SessionExecutor performs the actual host operation for a gated action. It is
+// injected (e.g. an *SSHTransport) so the Session itself carries no transport
+// code and stays unit-testable. A nil executor means the action is not wired up
+// and the Session returns ErrNotImplemented after running the gates.
+type SessionExecutor interface {
+	Run(ctx context.Context, conn ConnSpec, command string) (CommandResult, error)
+}
+
+// SessionOption configures a Session at construction.
+type SessionOption func(*Session)
+
+// WithExecutor wires a live executor (e.g. an *SSHTransport) so RunCommand
+// actually executes. Without it, RunCommand runs the gates and returns
+// ErrNotImplemented.
+func WithExecutor(e SessionExecutor) SessionOption {
+	return func(s *Session) { s.exec = e }
+}
+
 // Session is an authenticated handle to one compromised host. In this slice it
 // is a non-executable handle: its action methods run the gates and then return
 // ErrNotImplemented.
@@ -63,12 +104,13 @@ type Session struct {
 	store    *Store
 	scope    ScopeChecker
 	approval ApprovalGate
+	exec     SessionExecutor
 }
 
 // NewSession builds a session handle bound to a store and the scope/approval
 // gates. It validates that the named credential exists and is scoped to the
 // session host; the session is not "opened" (nothing connects) in this slice.
-func NewSession(store *Store, scope ScopeChecker, approval ApprovalGate, host string, port int, transport Transport, credentialID string) (*Session, error) {
+func NewSession(store *Store, scope ScopeChecker, approval ApprovalGate, host string, port int, transport Transport, credentialID string, opts ...SessionOption) (*Session, error) {
 	if store == nil || scope == nil || approval == nil {
 		return nil, errors.New("postex: NewSession requires store, scope and approval")
 	}
@@ -83,10 +125,14 @@ func NewSession(store *Store, scope ScopeChecker, approval ApprovalGate, host st
 		return nil, fmt.Errorf("%w: credential %s is for %q, session targets %q",
 			ErrCredentialScope, credentialID, cred.Host, host)
 	}
-	return &Session{
+	s := &Session{
 		Host: host, Port: port, Transport: transport, CredentialID: credentialID,
 		store: store, scope: scope, approval: approval,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 // gate runs, in order, the scope gate, the credential-scope gate and the
@@ -125,13 +171,46 @@ func (s *Session) gate(ctx context.Context, action string) error {
 	return nil
 }
 
-// RunCommand will execute a command on the host. This slice runs the gates and
-// then returns ErrNotImplemented.
-func (s *Session) RunCommand(ctx context.Context, command string) (string, error) {
+// RunCommand executes a command on the host. It runs the gates first; if a live
+// executor is wired (WithExecutor) it connects with the bound credential and
+// returns the command result with the connecting secret scrubbed from the
+// output. With no executor it returns ErrNotImplemented after the gates.
+func (s *Session) RunCommand(ctx context.Context, command string) (CommandResult, error) {
 	if err := s.gate(ctx, "run_command"); err != nil {
-		return "", err
+		return CommandResult{}, err
 	}
-	return "", ErrNotImplemented
+	if s.exec == nil {
+		return CommandResult{}, ErrNotImplemented
+	}
+	cred, ok := s.store.Get(s.CredentialID)
+	if !ok {
+		return CommandResult{}, ErrNotFound
+	}
+	// Second sanctioned unseal point: reveal only after all gates passed, hold
+	// the plaintext only for this call.
+	secret := cred.Secret.Reveal()
+	conn := ConnSpec{
+		Host: s.Host, Port: s.Port, Username: cred.Username,
+		Domain: cred.Domain, Kind: cred.Kind, Secret: secret,
+	}
+	res, err := s.exec.Run(ctx, conn, command)
+	// Defense-in-depth: strip the connecting secret from any captured output so
+	// a remote that echoes it (prompt, error, env dump) cannot leak it onward.
+	res.Stdout = scrubSecret(res.Stdout, secret)
+	res.Stderr = scrubSecret(res.Stderr, secret)
+	if err != nil {
+		return res, fmt.Errorf("postex: run_command on %s: %w", s.Host, err)
+	}
+	return res, nil
+}
+
+// scrubSecret replaces every occurrence of a non-empty secret in s with the
+// redaction marker. Empty secret is a no-op.
+func scrubSecret(s, secret string) string {
+	if secret == "" || s == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, secret, redactionMarker)
 }
 
 // EnumDatabase will enumerate database schema/users through the session.
